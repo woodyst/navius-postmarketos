@@ -3471,10 +3471,12 @@ ApplicationWindow {
                     && !(appSettings.simMode && source === "gps"))
                 navBar.handleTick(isReal, ms)
 
-            // Map position
-            // Con smoothGps activo y ruta, el tick real NO actualiza el display — el interp
-            // emite snapLat/snapLon en el tick siguiente (dt≈0) haciendo el paso uniforme.
-            // Sin smoothGps, o sin ruta, el tick real sí actualiza (única fuente de display).
+            // Map position — centro del mapa y pivote del giro.
+            // De las tres variantes del tick (real, interpolado, proyectado) aquí se usa:
+            //   - proyectado (snapLat/snapLon) si el ajuste a ruta está activo
+            //   - si no, el tick tal cual llega por la señal (real o interpolado)
+            // El resto de consumidores de onGpsTick (trazas, radar, avisos, billboards,
+            // última posición guardada) siguen usando lat/lon sin tocar.
             if (isReal && !(root._trackReplayActive && root._trackReplayRaw))
                 root._snapToRoute = gpsSource._snapActive
             var _isSnapFollowing = isReal && root._navActive && !root._navPaused
@@ -3486,7 +3488,7 @@ ApplicationWindow {
                                      && (_isSnapFollowing || gpsSource.gpsLeadS > 0)
             if (!isReal || !_dispOwnedByInterp) {
                 var _dispLat = lat, _dispLon = lon
-                if (_isSnapFollowing) {
+                if (root._snapToRoute) {
                     _dispLat = gpsSource.snapLat
                     _dispLon = gpsSource.snapLon
                 }

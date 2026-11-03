@@ -121,8 +121,14 @@ Item {
     // Posición del shape en el último fix real (base para interpolación)
     property int  _fixShapeIdx:   0
     property real _fixShapeFrac:  0
-    // Snap del último tick real al shape — misma fuente que _fixShapeIdx/_fixShapeFrac,
-    // expuesto para que Main.qml lo use en display y sea consistente con los interpolados.
+    // ── Tick PROYECTADO (ajuste a ruta) ───────────────────────────────────────
+    // Las tres variantes del tick conviven siempre, para que cada consumidor elija:
+    //   real        → gpsTick(lat, lon) con eIsReal=true  (fix crudo del chip)
+    //   interpolado → gpsTick(lat, lon) con eIsReal=false (posición suavizada)
+    //   proyectado  → snapLat/snapLon (snap sobre el shape de ruta)
+    // snapLat/snapLon se recalculan en CADA _emit(): con fix real y ruta son la
+    // proyección del fix; en los demás ticks coinciden con la posición emitida, de
+    // modo que el tick proyectado nunca queda rancio. _snapActive dice si hay ajuste.
     property real snapLat:        0
     property real snapLon:        0
     // Timestamp del último tick real (GPS o sim), capturado antes de cualquier proceso.
@@ -134,7 +140,7 @@ Item {
     property real _interpSpeedMs: 0 // velocidad integrada por ticks interp
     property real _interpMs:  0   // wall clock del último tick interp; NO se toca en ticks reales
     property bool _snapDone:   false // true tras el primer snap al iniciar ruta
-    property bool _snapActive: false // true cuando snap aplica en el último tick real
+    property bool _snapActive: false // true si el tick proyectado difiere del emitido
     // Posición del shape en el tick actual (real o interp) — usada por _routeAheadPoint
     property int  _curShapeIdx:   0
     property real _curShapeFrac:  0
@@ -725,6 +731,12 @@ Item {
         speedKmh   = eSpdKmh; headRad  = eHdg
         hasFix     = eHasFix; lastIsReal = eIsReal
         lastSource = eSource
+
+        // Tick proyectado por defecto = el propio tick emitido: un real, uno interpolado
+        // o una posición manual ya son la mejor posición disponible. Solo el fix real
+        // con ruta activa lo sustituye por su proyección sobre el shape (más abajo).
+        snapLat = eLat; snapLon = eLon; _snapActive = false
+
         if (eIsReal) {
             _drBaseLat = eLat; _drBaseLon = eLon
             if (routeShape && routeShape.length > 1) {
@@ -773,6 +785,10 @@ Item {
             _lastMapVehicleHeadingRad = eHdg
             _lastMapVehicleSpeedMs   = _speedMs
         }
+        // La señal transporta SIEMPRE el tick real o el interpolado, nunca el proyectado:
+        // quien necesite el proyectado (p. ej. el centro/giro del mapa) lo toma de
+        // snapLat/snapLon. Así este cambio no altera el resto de consumidores
+        // (grabación de trazas, radar, avisos, billboards, última posición guardada).
         gpsTick(eLat, eLon, eSpdKmh, eHdg, eHasFix, eIsReal, eMs, eSource)
     }
 
