@@ -3289,7 +3289,10 @@ ApplicationWindow {
             // En ticks interpolados: headRad viene ya del segmento del shape desde GpsSource.
             // Fuera de ruta, sin nav o tick no-real: headRad GPS/sim directo.
             var _effectiveHeadRad = headRad
-            if (isReal && root._navActive && !root._navPaused && root._snapToRoute
+            // Con ajuste automático de ruta el heading del vehículo sale del segmento aunque el
+            // fix esté algo más lejos que snapDistM (error normal del GPS), igual que el mapa.
+            if (isReal && root._navActive && !root._navPaused
+                    && (root._snapToRoute || gpsSource._hdgOnRoute)
                     && navBar.snapHeadRad !== 0)
                 _effectiveHeadRad = navBar.snapHeadRad
 
@@ -3340,8 +3343,12 @@ ApplicationWindow {
 
                 // Bearing del mapa — target = bisector ideal de ruta sim visible
                 if (appSettings.bearingMode === "heading" && root._hasArrow && !mapView._bearingAnimating) {
+                    // _rawHdgDeg: rumbo de REFERENCIA (del segmento de ruta si el ajuste está
+                    // activo). _vehHdgDeg: rumbo crudo del GPS, para los casos en que hay que
+                    // enseñar hacia dónde va el coche de verdad (recálculo, giro brusco).
                     var _rawHdgDeg = gpsSource.mapHeadRad * 180 / Math.PI
-                    var _mapTgt = _rawHdgDeg  // fallback sin ruta o en recálculo
+                    var _vehHdgDeg = gpsSource.mapHeadRawRad * 180 / Math.PI
+                    var _mapTgt = navBar._rerouting ? _vehHdgDeg : _rawHdgDeg
                     if (!navBar._rerouting) {
                         // Distancia look-ahead del bisector (común para sim y ruta real)
                         var _ahdM = 0
@@ -3416,8 +3423,8 @@ ApplicationWindow {
                             // Anticipación: dentro de 2 s del giro brusco → bearing de salida
                             _mapTgt = _antiMapTgt
                         } else if (_sharpNext) {
-                            // Giro brusco próximo: heading crudo del vehículo
-                            _mapTgt = _rawHdgDeg
+                            // Giro brusco próximo: rumbo real del vehículo
+                            _mapTgt = _vehHdgDeg
                         } else {
                             // Curva progresiva: bisector con cap de opciones (maxPredictiveTurnDeg)
                             var _bisOff = (((_mapTgt - _rawHdgDeg) % 360) + 540) % 360 - 180
@@ -3542,6 +3549,11 @@ ApplicationWindow {
                     + " off=" + navBar._offCount
                     + " st=" + navBar._status
                     + " step=" + navBar._step
+                    // hdg=route cuando el rumbo del mapa sale del segmento de ruta; raw cuando
+                    // sale del rumbo crudo del GPS. bear es el bearing aplicado al mapa (grados).
+                    + " hdg=" + (gpsSource._hdgOnRoute ? "route" : "raw")
+                    + " bear=" + Math.round(root._mapBearingDeg)
+                    + " hdgRaw=" + Math.round(gpsSource.mapHeadRawRad * 180 / Math.PI)
                     + "\n"
                 // Marcador explícito de off-route (off=1,2 antes del recálculo; off=3 ya dispara REROUTE)
                 var offMark = (navBar._offCount > 0)

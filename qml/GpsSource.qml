@@ -61,6 +61,12 @@ Item {
     property bool   smoothGps:       true  // false → solo fixes reales (drEnabled)
     property bool   snapToRouteEnabled: true  // ajustar posición y interpolación al shape de ruta
     property real   snapDistM:           8    // distancia máx de snap (m); si GPS más lejos → DR libre
+    // Distancia lateral (m) hasta la que el rumbo del MAPA sigue la ruta aunque el snap de
+    // posición no aplique. El rumbo GPS crudo solo es fiable con velocidad y cielo despejados:
+    // con el error normal del GPS (que supera snapDistM, 11 m en ajustes) el mapa giraba con
+    // el fix crudo — de ahí el giro errático en 3D. 0 = comportamiento antiguo (solo rumbo de
+    // ruta cuando hay snap). El snap de POSICIÓN sigue gobernado por snapDistM.
+    property real   hdgRouteDistM:      45
     property int    routeShapeLegEnd:   -1   // índice final del leg activo en routeShape; -1 = sin límite
     property bool   gpsFailEnabled:  false
     property real   gpsFailProb:     5.00
@@ -185,6 +191,8 @@ Item {
     property real gpsLeadMaxM: 60  // tope de metros que puede aportar el adelanto
 
     property real mapHeadRad: 0  // heading del mapa: solo ticks reales, nunca look-ahead interp
+    property real mapHeadRawRad: 0        // rumbo crudo del GPS del último tick real (sin proyección)
+    property bool _hdgOnRoute: false      // el último mapHeadRad salió del segmento de ruta
 
     // Último tick real
     property var  _lastRealTickPos:        null   // {lat, lon, idx, frac, ms}
@@ -752,12 +760,18 @@ Item {
                 var _cosL = Math.cos(eLat * Math.PI / 180)
                 var _dLat = (eLat - snapLat) * 111319
                 var _dLon = (eLon - snapLon) * 111319 * _cosL
-                _snapActive = snapToRouteEnabled && (_dLat*_dLat + _dLon*_dLon) <= snapDistM * snapDistM
+                var _perpM = Math.sqrt(_dLat*_dLat + _dLon*_dLon)
+                _snapActive = snapToRouteEnabled && _perpM <= snapDistM
 
                 var _baseLat = _snapActive ? snapLat : eLat
                 var _baseLon = _snapActive ? snapLon : eLon
-                // Heading: bearing del segmento si snap, heading GPS si no
-                mapHeadRad = _snapActive ? _bearing(_sp0[1], _sp0[0], _sp1[1], _sp1[0]) : eHdg
+                // Heading del mapa: se toma del segmento de ruta con una ventana MÁS ANCHA que
+                // la del snap (hdgRouteDistM), para que el error normal del GPS no devuelva el
+                // mapa al rumbo crudo. El rumbo crudo se reserva a ir claramente fuera de ruta
+                // o a tener el ajuste desactivado; queda expuesto en mapHeadRawRad.
+                _hdgOnRoute = snapToRouteEnabled && _perpM <= Math.max(snapDistM, hdgRouteDistM)
+                mapHeadRawRad = eHdg
+                mapHeadRad = _hdgOnRoute ? _bearing(_sp0[1], _sp0[0], _sp1[1], _sp1[0]) : eHdg
 
                 // Actualizar variables del nuevo pipeline
                 _prevRealTickPos        = _lastRealTickPos
@@ -770,7 +784,9 @@ Item {
                 _lastRealTickHeadingRad = eHdg
                 _lastRealTickSpeedMs    = _speedMs
             } else {
-                mapHeadRad = eHdg
+                _hdgOnRoute   = false
+                mapHeadRawRad = eHdg
+                mapHeadRad    = eHdg
                 _prevRealTickPos        = _lastRealTickPos
                 _prevRealTickHeadingRad = _lastRealTickHeadingRad
                 _prevRealTickSpeedMs    = _lastRealTickSpeedMs
