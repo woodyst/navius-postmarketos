@@ -3292,7 +3292,7 @@ ApplicationWindow {
             // Con ajuste automático de ruta el heading del vehículo sale del segmento aunque el
             // fix esté algo más lejos que snapDistM (error normal del GPS), igual que el mapa.
             if (isReal && root._navActive && !root._navPaused
-                    && (root._snapToRoute || gpsSource._hdgOnRoute)
+                    && gpsSource._snapActive
                     && navBar.snapHeadRad !== 0)
                 _effectiveHeadRad = navBar.snapHeadRad
 
@@ -3479,11 +3479,11 @@ ApplicationWindow {
                 navBar.handleTick(isReal, ms)
 
             // Map position — centro del mapa y pivote del giro.
-            // De las tres variantes del tick (real, interpolado, proyectado) aquí se usa:
-            //   - proyectado (snapLat/snapLon) si el ajuste a ruta está activo
-            //   - si no, el tick tal cual llega por la señal (real o interpolado)
-            // El resto de consumidores de onGpsTick (trazas, radar, avisos, billboards,
-            // última posición guardada) siguen usando lat/lon sin tocar.
+            // El tick que llega por gpsTick YA es el ajustado a la ruta cuando el ajuste
+            // está vigente (fix real proyectado, o punto interpolado sobre el shape), y el
+            // fix real sin ajustar cuando se supera snapDistM. Por tanto vehículo, centro
+            // del mapa y pivote del giro usan siempre el mismo punto: el que se muestra.
+            // La posición real del fix queda en gpsSource.realLat/realLon para las trazas.
             if (isReal && !(root._trackReplayActive && root._trackReplayRaw))
                 root._snapToRoute = gpsSource._snapActive
             var _isSnapFollowing = isReal && root._navActive && !root._navPaused
@@ -3494,24 +3494,23 @@ ApplicationWindow {
             var _dispOwnedByInterp = gpsSource.smoothGps && gpsSource.interpRunning
                                      && (_isSnapFollowing || gpsSource.gpsLeadS > 0)
             if (!isReal || !_dispOwnedByInterp) {
-                var _dispLat = lat, _dispLon = lon
-                if (root._snapToRoute) {
-                    _dispLat = gpsSource.snapLat
-                    _dispLon = gpsSource.snapLon
-                }
-                mapView._smoothApplyPos(_dispLat, _dispLon)
+                mapView._smoothApplyPos(lat, lon)
             }
 
             if (isReal) {
                 mapView._lastLat = lat; mapView._lastLon = lon
                 mapView._lastAcc = gpsSource.accuracy; mapView._hasPos = true
                 if (!appSettings.simMode) {
-                    appSettings.lastLat    = lat
-                    appSettings.lastLon    = lon
+                    // Se persiste la posición REAL del fix, no la ajustada: al arrancar
+                    // puede no haber ruta cargada y un punto proyectado quedaría fuera
+                    // de cualquier vía.
+                    appSettings.lastLat    = gpsSource.realLat
+                    appSettings.lastLon    = gpsSource.realLon
                     appSettings.hasLastPos = true
                 }
+                // Traza: se guardan las DOS posiciones de cada punto (real y ajustada).
                 if (appSettings.gpsTracking && (hasFix || appSettings.simMode))
-                    navTracker.add_point(lat, lon, speedKmh, ms)
+                    navTracker.add_point(gpsSource.realLat, gpsSource.realLon, speedKmh, ms, lat, lon)
                 if (appSettings.simMode) root._simVarySignals()
                 activeModel.data_changed()
                 if (root._navActive) root._checkRadar()

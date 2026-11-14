@@ -60,13 +60,7 @@ Item {
     property bool   useHardwareSpeed: true  // true → velocidad Doppler del chip; false → d/dt posiciones
     property bool   smoothGps:       true  // false → solo fixes reales (drEnabled)
     property bool   snapToRouteEnabled: true  // ajustar posición y interpolación al shape de ruta
-    property real   snapDistM:           8    // distancia máx de snap (m); si GPS más lejos → DR libre
-    // Distancia lateral (m) hasta la que el rumbo del MAPA sigue la ruta aunque el snap de
-    // posición no aplique. El rumbo GPS crudo solo es fiable con velocidad y cielo despejados:
-    // con el error normal del GPS (que supera snapDistM, 11 m en ajustes) el mapa giraba con
-    // el fix crudo — de ahí el giro errático en 3D. 0 = comportamiento antiguo (solo rumbo de
-    // ruta cuando hay snap). El snap de POSICIÓN sigue gobernado por snapDistM.
-    property real   hdgRouteDistM:      45
+    property real   snapDistM:           8    // distancia máx de ajuste a ruta (m); más lejos → posición real sin ajustar
     property int    routeShapeLegEnd:   -1   // índice final del leg activo en routeShape; -1 = sin límite
     property bool   gpsFailEnabled:  false
     property real   gpsFailProb:     5.00
@@ -127,14 +121,18 @@ Item {
     // Posición del shape en el último fix real (base para interpolación)
     property int  _fixShapeIdx:   0
     property real _fixShapeFrac:  0
-    // ── Tick PROYECTADO (ajuste a ruta) ───────────────────────────────────────
-    // Las tres variantes del tick conviven siempre, para que cada consumidor elija:
-    //   real        → gpsTick(lat, lon) con eIsReal=true  (fix crudo del chip)
-    //   interpolado → gpsTick(lat, lon) con eIsReal=false (posición suavizada)
-    //   proyectado  → snapLat/snapLon (snap sobre el shape de ruta)
-    // snapLat/snapLon se recalculan en CADA _emit(): con fix real y ruta son la
-    // proyección del fix; en los demás ticks coinciden con la posición emitida, de
-    // modo que el tick proyectado nunca queda rancio. _snapActive dice si hay ajuste.
+    // ── Tick AJUSTADO = posición que ve el usuario ─────────────────────────────
+    // Conviven siempre las tres variantes para que cada consumidor elija:
+    //   real        → realLat/realLon  (fix crudo del chip; trazas y fallback)
+    //   interpolado → gpsTick(lat,lon) con eIsReal=false
+    //   ajustado    → snapLat/snapLon  (real o interpolado, proyectado en la ruta)
+    // De cara al usuario todo (vehículo, centro y pivote del mapa, velocidad, ETA)
+    // usa el tick ajustado: en un fix real es la proyección del fix; en un tick
+    // interpolado, el punto interpolado sobre el shape. _snapActive es estado: se
+    // recalcula solo en fixes reales y se mantiene entre ellos; fuera de snapDistM
+    // se desactiva y se muestra el fix real sin ajustar.
+    property real realLat:        0
+    property real realLon:        0
     property real snapLat:        0
     property real snapLon:        0
     // Timestamp del último tick real (GPS o sim), capturado antes de cualquier proceso.
@@ -146,7 +144,7 @@ Item {
     property real _interpSpeedMs: 0 // velocidad integrada por ticks interp
     property real _interpMs:  0   // wall clock del último tick interp; NO se toca en ticks reales
     property bool _snapDone:   false // true tras el primer snap al iniciar ruta
-    property bool _snapActive: false // true si el tick proyectado difiere del emitido
+    property bool _snapActive: false // ajuste vigente: lo mostrado va sobre la ruta
     // Posición del shape en el tick actual (real o interp) — usada por _routeAheadPoint
     property int  _curShapeIdx:   0
     property real _curShapeFrac:  0
@@ -663,25 +661,55 @@ Item {
         var pLat, pLon, segHdg, v
 
         if (routeShape && routeShape.length > 1 && _lastRealTickPos !== null && !simPosOnly && _snapActive) {
-            // Con ruta y snap activo: combinación acumulativa de los toggles activos
-            var v = _lastRealTickSpeedMs
-            if (interpUseVhRatio && routeShapeSpeedKmh
-                    && _lastRealTickPos.idx < routeShapeSpeedKmh.length) {
-                var vVh = routeShapeSpeedKmh[_lastRealTickPos.idx] / 3.6
-                // Mismo suelo que en _simAdvance(): si no se aplica aquí, el ratio
-                // v/vVh se satura en el tope ±3× cuando el suelo eleva v muy por
-                // encima de la vVh original, y la interpolación va a saltos.
-                if (simMinSpeedKmh > 0) vVh = Math.max(vVh, simMinSpeedKmh / 3.6)
-                if (vVh > 0.1) {
-                    var ratio = Math.max(0.1, Math.min(3.0, v / vVh))
-                    v = vVh * ratio
+            // ── Interpolación ENTRE DOS ANCLAJES AJUSTADOS A LA RUTA ──────────
+            // Los dos extremos del cálculo son posiciones ya proyectadas: el anclaje del
+            // fix anterior (_prevRealTickPos) y el del último fix (_lastRealTickPos).
+            // u recorre el intervalo por tiempo, así que al llegar el fix siguiente la
+            // posición coincide exactamente con su proyección: el tick interpolado va
+            // sobre la ruta, sin deriva entre fixes y sin salto al entrar el fix (ni en
+            // el vehículo ni en el pivote del mapa).
+            var pos = null
+            if (_prevRealTickPos !== null && _lastRealTickPos.ms > _prevRealTickPos.ms) {
+                var t0 = _prevRealTickPos.ms, t1 = _lastRealTickPos.ms
+                var dtA = (t1 - t0) / 1000.0
+                if (dtA >= 0.1 && dtA <= 3.0) {
+                    var dAnchors = _shapeDistBetween(_prevRealTickPos.idx, _prevRealTickPos.frac,
+                                                     _lastRealTickPos.idx, _lastRealTickPos.frac)
+                    if (dAnchors >= 0) {
+                        var u = (now - t0) / (t1 - t0)   // 0 = anclaje viejo, 1 = último fix
+                        u = Math.max(0, u)
+                        var distA = dAnchors * u
+                        // Adelanto por latencia: extrapola por delante del último anclaje,
+                        // acotado en metros (gpsLeadMaxM) para que en curva o frenada no
+                        // se dispare.
+                        if (leadS > 0)
+                            distA += Math.min(_lastRealTickSpeedMs * leadS, gpsLeadMaxM)
+                        pos = _walkShape(_prevRealTickPos.idx, _prevRealTickPos.frac, distA)
+                    }
                 }
             }
-            var distM = 0
-            if (interpUseIdeal) distM += v * dtP
-            if (interpUseAccel) distM += 0.5 * _accelMsFromRealTicks() * dtP * dtP
-            distM = Math.max(0, distM)
-            var pos = _walkShape(_lastRealTickPos.idx, _lastRealTickPos.frac, distM)
+            if (pos === null) {
+                // Fallback (sin anclaje previo válido, intervalo anómalo o salto): se
+                // integra por velocidad desde el último anclaje, como antes.
+                var v = _lastRealTickSpeedMs
+                if (interpUseVhRatio && routeShapeSpeedKmh
+                        && _lastRealTickPos.idx < routeShapeSpeedKmh.length) {
+                    var vVh = routeShapeSpeedKmh[_lastRealTickPos.idx] / 3.6
+                    // Mismo suelo que en _simAdvance(): si no se aplica aquí, el ratio
+                    // v/vVh se satura en el tope ±3× cuando el suelo eleva v muy por
+                    // encima de la vVh original, y la interpolación va a saltos.
+                    if (simMinSpeedKmh > 0) vVh = Math.max(vVh, simMinSpeedKmh / 3.6)
+                    if (vVh > 0.1) {
+                        var ratio = Math.max(0.1, Math.min(3.0, v / vVh))
+                        v = vVh * ratio
+                    }
+                }
+                var distM = 0
+                if (interpUseIdeal) distM += v * dtP
+                if (interpUseAccel) distM += 0.5 * _accelMsFromRealTicks() * dtP * dtP
+                distM = Math.max(0, distM)
+                pos = _walkShape(_lastRealTickPos.idx, _lastRealTickPos.frac, distM)
+            }
             if (!pos) return
 
             pLat   = pos.lat
@@ -740,13 +768,16 @@ Item {
         hasFix     = eHasFix; lastIsReal = eIsReal
         lastSource = eSource
 
-        // Tick proyectado por defecto = el propio tick emitido: un real, uno interpolado
-        // o una posición manual ya son la mejor posición disponible. Solo el fix real
-        // con ruta activa lo sustituye por su proyección sobre el shape (más abajo).
-        snapLat = eLat; snapLon = eLon; _snapActive = false
+        // Tick ajustado por defecto = el propio tick emitido. Un tick interpolado ya se
+        // calcula SOBRE el shape (más abajo), así que su posición es válida como ajustada
+        // y _snapActive se conserva el estado del último fix real: el ajuste sigue vigente
+        // entre fixes. Solo los saltos (posición manual, sim, seek) lo desactivan.
+        snapLat = eLat; snapLon = eLon
+        if (!eIsReal && eSource !== "interp")
+            _snapActive = false
 
         if (eIsReal) {
-            _drBaseLat = eLat; _drBaseLon = eLon
+            realLat = eLat; realLon = eLon
             if (routeShape && routeShape.length > 1) {
                 _updateShapePos(eLat, eLon)
                 _fixShapeIdx  = _shapeIdx
@@ -760,16 +791,15 @@ Item {
                 var _cosL = Math.cos(eLat * Math.PI / 180)
                 var _dLat = (eLat - snapLat) * 111319
                 var _dLon = (eLon - snapLon) * 111319 * _cosL
+                // Ajuste a ruta: UNA sola distancia máxima, la de opciones (snapDistM).
+                // Gobierna posición, interpolación y rumbo a la vez para que no discrepen
+                // (el rumbo usaba además un hdgRouteDistM fijo de 45 m, ya eliminado).
                 var _perpM = Math.sqrt(_dLat*_dLat + _dLon*_dLon)
                 _snapActive = snapToRouteEnabled && _perpM <= snapDistM
 
                 var _baseLat = _snapActive ? snapLat : eLat
                 var _baseLon = _snapActive ? snapLon : eLon
-                // Heading del mapa: se toma del segmento de ruta con una ventana MÁS ANCHA que
-                // la del snap (hdgRouteDistM), para que el error normal del GPS no devuelva el
-                // mapa al rumbo crudo. El rumbo crudo se reserva a ir claramente fuera de ruta
-                // o a tener el ajuste desactivado; queda expuesto en mapHeadRawRad.
-                _hdgOnRoute = snapToRouteEnabled && _perpM <= Math.max(snapDistM, hdgRouteDistM)
+                _hdgOnRoute = _snapActive
                 mapHeadRawRad = eHdg
                 mapHeadRad = _hdgOnRoute ? _bearing(_sp0[1], _sp0[0], _sp1[1], _sp1[0]) : eHdg
 
@@ -785,6 +815,7 @@ Item {
                 _lastRealTickSpeedMs    = _speedMs
             } else {
                 _hdgOnRoute   = false
+                _snapActive   = false   // sin shape de ruta no hay ajuste vigente
                 mapHeadRawRad = eHdg
                 mapHeadRad    = eHdg
                 _prevRealTickPos        = _lastRealTickPos
@@ -800,12 +831,17 @@ Item {
             _lastMapVehiclePos       = _lastRealTickPos
             _lastMapVehicleHeadingRad = eHdg
             _lastMapVehicleSpeedMs   = _speedMs
+            // DR de respaldo: se ancla a la posición MOSTRADA (ya calculada arriba:
+            // ajustada si el ajuste está vigente, real si no), para que al perder el fix
+            // o salir de ruta el vehículo no retroceda al fix crudo.
+            _drBaseLat = _snapActive ? snapLat : eLat
+            _drBaseLon = _snapActive ? snapLon : eLon
         }
-        // La señal transporta SIEMPRE el tick real o el interpolado, nunca el proyectado:
-        // quien necesite el proyectado (p. ej. el centro/giro del mapa) lo toma de
-        // snapLat/snapLon. Así este cambio no altera el resto de consumidores
-        // (grabación de trazas, radar, avisos, billboards, última posición guardada).
-        gpsTick(eLat, eLon, eSpdKmh, eHdg, eHasFix, eIsReal, eMs, eSource)
+        // De cara al usuario (vehículo, centro y pivote del mapa, velocidad, ETA y el
+        // resto de consumidores de pantalla) el tick emitido es el AJUSTADO cuando el
+        // ajuste está vigente; fuera de snapDistM se emite el fix real sin ajustar.
+        // La posición real sigue disponible en realLat/realLon (trazas y fallback).
+        gpsTick(_snapActive ? snapLat : eLat, _snapActive ? snapLon : eLon, eSpdKmh, eHdg, eHasFix, eIsReal, eMs, eSource)
     }
 
     // ── Control manual del vehículo ───────────────────────────────────────────
@@ -1552,6 +1588,28 @@ Item {
 
     function _walkShape(fromIdx, fromFrac, distM) {
         return _walkOn(routeShape, fromIdx, fromFrac, distM)
+    }
+
+    // Distancia (m) a lo largo de routeShape entre dos posiciones (idx, frac), en
+    // sentido de avance. Devuelve -1 si el orden no es hacia adelante (reroute, seek o
+    // salto atrás): en ese caso la interpolación no puede apoyarse en esos anclajes y
+    // se usa el fallback por velocidad.
+    function _shapeDistBetween(idx0, frac0, idx1, frac1) {
+        if (!routeShape || routeShape.length < 2) return -1
+        if (idx1 < idx0) return -1
+        if (idx1 === idx0 && frac1 < frac0) return -1
+        var shape = routeShape
+        var d = 0
+        var i = idx0, f = frac0
+        while (i < idx1 && i < shape.length - 1) {
+            var segLen = _haversineM(shape[i][1], shape[i][0], shape[i+1][1], shape[i+1][0])
+            d += segLen * (1.0 - f)
+            i++; f = 0
+        }
+        if (i >= shape.length - 1) return d   // anclaje final del shape
+        var segF = _haversineM(shape[i][1], shape[i][0], shape[i+1][1], shape[i+1][0])
+        d += segF * (frac1 - f)
+        return d < 0 ? -1 : d
     }
 
     // Proyecta (lat, lon) sobre el segmento más cercano de shape [[lon,lat]].

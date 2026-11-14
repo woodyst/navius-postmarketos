@@ -58,6 +58,13 @@ fn open_db() -> rusqlite::Result<Connection> {
     // Migración: columna con la ruta Valhalla activa al grabar (shape+maniobras, JSON).
     // Falla si ya existe → se ignora.
     let _ = conn.execute("ALTER TABLE tracks ADD COLUMN route_json TEXT", []);
+    // Migración: posición AJUSTADA A LA RUTA junto a la real (lat/lon). Con el ajuste
+    // activo la traza guarda las dos: lat/lon = fix crudo del GPS (lo que se reproduce
+    // y lo que mide la distancia real recorrida) y adj_lat/adj_lon = punto proyectado
+    // sobre la ruta que se estaba mostrando. Sin ajuste, adj = lat/lon. NULL en los
+    // puntos grabados por versiones anteriores.
+    let _ = conn.execute("ALTER TABLE track_points ADD COLUMN adj_lat REAL", []);
+    let _ = conn.execute("ALTER TABLE track_points ADD COLUMN adj_lon REAL", []);
     Ok(conn)
 }
 
@@ -119,7 +126,11 @@ fn fmt_dist(m: f64) -> String {
     else { format!("{:.1} km", m / 1000.0) }
 }
 
-fn _track_header(pts: &[(f64,f64,f64,i64)]) -> (i64, f64, f64, i32) {
+// Punto de traza: (lat, lon, spd_kmh, ts_ms, adj_lat, adj_lon).
+// lat/lon = posición real del fix; adj_* = posición ajustada a la ruta mostrada.
+type TrackPt = (f64, f64, f64, i64, f64, f64);
+
+fn _track_header(pts: &[TrackPt]) -> (i64, f64, f64, i32) {
     let first_ts   = pts[0].3;
     let last_ts    = pts[pts.len()-1].3;
     let duration_s = ((last_ts - first_ts) as f64) / 1000.0;
@@ -133,7 +144,7 @@ fn _track_header(pts: &[(f64,f64,f64,i64)]) -> (i64, f64, f64, i32) {
 // Escribe un batch de puntos nuevos + actualiza cabecera del track.
 // seq_start: índice del primer punto del batch en la secuencia global.
 // header: (date_ts, duration_s, dist_m, total_count) del track completo hasta ahora.
-fn flush_batch_async(id: String, batch: Vec<(f64,f64,f64,i64)>, seq_start: usize,
+fn flush_batch_async(id: String, batch: Vec<TrackPt>, seq_start: usize,
                      header: (i64, f64, f64, i32), route_json: String) {
     if batch.is_empty() { return; }
     std::thread::spawn(move || {
@@ -147,18 +158,18 @@ fn flush_batch_async(id: String, batch: Vec<(f64,f64,f64,i64)>, seq_start: usize
         );
         let Ok(tx) = conn.transaction() else { return; };
         if let Ok(mut stmt) = tx.prepare(
-            "INSERT OR IGNORE INTO track_points (track_id,seq,lat,lon,spd_kmh,ts) \
-             VALUES (?1,?2,?3,?4,?5,?6)"
+            "INSERT OR IGNORE INTO track_points (track_id,seq,lat,lon,spd_kmh,ts,adj_lat,adj_lon) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8)"
         ) {
-            for (i, (lat, lon, spd, ts)) in batch.iter().enumerate() {
-                let _ = stmt.execute(params![id, (seq_start + i) as i32, lat, lon, spd, ts]);
+            for (i, (lat, lon, spd, ts, adj_lat, adj_lon)) in batch.iter().enumerate() {
+                let _ = stmt.execute(params![id, (seq_start + i) as i32, lat, lon, spd, ts, adj_lat, adj_lon]);
             }
         }
         let _ = tx.commit();
     });
 }
 
-fn save_track_async(id: String, pts: Vec<(f64, f64, f64, i64)>, flushed: usize, route_json: String) {
+fn save_track_async(id: String, pts: Vec<TrackPt>, flushed: usize, route_json: String) {
     if pts.len() < 2 { return; }
     let header = _track_header(&pts);
     let batch  = pts[flushed..].to_vec();
@@ -226,14 +237,18 @@ pub struct NavTracker {
         self.recording_changed();
     }),
 
-    pub add_point: qt_method!(fn add_point(&mut self, lat: f64, lon: f64, spd_kmh: f64, ts: f64) {
+    // lat/lon: posición REAL del fix (es la que mide la distancia recorrida y la que
+    // se usa para reproducir el track). adj_lat/adj_lon: posición AJUSTADA A LA RUTA
+    // que se estaba mostrando en ese instante. Sin ajuste activo QML pasa las mismas.
+    pub add_point: qt_method!(fn add_point(&mut self, lat: f64, lon: f64, spd_kmh: f64, ts: f64,
+                                           adj_lat: f64, adj_lon: f64) {
         if !self.recording { return; }
-        if let Some(&(plat, plon, pspd, _)) = self.pts.last() {
+        if let Some(&(plat, plon, pspd, _, _, _)) = self.pts.last() {
             if haversine_m(plat, plon, lat, lon) < 2.0 && pspd < 1.0 && spd_kmh < 1.0 {
                 return;
             }
         }
-        self.pts.push((lat, lon, spd_kmh, ts as i64));
+        self.pts.push((lat, lon, spd_kmh, ts as i64, adj_lat, adj_lon));
         // Flush periódico cada 50 puntos nuevos
         if self.pts.len() - self.flushed >= 50 {
             let batch  = self.pts[self.flushed..].to_vec();
@@ -334,7 +349,7 @@ pub struct NavTracker {
         }
     }),
 
-    pts:                Vec<(f64, f64, f64, i64)>,
+    pts:                Vec<TrackPt>,
     current_id:         String,
     flushed:            usize,
     current_route_json: String,
