@@ -943,7 +943,14 @@ impl SimCanalQObj {
     fn on_tls_listo(&mut self, id: u64, _sin_usar: &[u8], ip: &str) {
         // Only-private (D6): aunque el puerto esté abierto, un origen que no
         // es de red local ni link-local no entra ni a saludar.
-        let permitido = ip.parse::<IpAddr>().map(|d| origen_permitido(&d)).unwrap_or(false);
+        // Qt puede traer la interfaz en el texto (`fe80::1%wlan0`), y eso no
+        // parsea como dirección: la zona se quita antes de decidir. Si aun así
+        // no es una dirección, fuera — no se deja pasar por no saber qué era.
+        let direccion = ip.split('%').next().unwrap_or("").trim();
+        let permitido = direccion
+            .parse::<IpAddr>()
+            .map(|d| origen_permitido(&d))
+            .unwrap_or(false);
         if !permitido {
             self.rechazar(ip, Motivo::OrigenNoLocal, Some(&format!("con={id}")));
             unsafe { navius_canal_cerrar(id) };

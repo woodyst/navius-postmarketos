@@ -99,4 +99,16 @@ for n in "${nucleos[@]}"; do
         -ex 'echo \n── hilos ──\n' \
         -ex "info threads" \
         2>&1 | grep -vE "^aviso|Can't open file|Nuevo LWP"
+
+    # Y la pila nuestra, por barrido: en musl gdb no despliega, pero el
+    # binario tiene líneas de fuente y con eso la cadena de llamadas sale.
+    if [ -f tests/pila.py ]; then
+        echo
+        echo "── pila por barrido ──"
+        timeout 900 gdb-multiarch -q -batch \
+            -ex "set architecture aarch64" \
+            -ex "file $BIN" \
+            -ex "core-file $nucleo" \
+            -x tests/pila.py 2>&1 | grep -vE "^aviso|Can't open file|Nuevo LWP"
+    fi
 done
