@@ -286,6 +286,11 @@ pub struct SimGpsFeed {
         if !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) { return; }
         let ahora = reloj_ms();
         self.cola.cargar(generar_secuencia(lat, lon, n, cada_ms), ahora);
+        // `cargar` no reanima un feed parado (cargar-then-iniciar, ver doc del
+        // módulo): sin `iniciar` la cola queda plan definido pero inerte y
+        // `bombear_con` no entrega nada. El humo del dispositivo lo detectó:
+        // estado() decía activo:false, pendientes:600 con 16 s transcurridos.
+        self.cola.iniciar(ahora);
         self.sincronizar_estado();
         self.bombear_con(ahora);
     }),
@@ -953,5 +958,24 @@ mod pruebas {
         assert!(parsear_ticks("no es json").is_err());
         assert!(parsear_ticks("").is_err()); // vaciar se pide con []
         assert!(parsear_ticks("[]").expect("lista vacía").is_empty());
+    }
+
+    // Regresión del humo del dispositivo (2.1): `cargar` sobre feed parado deja
+    // plan definido pero inerte (cargar-then-iniciar, doc del módulo). El
+    // método de prueba `secuencia_estatica` no puede instanciarse aquí (límite
+    // qmetaobject, ver D11 del spec), así que se fija el contrato de la cola
+    // que aquel debe respetar: sin `iniciar` no se entrega NADA; con él, el
+    // tick t=0 sale en el mismo instante del arranque.
+    #[test]
+    fn cargar_sin_iniciar_no_entrega_e_iniciar_saca_el_primer_tick() {
+        let mut c = ColaTicks::default();
+        c.cargar(generar_secuencia(52.52, 13.405, 3, 1000), 1_000);
+        assert!(c.bombear(1_000).is_empty(), "plan inerte no entrega");
+        c.iniciar(1_000);
+        let t = c.bombear(1_000);
+        assert_eq!(t.len(), 1);
+        assert_eq!((t[0].lat, t[0].lon), (52.52, 13.405));
+        assert_eq!(c.bombear(1_499).len(), 0); // el siguiente vence a los 1000 ms
+        assert_eq!(c.bombear(2_001).len(), 1);
     }
 }
