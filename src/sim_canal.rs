@@ -533,11 +533,14 @@ pub struct SimCanalQObj {
             .iter()
             .map(|p| {
                 format!(
-                    "{{\"nombre\":\"{}\",\"huella\":\"{}\",\"creado\":{},\"ultimo_uso\":{}}}",
+                    "{{\"nombre\":\"{}\",\"huella\":\"{}\",\"creado\":{},\"ultimo_uso\":{},\"clave\":{}}}",
                     p.nombre.replace('"', "'"),
                     p.huella,
                     p.creado,
-                    p.ultimo_uso
+                    p.ultimo_uso,
+                    // Sin clave pública no se puede verificar el reto: un par
+                    // así data de antes de D14 y no sirve para reconectar.
+                    if p.clave_pub.is_empty() { "false" } else { "true" }
                 )
             })
             .collect();

@@ -3518,7 +3518,11 @@ Rectangle {
                                 wrapMode: Text.WordWrap
                                 color: pal.fgPrimary
                                 font.pixelSize: ts(1.4)
-                                text: modelData.nombre + " · " + String(modelData.huella).slice(0, 8)
+                                text: modelData.nombre
+                                      + " · " + String(modelData.huella).slice(0, 8)
+                                      + (modelData.clave
+                                         ? ""
+                                         : " · " + i18n.tr("le falta la clave: empareja de nuevo"))
                             }
                             Label {
                                 id: revParTxt
