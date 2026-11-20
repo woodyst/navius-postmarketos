@@ -997,6 +997,11 @@ impl SimCanalQObj {
                 false
             }
         };
+        // Cuesta un `eprintln!` y responde a la pregunta que el humo no
+        // contestaba: si la sesión global se fue porque se fue la conexión que
+        // la sostenía (20/11: `busy` y el corte por revocación fallaban porque
+        // la sesión ya no estaba, y nadie decía cuándo se había ido).
+        eprintln!("[canal] desconexión con {id} (libera la sesión global: {era_sesion})");
         if era_sesion {
             self.sincronizar_propiedades();
             self.estado_changed();
@@ -1039,6 +1044,7 @@ impl SimCanalQObj {
             return;
         }
         for (tipo, carga) in cuadros {
+            eprintln!("[canal] con {id} ← {tipo:?} ({} bytes)", carga.len());
             self.on_mensaje(id, tipo, &carga);
         }
     }
@@ -1084,6 +1090,13 @@ impl SimCanalQObj {
             None => return,
         };
         let ip = con.ip.clone();
+        // Qué cuadro entra y en qué estado está la sesión global: con esto la
+        // bitácora cuenta la historia sola (ver `on_desconectado`).
+        eprintln!(
+            "[canal] con {id} · sesión global {:?} · conexiones {}",
+            self.estado.borrow().sesion.as_ref().map(|(i, h)| format!("{}·{}", &i[..8], &h[..12])),
+            self.estado.borrow().conexiones.len(),
+        );
         let sal = {
             let e = &mut *self.estado.borrow_mut();
             let mut ctx = CtxDispositivo {
@@ -1147,6 +1160,7 @@ impl SimCanalQObj {
             }
         }
         if sal.cerrar {
+            eprintln!("[canal] con {id}: la máquina manda cerrar");
             unsafe { navius_canal_cerrar(id) };
         }
         if pinte {
