@@ -162,8 +162,14 @@ ApplicationWindow {
         if (root.simGpsRealActivo) {
             satModel.stop_updates()
         } else {
+            // Parar la fuente planada SIEMPRE antes de reanimar el hardware;
+            // ambos emiten position_changed al parar (clear_data del hardware,
+            // invalidación del feed) y hay que soltarlos con la fuente nueva ya
+            // elegida: las señales se encolan y al procesarse `gps.satModel`
+            // será la activa, así GpsSource no interpreta el adiós de una como
+            // pérdida de fix del otra (despierta DR con un fix nulo de mentira).
             simFeed.detener()
-            satModel.start_updates()
+            Qt.callLater(function() { satModel.start_updates() })
         }
     }
 
@@ -2904,7 +2910,22 @@ ApplicationWindow {
         appSettings.autoZoom = false   // inhibit during map init
         satModel.set_traces_enabled(appSettings.tracesEnabled)
         // Con la fuente planeada activa el hardware no arranca: una sola fuente.
-        if (!root.simGpsRealActivo) satModel.start_updates()
+        if (!root.simGpsRealActivo) {
+            satModel.start_updates()
+        } else if (gpsSimPruebaEntorno.length > 0) {
+            // Humo del AC (secuencia estática por el método de prueba, sin
+            // canal ni sección Debug —eso es 2.2—):
+            //   NAVIUS_GPS_SIM_REAL_ACTIVADO=1 NAVIUS_GPS_SIM_PRUEBA="40.45,-3.65,600,1000"
+            // deja el icono en esa posición durante 600 s a 1 Hz. Sin este
+            // disparador in-tree la opción encendida dejaría CERO fuentes y el
+            // humo del teléfono sería irrealizable (revisión 2.1).
+            var _sp = gpsSimPruebaEntorno.split(",")
+            if (_sp.length >= 2 && isFinite(_sp[0]) && isFinite(_sp[1])) {
+                simFeed.secuencia_estatica(parseFloat(_sp[0]), parseFloat(_sp[1]),
+                                           _sp.length > 2 ? parseInt(_sp[2]) : 300,
+                                           _sp.length > 3 ? parseInt(_sp[3]) : 1000)
+            }
+        }
         // Inicializar device_id para mensajes
         if (deviceMsgSt.deviceId === "") deviceMsgSt.deviceId = root._makeDeviceId()
         Qt.callLater(function() {
@@ -3055,6 +3076,9 @@ ApplicationWindow {
     Component.onDestruction: {
         if (appSettings.debugCleanOnExit) satModel.delete_debug_file("all")
         navTts.clear_tts_cache(); satModel.stop_updates()
+        // Soltar el temporizador del feed (apunta al objeto con un puntero
+        // crudo) antes de que el motor destruya los objetos QML.
+        simFeed.detener()
     }
 
     // ── GPS Simulator ──────────────────────────────────────────────────────
@@ -8820,8 +8844,11 @@ ApplicationWindow {
         SatelliteView {
             anchors { top: satPanelHeader.bottom; left: parent.left
                       right: parent.right; bottom: parent.bottom }
-            satModel:    root.simGpsRealActivo ? simFeed
-                                                : (appSettings.simMode ? activeModel : satModel)
+            // El panel de satélites NO puede recibir simFeed: lee sat_ids y
+            // compañía, superficie que el puerto congelado no expone (y no debe
+            // exponer). `activeModel` ya sintetiza ese decorado y su posición
+            // viene de gpsSource, o sea del feed tras la conmutación.
+            satModel:    appSettings.simMode ? activeModel : satModel
             isLandscape: root._isLandscape
         }
     }

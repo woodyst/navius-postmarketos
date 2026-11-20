@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: navius.woodyst\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-13 15:57+0200\n"
+"POT-Creation-Date: 2026-11-20 14:57+0100\n"
 "PO-Revision-Date: 2026-05-24 00:00+0000\n"
 "Last-Translator: Claude\n"
 "Language-Team: العربية\n"
@@ -103,27 +103,27 @@ msgstr "ترخيص GNU GPL v3. برنامج حر."
 msgid "Código fuente"
 msgstr "الشفرة المصدرية"
 
-#: qml/AboutDialog.qml:278 qml/LoginPanel.qml:250 qml/Main.qml:8702
-#: qml/Main.qml:9192 qml/Main.qml:10865 qml/ParkingDialog.qml:162
+#: qml/AboutDialog.qml:278 qml/LoginPanel.qml:250 qml/Main.qml:8763
+#: qml/Main.qml:9257 qml/Main.qml:10930 qml/ParkingDialog.qml:162
 #: qml/TourOverlay.qml:352 qml/TripSharePanel.qml:187
 msgid "Cerrar"
 msgstr "إغلاق"
 
-#: qml/AlertasOverlay.qml:97 qml/Main.qml:1614 qml/Main.qml:4610
-#: qml/Main.qml:8550
+#: qml/AlertasOverlay.qml:97 qml/Main.qml:1643 qml/Main.qml:4671
+#: qml/Main.qml:8611
 msgid "Accidente"
 msgstr "حادث"
 
-#: qml/AlertasOverlay.qml:97 qml/Main.qml:1617 qml/Main.qml:8556
+#: qml/AlertasOverlay.qml:97 qml/Main.qml:1646 qml/Main.qml:8617
 msgid "Asistencia"
 msgstr "مساعدة"
 
-#: qml/AlertasOverlay.qml:97 qml/Main.qml:1622 qml/Main.qml:4603
-#: qml/Main.qml:8567
+#: qml/AlertasOverlay.qml:97 qml/Main.qml:1651 qml/Main.qml:4664
+#: qml/Main.qml:8628
 msgid "Bache"
 msgstr "حفرة"
 
-#: qml/AlertasOverlay.qml:98 qml/Main.qml:4612
+#: qml/AlertasOverlay.qml:98 qml/Main.qml:4673
 msgid "Carril"
 msgstr "حارة"
 
@@ -135,24 +135,24 @@ msgstr "حارة مغلقة"
 msgid "Central"
 msgstr "الوسط"
 
-#: qml/AlertasOverlay.qml:99 qml/Main.qml:1621 qml/Main.qml:8566
+#: qml/AlertasOverlay.qml:99 qml/Main.qml:1650 qml/Main.qml:8627
 msgid "Coche en arcén"
 msgstr "سيارة على كتف الطريق"
 
-#: qml/AlertasOverlay.qml:99 qml/Main.qml:4602
+#: qml/AlertasOverlay.qml:99 qml/Main.qml:4663
 msgid "Col. múltiple"
 msgstr "تصادم متعدد"
 
-#: qml/AlertasOverlay.qml:99 qml/Main.qml:4607 qml/Main.qml:8571
+#: qml/AlertasOverlay.qml:99 qml/Main.qml:4668 qml/Main.qml:8632
 msgid "Compañeros"
 msgstr "الزملاء"
 
-#: qml/AlertasOverlay.qml:100 qml/Main.qml:1615 qml/Main.qml:4611
+#: qml/AlertasOverlay.qml:100 qml/Main.qml:1644 qml/Main.qml:4672
 msgid "Cortada"
 msgstr "مقطوعة"
 
-#: qml/AlertasOverlay.qml:100 qml/Main.qml:1619 qml/Main.qml:4601
-#: qml/Main.qml:8564
+#: qml/AlertasOverlay.qml:100 qml/Main.qml:1648 qml/Main.qml:4662
+#: qml/Main.qml:8625
 msgid "Cámara móvil"
 msgstr "كاميرا متنقلة"
 
@@ -164,28 +164,28 @@ msgstr "كثيف"
 msgid "Derecho"
 msgstr "اليمين"
 
-#: qml/AlertasOverlay.qml:101 qml/Main.qml:1618 qml/Main.qml:4600
-#: qml/Main.qml:8563
+#: qml/AlertasOverlay.qml:101 qml/Main.qml:1647 qml/Main.qml:4661
+#: qml/Main.qml:8624
 msgid "Detenido"
 msgstr "متوقف"
 
-#: qml/AlertasOverlay.qml:101 qml/Main.qml:1625 qml/Main.qml:4607
-#: qml/Main.qml:8571
+#: qml/AlertasOverlay.qml:101 qml/Main.qml:1654 qml/Main.qml:4668
+#: qml/Main.qml:8632
 msgid "Emergencia"
 msgstr "طوارئ"
 
-#: qml/AlertasOverlay.qml:102 qml/Main.qml:1616 qml/Main.qml:4612
-#: qml/Main.qml:8554
+#: qml/AlertasOverlay.qml:102 qml/Main.qml:1645 qml/Main.qml:4673
+#: qml/Main.qml:8615
 msgid "Error mapa"
 msgstr "خطأ في الخريطة"
 
-#: qml/AlertasOverlay.qml:102 qml/Main.qml:1624 qml/Main.qml:4606
-#: qml/Main.qml:8570
+#: qml/AlertasOverlay.qml:102 qml/Main.qml:1653 qml/Main.qml:4667
+#: qml/Main.qml:8631
 msgid "Hielo"
 msgstr "جليد"
 
-#: qml/AlertasOverlay.qml:102 qml/Main.qml:1624 qml/Main.qml:4605
-#: qml/Main.qml:8569
+#: qml/AlertasOverlay.qml:102 qml/Main.qml:1653 qml/Main.qml:4666
+#: qml/Main.qml:8630
 msgid "Inundación"
 msgstr "فيضان"
 
@@ -193,44 +193,44 @@ msgstr "فيضان"
 msgid "Izquierdo"
 msgstr "اليسار"
 
-#: qml/AlertasOverlay.qml:103 qml/Main.qml:1617 qml/Main.qml:8557
+#: qml/AlertasOverlay.qml:103 qml/Main.qml:1646 qml/Main.qml:8618
 msgid "Lugar"
 msgstr "مكان"
 
-#: qml/AlertasOverlay.qml:103 qml/Main.qml:1617 qml/Main.qml:8555
+#: qml/AlertasOverlay.qml:103 qml/Main.qml:1646 qml/Main.qml:8616
 msgid "Mal tiempo"
 msgstr "طقس سيئ"
 
-#: qml/AlertasOverlay.qml:104 qml/Main.qml:1624 qml/Main.qml:4606
-#: qml/Main.qml:8570
+#: qml/AlertasOverlay.qml:104 qml/Main.qml:1653 qml/Main.qml:4667
+#: qml/Main.qml:8631
 msgid "Niebla"
 msgstr "ضباب"
 
-#: qml/AlertasOverlay.qml:104 qml/Main.qml:1624 qml/Main.qml:4606
-#: qml/Main.qml:8570
+#: qml/AlertasOverlay.qml:104 qml/Main.qml:1653 qml/Main.qml:4667
+#: qml/Main.qml:8631
 msgid "Nieve"
 msgstr "ثلج"
 
-#: qml/AlertasOverlay.qml:104 qml/Main.qml:1620 qml/Main.qml:4603
-#: qml/Main.qml:8566
+#: qml/AlertasOverlay.qml:104 qml/Main.qml:1649 qml/Main.qml:4664
+#: qml/Main.qml:8627
 msgid "Obras"
 msgstr "أشغال طرق"
 
-#: qml/AlertasOverlay.qml:105 qml/Main.qml:4601
+#: qml/AlertasOverlay.qml:105 qml/Main.qml:4662
 msgid "Oculto"
 msgstr "مخفي"
 
-#: qml/AlertasOverlay.qml:105 qml/Main.qml:1615 qml/Main.qml:4611
-#: qml/Main.qml:8551
+#: qml/AlertasOverlay.qml:105 qml/Main.qml:1644 qml/Main.qml:4672
+#: qml/Main.qml:8612
 msgid "Peligro"
 msgstr "خطر"
 
-#: qml/AlertasOverlay.qml:105 qml/Main.qml:1614 qml/Main.qml:4610
-#: qml/Main.qml:8549
+#: qml/AlertasOverlay.qml:105 qml/Main.qml:1643 qml/Main.qml:4671
+#: qml/Main.qml:8610
 msgid "Policía"
 msgstr "شرطة"
 
-#: qml/AlertasOverlay.qml:106 qml/Main.qml:4605
+#: qml/AlertasOverlay.qml:106 qml/Main.qml:4666
 msgid "Resbaladiza"
 msgstr "زلقة"
 
@@ -238,8 +238,8 @@ msgstr "زلقة"
 msgid "Semáforo roto"
 msgstr "إشارة مرور معطلة"
 
-#: qml/AlertasOverlay.qml:106 qml/Main.qml:1614 qml/Main.qml:4610
-#: qml/Main.qml:8548
+#: qml/AlertasOverlay.qml:106 qml/Main.qml:1643 qml/Main.qml:4671
+#: qml/Main.qml:8609
 msgid "Tráfico"
 msgstr "حركة المرور"
 
@@ -256,7 +256,7 @@ msgid "Al otro lado"
 msgstr "الاتجاه المعاكس"
 
 #: qml/AlertasOverlay.qml:433 qml/LoginPanel.qml:238 qml/LoginPanel.qml:499
-#: qml/Main.qml:9281 qml/PreferencesPanel.qml:433 qml/PreferencesPanel.qml:981
+#: qml/Main.qml:9346 qml/PreferencesPanel.qml:433 qml/PreferencesPanel.qml:981
 #: qml/PreferencesPanel.qml:2167 qml/SearchPanel.qml:2624
 #: qml/ServerFallbackDialog.qml:143 qml/SharedLocationDialog.qml:163
 #: qml/VehicleSetupDialog.qml:160
@@ -663,7 +663,7 @@ msgstr ""
 "في لوحة المسارات يمكنك تصدير أي مسار مسجّل بصيغة GPX القياسية، المتوافقة مع "
 "التطبيقات الخارجية."
 
-#: qml/HelpPanel.qml:164 qml/Main.qml:7520 qml/TourOverlay.qml:77
+#: qml/HelpPanel.qml:164 qml/Main.qml:7581 qml/TourOverlay.qml:77
 #: qml/TripSharePanel.qml:53
 msgid "Compartir viaje"
 msgstr "مشاركة الرحلة"
@@ -805,7 +805,7 @@ msgstr ""
 "الأماكن بالكامل دون اتصال. يكتشفه Navius تلقائياً في الإعدادات ← خادم "
 "Valhalla ← اكتشاف خادم محلي."
 
-#: qml/HelpPanel.qml:196 qml/Main.qml:7735 qml/PreferencesPanel.qml:150
+#: qml/HelpPanel.qml:196 qml/Main.qml:7796 qml/PreferencesPanel.qml:150
 #: qml/TourOverlay.qml:117
 msgid "Ajustes"
 msgstr "الإعدادات"
@@ -956,7 +956,7 @@ msgstr "قرب الوجهة"
 msgid "Gasolina"
 msgstr "وقود"
 
-#: qml/InstructionListPanel.qml:344 qml/Main.qml:7614 qml/SearchPanel.qml:2287
+#: qml/InstructionListPanel.qml:344 qml/Main.qml:7675 qml/SearchPanel.qml:2287
 msgid "Parking"
 msgstr "موقف"
 
@@ -991,7 +991,7 @@ msgstr "صراف"
 msgid "Editar ruta"
 msgstr "تعديل المسار"
 
-#: qml/LoginPanel.qml:113 qml/Main.qml:7752
+#: qml/LoginPanel.qml:113 qml/Main.qml:7813
 msgid "Mi cuenta"
 msgstr "حسابي"
 
@@ -1105,695 +1105,695 @@ msgstr "كلمتا المرور غير متطابقتين"
 msgid "Cuenta creada. Revisa tu email para verificarla."
 msgstr "تم إنشاء الحساب. تحقق من بريدك لتأكيده."
 
-#: qml/Main.qml:84
+#: qml/Main.qml:89
 msgid "Track sin puntos suficientes"
 msgstr "المسار لا يحتوي على نقاط كافية"
 
-#: qml/Main.qml:865 qml/Main.qml:8882 qml/Main.qml:9719
+#: qml/Main.qml:894 qml/Main.qml:8947 qml/Main.qml:9784
 msgid "OSM Scout · rutas y mapas offline"
 msgstr "OSM Scout · مسارات وخرائط دون اتصال"
 
-#: qml/Main.qml:884
+#: qml/Main.qml:913
 msgid "Servidor: "
 msgstr "الخادم: "
 
-#: qml/Main.qml:1100
+#: qml/Main.qml:1129
 msgid "⚠ No se pudieron obtener los radares · revisa la conexión"
 msgstr "⚠ تعذر الحصول على الرادارات · تحقق من الاتصال"
 
-#: qml/Main.qml:1480
+#: qml/Main.qml:1509
 msgid "Radar de tramo  ·  %1 m restantes"
 msgstr "رادار المقطع  ·  %1 م متبقية"
 
-#: qml/Main.qml:1481
+#: qml/Main.qml:1510
 msgid "Radar de tramo, %1 metros"
 msgstr "رادار المقطع، %1 متر"
 
-#: qml/Main.qml:1483 qml/Main.qml:1493 qml/Main.qml:1522
+#: qml/Main.qml:1512 qml/Main.qml:1522 qml/Main.qml:1551
 msgid "  ·  %1 km/h"
 msgstr "  ·  %1 كم/س"
 
-#: qml/Main.qml:1484 qml/Main.qml:1494 qml/Main.qml:1523 qml/Main.qml:1641
+#: qml/Main.qml:1513 qml/Main.qml:1523 qml/Main.qml:1552 qml/Main.qml:1670
 msgid ", límite %1 kilómetros por hora"
 msgstr "، الحد %1 كيلومتر في الساعة"
 
-#: qml/Main.qml:1490
+#: qml/Main.qml:1519
 msgid "Radar de tramo  ·  a %1 m"
 msgstr "رادار المقطع  ·  على بعد %1 م"
 
-#: qml/Main.qml:1491
+#: qml/Main.qml:1520
 msgid "Radar de tramo en %1 metros"
 msgstr "رادار المقطع على بعد %1 متر"
 
-#: qml/Main.qml:1507
+#: qml/Main.qml:1536
 msgid "Radar próximo  ·  %1 m"
 msgstr "رادار قريب  ·  %1 م"
 
-#: qml/Main.qml:1508
+#: qml/Main.qml:1537
 msgid "Radar sentido contrario  ·  %1 m"
 msgstr "رادار في الاتجاه المعاكس  ·  %1 م"
 
-#: qml/Main.qml:1509
+#: qml/Main.qml:1538
 msgid "Radar próximo en %1 metros"
 msgstr "رادار قريب على بعد %1 متر"
 
-#: qml/Main.qml:1510
+#: qml/Main.qml:1539
 msgid "Radar sentido contrario en %1 metros"
 msgstr "رادار في الاتجاه المعاكس على بعد %1 متر"
 
-#: qml/Main.qml:1518
+#: qml/Main.qml:1547
 msgid "Radar de velocidad  ·  %1 m"
 msgstr "كاميرا سرعة  ·  %1 م"
 
-#: qml/Main.qml:1519
+#: qml/Main.qml:1548
 msgid "Radar de velocidad en %1 metros"
 msgstr "كاميرا سرعة على بعد %1 متر"
 
-#: qml/Main.qml:1575
+#: qml/Main.qml:1604
 msgid "Velocidad media excedida en el radar de tramo"
 msgstr "تم تجاوز السرعة المتوسطة في رادار المقطع"
 
-#: qml/Main.qml:1616 qml/Main.qml:8553
+#: qml/Main.qml:1645 qml/Main.qml:8614
 msgid "Carril bloqueado"
 msgstr "المسار مغلق"
 
-#: qml/Main.qml:1618 qml/Main.qml:4600 qml/Main.qml:8563
+#: qml/Main.qml:1647 qml/Main.qml:4661 qml/Main.qml:8624
 msgid "Tráfico denso"
 msgstr "حركة كثيفة"
 
-#: qml/Main.qml:1619
+#: qml/Main.qml:1648
 msgid "Radar oculto"
 msgstr "رادار مخفي"
 
-#: qml/Main.qml:1620
+#: qml/Main.qml:1649
 msgid "Colisión múltiple"
 msgstr "تصادم متسلسل"
 
-#: qml/Main.qml:1621 qml/Main.qml:8567
+#: qml/Main.qml:1650 qml/Main.qml:8628
 msgid "Semáforo averiado"
 msgstr "إشارة معطلة"
 
-#: qml/Main.qml:1622 qml/Main.qml:4604
+#: qml/Main.qml:1651 qml/Main.qml:4665
 msgid "Carril izq."
 msgstr "المسار الأيسر"
 
-#: qml/Main.qml:1622 qml/Main.qml:4604
+#: qml/Main.qml:1651 qml/Main.qml:4665
 msgid "Carril der."
 msgstr "المسار الأيمن"
 
-#: qml/Main.qml:1623 qml/Main.qml:4604 qml/Main.qml:8568
+#: qml/Main.qml:1652 qml/Main.qml:4665 qml/Main.qml:8629
 msgid "Carril central"
 msgstr "المسار الأوسط"
 
-#: qml/Main.qml:1623 qml/Main.qml:8569
+#: qml/Main.qml:1652 qml/Main.qml:8630
 msgid "Calzada resbaladiza"
 msgstr "طريق زلق"
 
-#: qml/Main.qml:1625
+#: qml/Main.qml:1654
 msgid "Ayuda compañeros"
 msgstr "مساعدة السائقين"
 
-#: qml/Main.qml:1642
+#: qml/Main.qml:1671
 msgid "%1 en %2 metros"
 msgstr "%1 بعد %2 متر"
 
-#: qml/Main.qml:1765
+#: qml/Main.qml:1794
 msgid "✓ Configuración guardada en el servidor"
 msgstr "✓ تم حفظ الإعدادات على الخادم"
 
-#: qml/Main.qml:1767
+#: qml/Main.qml:1796
 msgid "Sin conexión: configuración no guardada"
 msgstr "بلا اتصال: لم يتم حفظ الإعدادات"
 
-#: qml/Main.qml:1768
+#: qml/Main.qml:1797
 msgid "Sesión caducada: configuración no guardada"
 msgstr "انتهت الجلسة: لم يتم حفظ الإعدادات"
 
-#: qml/Main.qml:1769
+#: qml/Main.qml:1798
 msgid "Error %1: configuración no guardada"
 msgstr "خطأ %1: لم يتم حفظ الإعدادات"
 
-#: qml/Main.qml:1784
+#: qml/Main.qml:1813
 msgid "Sin conexión: no se pudo cargar la configuración del servidor"
 msgstr "بلا اتصال: تعذّر تحميل إعدادات الخادم"
 
-#: qml/Main.qml:1786
+#: qml/Main.qml:1815
 msgid "Error al cargar configuración del servidor: "
 msgstr "خطأ في تحميل إعدادات الخادم: "
 
-#: qml/Main.qml:1930
+#: qml/Main.qml:1959
 msgid "Error al procesar la respuesta del servidor"
 msgstr "خطأ في معالجة استجابة الخادم"
 
-#: qml/Main.qml:1939
+#: qml/Main.qml:1968
 msgid "Sesión no válida — vuelve a iniciar sesión"
 msgstr "الجلسة غير صالحة — يرجى تسجيل الدخول مجدداً"
 
-#: qml/Main.qml:1944
+#: qml/Main.qml:1973
 msgid "Sin conexión con el servidor"
 msgstr "لا يوجد اتصال بالخادم"
 
-#: qml/Main.qml:1947
+#: qml/Main.qml:1976
 msgid "Error del servidor (%1)"
 msgstr "خطأ في الخادم (%1)"
 
-#: qml/Main.qml:2743 qml/Main.qml:2778 qml/ParkingDialog.qml:111
+#: qml/Main.qml:2772 qml/Main.qml:2807 qml/ParkingDialog.qml:111
 msgid "A pie"
 msgstr "سيرًا"
 
-#: qml/Main.qml:2773 qml/PreferencesPanel.qml:405 qml/VehicleSetupDialog.qml:51
+#: qml/Main.qml:2802 qml/PreferencesPanel.qml:405 qml/VehicleSetupDialog.qml:51
 msgid "Coche"
 msgstr "سيارة"
 
-#: qml/Main.qml:2774 qml/PreferencesPanel.qml:406 qml/VehicleSetupDialog.qml:52
+#: qml/Main.qml:2803 qml/PreferencesPanel.qml:406 qml/VehicleSetupDialog.qml:52
 msgid "Moto"
 msgstr "دراجة نارية"
 
-#: qml/Main.qml:2775 qml/PreferencesPanel.qml:407 qml/VehicleSetupDialog.qml:53
+#: qml/Main.qml:2804 qml/PreferencesPanel.qml:407 qml/VehicleSetupDialog.qml:53
 msgid "Scooter"
 msgstr "سكوتر"
 
-#: qml/Main.qml:2776 qml/PreferencesPanel.qml:408 qml/VehicleSetupDialog.qml:54
+#: qml/Main.qml:2805 qml/PreferencesPanel.qml:408 qml/VehicleSetupDialog.qml:54
 msgid "Camión"
 msgstr "شاحنة"
 
-#: qml/Main.qml:2777 qml/PreferencesPanel.qml:409 qml/VehicleSetupDialog.qml:55
+#: qml/Main.qml:2806 qml/PreferencesPanel.qml:409 qml/VehicleSetupDialog.qml:55
 msgid "Bicicleta"
 msgstr "دراجة هوائية"
 
-#: qml/Main.qml:2805
+#: qml/Main.qml:2834
 msgid "No se pudo calcular la ruta al aparcamiento"
 msgstr "تعذّر حساب المسار إلى موقف السيارة"
 
-#: qml/Main.qml:3556
+#: qml/Main.qml:3617
 msgid "Reproducción terminada"
 msgstr "انتهى التشغيل"
 
-#: qml/Main.qml:4603
+#: qml/Main.qml:4664
 msgid "Arcén"
 msgstr "كتف الطريق"
 
-#: qml/Main.qml:4603
+#: qml/Main.qml:4664
 msgid "Semáforo"
 msgstr "إشارة مرور"
 
-#: qml/Main.qml:4766
+#: qml/Main.qml:4827
 msgid "GPS recuperado"
 msgstr "تم استعادة GPS"
 
-#: qml/Main.qml:5330
+#: qml/Main.qml:5391
 msgid "Rumbo"
 msgstr "الاتجاه"
 
-#: qml/Main.qml:5348
+#: qml/Main.qml:5409
 msgid "km/h ◄"
 msgstr "km/h ◄"
 
-#: qml/Main.qml:5348
+#: qml/Main.qml:5409
 msgid "km/h"
 msgstr "km/h"
 
-#: qml/Main.qml:5387
+#: qml/Main.qml:5448
 msgid "Fallo GPS ON"
 msgstr "خطأ GPS مفعّل"
 
-#: qml/Main.qml:5387 qml/Main.qml:7897
+#: qml/Main.qml:5448 qml/Main.qml:7958
 msgid "Fallo GPS"
 msgstr "خطأ GPS"
 
-#: qml/Main.qml:5414
+#: qml/Main.qml:5475
 msgid "Rev."
 msgstr "عكس"
 
-#: qml/Main.qml:5503
+#: qml/Main.qml:5564
 msgid "Ctrl ON"
 msgstr "تحكم مفعّل"
 
-#: qml/Main.qml:5503
+#: qml/Main.qml:5564
 msgid "Ctrl"
 msgstr "تحكم"
 
-#: qml/Main.qml:5571
+#: qml/Main.qml:5632
 msgid "Adelanto"
 msgstr "التقديم الزمني"
 
-#: qml/Main.qml:5620
+#: qml/Main.qml:5681
 msgid "Con ruta"
 msgstr "مع مسار"
 
-#: qml/Main.qml:5659
+#: qml/Main.qml:5720
 msgid "Hdg blend"
 msgstr "Hdg blend"
 
-#: qml/Main.qml:5670
+#: qml/Main.qml:5731
 msgid "Sin ruta"
 msgstr "بلا مسار"
 
-#: qml/Main.qml:5684
+#: qml/Main.qml:5745
 msgid "Hdg accel"
 msgstr "Hdg accel"
 
-#: qml/Main.qml:5700
+#: qml/Main.qml:5761
 msgid "Pos sin nav"
 msgstr "Pos sin nav"
 
-#: qml/Main.qml:6016
+#: qml/Main.qml:6077
 msgid "Seguir ruta"
 msgstr "متابعة المسار"
 
-#: qml/Main.qml:6043
+#: qml/Main.qml:6104
 msgid "SIMULACIÓN GPS"
 msgstr "محاكاة GPS"
 
-#: qml/Main.qml:6072
+#: qml/Main.qml:6133
 msgid "OSM Scout Server  ·  límites de velocidad por tramo"
 msgstr "OSM Scout Server  ·  حدود السرعة لكل قطعة"
 
-#: qml/Main.qml:6073
+#: qml/Main.qml:6134
 msgid "límites por tramo"
 msgstr "حدود لكل قطعة"
 
-#: qml/Main.qml:6370
+#: qml/Main.qml:6431
 msgid "Mapa 3D"
 msgstr "خريطة ثلاثية الأبعاد"
 
-#: qml/Main.qml:6371
+#: qml/Main.qml:6432
 msgid "Mapa"
 msgstr "خريطة"
 
-#: qml/Main.qml:6372 qml/PreferencesPanel.qml:25
+#: qml/Main.qml:6433 qml/PreferencesPanel.qml:25
 msgid "Satélite"
 msgstr "قمر صناعي"
 
-#: qml/Main.qml:6373 qml/PreferencesPanel.qml:29
+#: qml/Main.qml:6434 qml/PreferencesPanel.qml:29
 msgid "Claro"
 msgstr "فاتح"
 
-#: qml/Main.qml:6374 qml/PreferencesPanel.qml:29
+#: qml/Main.qml:6435 qml/PreferencesPanel.qml:29
 msgid "Vivo"
 msgstr "زاهي"
 
-#: qml/Main.qml:6376 qml/PreferencesPanel.qml:30 qml/PreferencesPanel.qml:343
+#: qml/Main.qml:6437 qml/PreferencesPanel.qml:30 qml/PreferencesPanel.qml:343
 msgid "Noche"
 msgstr "ليلي"
 
-#: qml/Main.qml:6629 qml/Main.qml:6669 qml/Main.qml:8559
+#: qml/Main.qml:6690 qml/Main.qml:6730 qml/Main.qml:8620
 msgid "Alerta"
 msgstr "تنبيه"
 
-#: qml/Main.qml:6698 qml/PreferencesPanel.qml:24 qml/PreferencesPanel.qml:343
+#: qml/Main.qml:6759 qml/PreferencesPanel.qml:24 qml/PreferencesPanel.qml:343
 msgid "Auto"
 msgstr "تلقائي"
 
-#: qml/Main.qml:7486
+#: qml/Main.qml:7547
 msgid "Voz + alertas"
 msgstr "صوت + تنبيهات"
 
-#: qml/Main.qml:7487
+#: qml/Main.qml:7548
 msgid "Solo alertas"
 msgstr "تنبيهات فقط"
 
-#: qml/Main.qml:7488
+#: qml/Main.qml:7549
 msgid "Solo pitidos"
 msgstr "نغمات فقط"
 
-#: qml/Main.qml:7488
+#: qml/Main.qml:7549
 msgid "Silencio"
 msgstr "صمت"
 
-#: qml/Main.qml:7520
+#: qml/Main.qml:7581
 msgid "Compartiendo"
 msgstr "جارٍ المشاركة"
 
-#: qml/Main.qml:7556 qml/PreferencesPanel.qml:2014
+#: qml/Main.qml:7617 qml/PreferencesPanel.qml:2014
 msgid "Grabando"
 msgstr "جارٍ التسجيل"
 
-#: qml/Main.qml:7556
+#: qml/Main.qml:7617
 msgid "Grabar ruta"
 msgstr "تسجيل المسار"
 
-#: qml/Main.qml:7582
+#: qml/Main.qml:7643
 msgid "Prev. Ruta"
 msgstr "معاينة المسار"
 
-#: qml/Main.qml:7597
+#: qml/Main.qml:7658
 msgid "Tareas"
 msgstr "المهام"
 
-#: qml/Main.qml:7624
+#: qml/Main.qml:7685
 msgid "🅿 Aparcamiento guardado · "
 msgstr "🅿 تم حفظ موقف السيارة · "
 
-#: qml/Main.qml:7641
+#: qml/Main.qml:7702
 msgid "Borrar aparcamiento"
 msgstr "حذف موقف السيارة"
 
-#: qml/Main.qml:7652
+#: qml/Main.qml:7713
 msgid "🗑 Aparcamiento eliminado · "
 msgstr "🗑 تم حذف موقف السيارة · "
 
-#: qml/Main.qml:7669
+#: qml/Main.qml:7730
 msgid "Ver vehículo"
 msgstr "عرض المركبة"
 
-#: qml/Main.qml:7702 qml/ParkingDialog.qml:61
+#: qml/Main.qml:7763 qml/ParkingDialog.qml:61
 msgid "Ir al aparcamiento"
 msgstr "الذهاب إلى الموقف"
 
-#: qml/Main.qml:7720 qml/MediaPanel.qml:211
+#: qml/Main.qml:7781 qml/MediaPanel.qml:211
 msgid "Música"
 msgstr "الموسيقى"
 
-#: qml/Main.qml:7752
+#: qml/Main.qml:7813
 msgid "Login"
 msgstr "تسجيل الدخول"
 
-#: qml/Main.qml:7768 qml/MessagesPanel.qml:106
+#: qml/Main.qml:7829 qml/MessagesPanel.qml:106
 msgid "Mensajes"
 msgstr "الرسائل"
 
-#: qml/Main.qml:7799 qml/PreferencesPanel.qml:2973
+#: qml/Main.qml:7860 qml/PreferencesPanel.qml:2973
 msgid "Ayuda"
 msgstr "مساعدة"
 
-#: qml/Main.qml:7815
+#: qml/Main.qml:7876
 msgid "Asistente"
 msgstr "الدليل"
 
-#: qml/Main.qml:7834
+#: qml/Main.qml:7895
 msgid "Bloq. Mapa"
 msgstr "تثبيت الخريطة"
 
-#: qml/Main.qml:7851 qml/PreferencesPanel.qml:3104
+#: qml/Main.qml:7912 qml/PreferencesPanel.qml:3104
 msgid "Debug"
 msgstr "Debug"
 
-#: qml/Main.qml:7866
+#: qml/Main.qml:7927
 msgid "Sim GPS"
 msgstr "محاكاة GPS"
 
-#: qml/Main.qml:7897
+#: qml/Main.qml:7958
 msgid "GPS on"
 msgstr "GPS مفعّل"
 
-#: qml/Main.qml:7912
+#: qml/Main.qml:7973
 msgid "Reanudar"
 msgstr "استئناف"
 
-#: qml/Main.qml:7912
+#: qml/Main.qml:7973
 msgid "Pausar sim"
 msgstr "إيقاف مؤقت"
 
-#: qml/Main.qml:7928 qml/PreferencesPanel.qml:1785
+#: qml/Main.qml:7989 qml/PreferencesPanel.qml:1785
 msgid "Suavizado GPS"
 msgstr "تمهيد GPS"
 
-#: qml/Main.qml:7945
+#: qml/Main.qml:8006
 msgid "IMU debug"
 msgstr "تصحيح IMU"
 
-#: qml/Main.qml:7962
+#: qml/Main.qml:8023
 msgid "Bisector"
 msgstr "Bisector"
 
-#: qml/Main.qml:7979
+#: qml/Main.qml:8040
 msgid "POIs debug"
 msgstr "POIs debug"
 
-#: qml/Main.qml:8009
+#: qml/Main.qml:8070
 msgid "Donar"
 msgstr "تبرع"
 
-#: qml/Main.qml:8246
+#: qml/Main.qml:8307
 msgid "INICIO"
 msgstr "البداية"
 
-#: qml/Main.qml:8283
+#: qml/Main.qml:8344
 msgid "FIN"
 msgstr "النهاية"
 
-#: qml/Main.qml:8416
+#: qml/Main.qml:8477
 msgid "Inicio sim"
 msgstr "بدء المحاكاة"
 
-#: qml/Main.qml:8436 qml/MessagesPanel.qml:351 qml/MsgDetailPopup.qml:175
+#: qml/Main.qml:8497 qml/MessagesPanel.qml:351 qml/MsgDetailPopup.qml:175
 msgid "Añadir destino"
 msgstr "إضافة وجهة"
 
-#: qml/Main.qml:8466
+#: qml/Main.qml:8527
 msgid "Posición actual"
 msgstr "الموقع الحالي"
 
-#: qml/Main.qml:8480
+#: qml/Main.qml:8541
 msgid "🚨  Añadir alerta aquí"
 msgstr "🚨  إضافة تنبيه هنا"
 
-#: qml/Main.qml:8509
+#: qml/Main.qml:8570
 msgid "📍 Establecer posición GPS"
 msgstr "📍 تعيين موقع GPS"
 
-#: qml/Main.qml:8552
+#: qml/Main.qml:8613
 msgid "Carretera cortada"
 msgstr "الطريق مغلق"
 
-#: qml/Main.qml:8564
+#: qml/Main.qml:8625
 msgid "Policía oculto"
 msgstr "شرطة مخفية"
 
-#: qml/Main.qml:8568
+#: qml/Main.qml:8629
 msgid "Carril izquierdo"
 msgstr "المسار الأيسر"
 
-#: qml/Main.qml:8568
+#: qml/Main.qml:8629
 msgid "Carril derecho"
 msgstr "المسار الأيمن"
 
-#: qml/Main.qml:8634
+#: qml/Main.qml:8695
 msgid "👍  Confirmar"
 msgstr "👍  تأكيد"
 
-#: qml/Main.qml:8657
+#: qml/Main.qml:8718
 msgid "👎  Desmentir"
 msgstr "👎  نفي"
 
-#: qml/Main.qml:8682
+#: qml/Main.qml:8743
 msgid "🗑  Cancelar mi alerta"
 msgstr "🗑  إلغاء تنبيهي"
 
-#: qml/Main.qml:8768
+#: qml/Main.qml:8829
 msgid "Satélites"
 msgstr "الأقمار الصناعية"
 
-#: qml/Main.qml:8885
+#: qml/Main.qml:8950
 msgid "OSM Scout no disponible · usando "
 msgstr "OSM Scout غير متوفر · يُستخدم "
 
-#: qml/Main.qml:8943
+#: qml/Main.qml:9008
 msgid "Caché de mapas eliminada"
 msgstr "تم حذف ذاكرة التخزين المؤقت للخرائط"
 
-#: qml/Main.qml:9163
+#: qml/Main.qml:9228
 msgid "Límite comunitario"
 msgstr "حد المجتمع"
 
-#: qml/Main.qml:9170
+#: qml/Main.qml:9235
 msgid "Eliminar este límite"
 msgstr "حذف هذا الحد"
 
-#: qml/Main.qml:9237
+#: qml/Main.qml:9302
 msgid "Límite de velocidad aquí"
 msgstr "حد السرعة هنا"
 
-#: qml/Main.qml:9376
+#: qml/Main.qml:9441
 msgid "⚙  Configuración en el servidor"
 msgstr "⚙  الإعدادات على الخادم"
 
-#: qml/Main.qml:9384
+#: qml/Main.qml:9449
 msgid "Guardada el %1"
 msgstr "محفوظة في %1"
 
-#: qml/Main.qml:9385
+#: qml/Main.qml:9450
 msgid "Hay configuración guardada en el servidor."
 msgstr "توجد إعدادات محفوظة على الخادم."
 
-#: qml/Main.qml:9392
+#: qml/Main.qml:9457
 msgid "Tienes cambios locales no sincronizados. ¿Cuál configuración usar?"
 msgstr "لديك تغييرات محلية غير متزامنة. أي إعداد تريد استخدامه؟"
 
-#: qml/Main.qml:9404
+#: qml/Main.qml:9469
 msgid "Usar del servidor"
 msgstr "استخدام إعدادات الخادم"
 
-#: qml/Main.qml:9414
+#: qml/Main.qml:9479
 msgid "✓ Configuración del servidor aplicada"
 msgstr "✓ تم تطبيق إعدادات الخادم"
 
-#: qml/Main.qml:9423
+#: qml/Main.qml:9488
 msgid "Mantener la local"
 msgstr "الاحتفاظ بالإعدادات المحلية"
 
-#: qml/Main.qml:9533
+#: qml/Main.qml:9598
 msgid "Cacheando mapa… 0%"
 msgstr "جارٍ تخزين الخريطة مؤقتًا… 0%"
 
-#: qml/Main.qml:9572
+#: qml/Main.qml:9637
 msgid "Preparando la ruta…"
 msgstr "جارٍ تجهيز المسار…"
 
-#: qml/Main.qml:9579
+#: qml/Main.qml:9644
 msgid "Descargando el mapa de la ruta"
 msgstr "جارٍ تنزيل خريطة المسار"
 
-#: qml/Main.qml:9580
+#: qml/Main.qml:9645
 msgid "Descargando el detalle"
 msgstr "جارٍ تنزيل التفاصيل"
 
-#: qml/Main.qml:9621
+#: qml/Main.qml:9686
 msgid "Cacheando mapa… detalle"
 msgstr "جارٍ تخزين الخريطة مؤقتًا… التفاصيل"
 
-#: qml/Main.qml:9641
+#: qml/Main.qml:9706
 msgid "Cacheando mapa… "
 msgstr "جارٍ تخزين الخريطة مؤقتًا… "
 
-#: qml/Main.qml:9671 qml/Main.qml:9684
+#: qml/Main.qml:9736 qml/Main.qml:9749
 msgid "Mapa online: OSM Scout"
 msgstr "خريطة عبر الإنترنت: OSM Scout"
 
-#: qml/Main.qml:9685
+#: qml/Main.qml:9750
 msgid "Mapa online: OSM Scout (no disponible · usando Mapbox)"
 msgstr "خريطة عبر الإنترنت: OSM Scout (غير متوفر · يُستخدم Mapbox)"
 
-#: qml/Main.qml:9689
+#: qml/Main.qml:9754
 msgid "Mapa online: Mapbox"
 msgstr "خريطة عبر الإنترنت: Mapbox"
 
-#: qml/Main.qml:9695
+#: qml/Main.qml:9760
 msgid "Sin internet: fallback a OSM Scout"
 msgstr "بلا إنترنت: الرجوع إلى OSM Scout"
 
-#: qml/Main.qml:9697
+#: qml/Main.qml:9762
 msgid "Sin internet: fallback OSM Scout (no disponible)"
 msgstr "بلا إنترنت: الرجوع إلى OSM Scout (غير متوفر)"
 
-#: qml/Main.qml:9699
+#: qml/Main.qml:9764
 msgid "Sin internet: caché de tiles"
 msgstr "بلا إنترنت: ذاكرة التخزين المؤقت للبلاطات"
 
-#: qml/Main.qml:9756
+#: qml/Main.qml:9821
 msgid "Mapas: servidor no disponible · usando OSM Scout"
 msgstr "الخرائط: الخادم غير متاح · باستخدام OSM Scout"
 
-#: qml/Main.qml:9758
+#: qml/Main.qml:9823
 msgid "Mapas: servidor no disponible · usando servidor público"
 msgstr "الخرائط: الخادم غير متاح · باستخدام خادم عام"
 
-#: qml/Main.qml:9778
+#: qml/Main.qml:9843
 msgid "Servidor de mapas recuperado · restaurando"
 msgstr "خادم الخرائط استُعيد · جارٍ الاستعادة"
 
-#: qml/Main.qml:9800 qml/Main.qml:9813
+#: qml/Main.qml:9865 qml/Main.qml:9878
 msgid "Sin internet · usando OSM Scout Server"
 msgstr "بلا إنترنت · باستخدام OSM Scout Server"
 
-#: qml/Main.qml:9829 qml/Main.qml:9834
+#: qml/Main.qml:9894 qml/Main.qml:9899
 msgid "Conexión restaurada · volviendo a mapas online"
 msgstr "الاتصال استُعيد · العودة إلى خرائط الإنترنت"
 
-#: qml/Main.qml:10046
+#: qml/Main.qml:10111
 msgid "Tienes un mensaje nuevo"
 msgstr "لديك رسالة جديدة"
 
-#: qml/Main.qml:10047
+#: qml/Main.qml:10112
 msgid "Tienes %1 mensajes nuevos"
 msgstr "لديك %1 رسائل جديدة"
 
-#: qml/Main.qml:10082 qml/RouteSelectPanel.qml:214 qml/SearchPanel.qml:2517
+#: qml/Main.qml:10147 qml/RouteSelectPanel.qml:214 qml/SearchPanel.qml:2517
 msgid "Ruta más rápida"
 msgstr "أسرع مسار"
 
-#: qml/Main.qml:10086
+#: qml/Main.qml:10151
 msgid "Ahorra"
 msgstr "توفير الوقت"
 
-#: qml/Main.qml:10096
+#: qml/Main.qml:10161
 msgid "Revisar"
 msgstr "مراجعة"
 
-#: qml/Main.qml:10105
+#: qml/Main.qml:10170
 msgid "Ignorar"
 msgstr "تجاهل"
 
-#: qml/Main.qml:10161
+#: qml/Main.qml:10226
 msgid "Pre-procesando motor TTS"
 msgstr "جارٍ تهيئة محرك TTS"
 
-#: qml/Main.qml:10162
+#: qml/Main.qml:10227
 msgid "GPS impreciso. Simulando trayecto."
 msgstr "GPS غير دقيق. محاكاة المسار."
 
-#: qml/Main.qml:10165
+#: qml/Main.qml:10230
 msgid "Cargando mapa…"
 msgstr "جارٍ تحميل الخريطة…"
 
-#: qml/Main.qml:10729 qml/SharedLocationDialog.qml:61
+#: qml/Main.qml:10794 qml/SharedLocationDialog.qml:61
 msgid "Ubicación compartida"
 msgstr "موقع مشترك"
 
-#: qml/Main.qml:10847
+#: qml/Main.qml:10912
 msgid "Google Maps no disponible: faltan qt6-qtdeclarative y qt6-qtwebengine"
 msgstr "خرائط Google غير متاحة: ينقص qt6-qtdeclarative و qt6-qtwebengine"
 
-#: qml/Main.qml:10862
+#: qml/Main.qml:10927
 msgid "Busca un lugar en el mapa"
 msgstr "ابحث عن مكان في الخريطة"
 
-#: qml/Main.qml:10863
+#: qml/Main.qml:10928
 msgid "Detectando coordenadas…"
 msgstr "جارٍ تحديد الإحداثيات…"
 
-#: qml/Main.qml:10864
+#: qml/Main.qml:10929
 msgid "Usar este destino"
 msgstr "استخدم هذه الوجهة"
 
-#: qml/Main.qml:10871
+#: qml/Main.qml:10936
 msgid "No se pudo abrir el visor de Google Maps"
 msgstr "تعذّر فتح عارض خرائط Google"
 
-#: qml/Main.qml:10983
+#: qml/Main.qml:11048
 msgid "¿Has llegado a"
 msgstr "هل وصلت إلى"
 
-#: qml/Main.qml:10984
+#: qml/Main.qml:11049
 msgid "el destino"
 msgstr "الوجهة"
 
-#: qml/Main.qml:10993
+#: qml/Main.qml:11058
 msgid "Sí, he llegado"
 msgstr "نعم، لقد وصلت"
 
-#: qml/Main.qml:11004
+#: qml/Main.qml:11069
 msgid "Todavía no"
 msgstr "ليس بعد"
 
-#: qml/Main.qml:11036
+#: qml/Main.qml:11101
 msgid "Tareas pendientes"
 msgstr "المهام المعلقة"
 
-#: qml/Main.qml:11045
+#: qml/Main.qml:11110
 msgid "Abrir"
 msgstr "فتح"
 
-#: qml/Main.qml:11086
+#: qml/Main.qml:11151
 msgid "🅿 ¿Guardar aparcamiento aquí?"
 msgstr "🅿 هل تريد حفظ موقف السيارة هنا؟"
 
-#: qml/Main.qml:11095 qml/PreferencesPanel.qml:991 qml/SearchPanel.qml:2635
+#: qml/Main.qml:11160 qml/PreferencesPanel.qml:991 qml/SearchPanel.qml:2635
 msgid "Guardar"
 msgstr "حفظ"
 
-#: qml/Main.qml:11104
+#: qml/Main.qml:11169
 msgid "🅿 Aparcamiento guardado"
 msgstr "🅿 تم حفظ موقف السيارة"
 
@@ -1953,10 +1953,6 @@ msgstr "المسار متوقف"
 msgid "Parar"
 msgstr "إيقاف"
 
-#: qml/NaviusLogo.qml:49
-msgid "Navegación comunitaria"
-msgstr "التنقل المجتمعي"
-
 #: qml/NavSearch.js:254
 msgid "hoy a las %1"
 msgstr "اليوم في %1"
@@ -2056,6 +2052,10 @@ msgstr "لا يوجد رد"
 #: qml/NavSearch.js:1193
 msgid "Sin red · ruta no calculada"
 msgstr "بلا شبكة · لم يُحسب المسار"
+
+#: qml/NaviusLogo.qml:49
+msgid "Navegación comunitaria"
+msgstr "التنقل المجتمعي"
 
 #: qml/OfflineBanner.qml:47
 msgid "Sin conexión — Mapas disponibles vía OSM Scout"
@@ -3861,30 +3861,73 @@ msgstr "أنشئ مركبتك الأولى لبدء الملاحة."
 msgid "Crear"
 msgstr "إنشاء"
 
+#: qml/WhatsNewDialog.qml:22
+msgid ""
+"La aplicación está de verdad en once idiomas: faltaban 239 textos por "
+"traducir y salían en castellano dentro de pantallas en otro idioma"
+msgstr ""
+
+#: qml/WhatsNewDialog.qml:23
+msgid ""
+"Si tu destino no aparece en la lista, ahora tienes un enlace para buscarlo "
+"en Google Maps sin volver a escribirlo"
+msgstr ""
+
+#: qml/WhatsNewDialog.qml:24
+msgid ""
+"Los resultados que están en otro país se agrupan aparte, en un desplegable, "
+"para que no se mezclen con los de aquí"
+msgstr ""
+
 #: qml/WhatsNewDialog.qml:25
+msgid ""
+"Google Maps dentro de la app: fuera los botones de «Cómo llegar», «Iniciar» "
+"y «Abrir aplicación», que llevaban a navegar donde no toca. Al elegir un "
+"sitio vuelves a la lista de destinos, y el nombre llega limpio"
+msgstr ""
+
+#: qml/WhatsNewDialog.qml:26
+msgid ""
+"Aviso claro cuando todavía no hay posición GPS, en vez de descubrirlo al "
+"calcular la ruta"
+msgstr ""
+
+#: qml/WhatsNewDialog.qml:27
+msgid ""
+"La lista de resultados ya no se queda debajo del teclado, y la flecha de "
+"volver atrás se ve como es debido"
+msgstr ""
+
+#: qml/WhatsNewDialog.qml:28
+msgid ""
+"El correo de confirmación de la cuenta llega en tu idioma, y su enlace ya no "
+"se parte por la mitad"
+msgstr ""
+
+#: qml/WhatsNewDialog.qml:34
 msgid ""
 "Búsqueda de puntos de interés cerca de ti: gasolineras, parking, "
 "restaurantes, hoteles y más"
 msgstr "بحث عن نقاط الاهتمام القريبة: محطات وقود، مواقف، مطاعم، فنادق والمزيد"
 
-#: qml/WhatsNewDialog.qml:26
+#: qml/WhatsNewDialog.qml:35
 msgid ""
 "Detección automática de rutas más rápidas por tráfico durante la navegación"
 msgstr "الكشف التلقائي عن مسارات أسرع بسبب حركة المرور أثناء الملاحة"
 
-#: qml/WhatsNewDialog.qml:27
+#: qml/WhatsNewDialog.qml:36
 msgid "Opción para limpiar caché de Google Maps en el menú de Ajustes"
 msgstr "خيار مسح ذاكرة التخزين المؤقت لـ Google Maps في قائمة الإعدادات"
 
-#: qml/WhatsNewDialog.qml:28
+#: qml/WhatsNewDialog.qml:37
 msgid ""
 "Pantalla de novedades al iniciar con opción para desactivarla en Ajustes"
 msgstr "شاشة الجديد عند البدء مع خيار تعطيلها في الإعدادات"
 
-#: qml/WhatsNewDialog.qml:92
+#: qml/WhatsNewDialog.qml:101
 msgid "Novedades"
 msgstr "الجديد"
 
-#: qml/WhatsNewDialog.qml:153
+#: qml/WhatsNewDialog.qml:162
 msgid "Entendido"
 msgstr "فهمت"

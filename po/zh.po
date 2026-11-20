@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: navius.woodyst\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-13 15:57+0200\n"
+"POT-Creation-Date: 2026-11-20 14:57+0100\n"
 "PO-Revision-Date: 2026-05-24 00:00+0000\n"
 "Last-Translator: Claude\n"
 "Language-Team: 中文（简体）\n"
@@ -99,27 +99,27 @@ msgstr "GNU GPL v3许可证。自由软件。"
 msgid "Código fuente"
 msgstr "源代码"
 
-#: qml/AboutDialog.qml:278 qml/LoginPanel.qml:250 qml/Main.qml:8702
-#: qml/Main.qml:9192 qml/Main.qml:10865 qml/ParkingDialog.qml:162
+#: qml/AboutDialog.qml:278 qml/LoginPanel.qml:250 qml/Main.qml:8763
+#: qml/Main.qml:9257 qml/Main.qml:10930 qml/ParkingDialog.qml:162
 #: qml/TourOverlay.qml:352 qml/TripSharePanel.qml:187
 msgid "Cerrar"
 msgstr "关闭"
 
-#: qml/AlertasOverlay.qml:97 qml/Main.qml:1614 qml/Main.qml:4610
-#: qml/Main.qml:8550
+#: qml/AlertasOverlay.qml:97 qml/Main.qml:1643 qml/Main.qml:4671
+#: qml/Main.qml:8611
 msgid "Accidente"
 msgstr "事故"
 
-#: qml/AlertasOverlay.qml:97 qml/Main.qml:1617 qml/Main.qml:8556
+#: qml/AlertasOverlay.qml:97 qml/Main.qml:1646 qml/Main.qml:8617
 msgid "Asistencia"
 msgstr "道路救援"
 
-#: qml/AlertasOverlay.qml:97 qml/Main.qml:1622 qml/Main.qml:4603
-#: qml/Main.qml:8567
+#: qml/AlertasOverlay.qml:97 qml/Main.qml:1651 qml/Main.qml:4664
+#: qml/Main.qml:8628
 msgid "Bache"
 msgstr "坑洼"
 
-#: qml/AlertasOverlay.qml:98 qml/Main.qml:4612
+#: qml/AlertasOverlay.qml:98 qml/Main.qml:4673
 msgid "Carril"
 msgstr "车道"
 
@@ -131,24 +131,24 @@ msgstr "车道封闭"
 msgid "Central"
 msgstr "中间"
 
-#: qml/AlertasOverlay.qml:99 qml/Main.qml:1621 qml/Main.qml:8566
+#: qml/AlertasOverlay.qml:99 qml/Main.qml:1650 qml/Main.qml:8627
 msgid "Coche en arcén"
 msgstr "路肩有车"
 
-#: qml/AlertasOverlay.qml:99 qml/Main.qml:4602
+#: qml/AlertasOverlay.qml:99 qml/Main.qml:4663
 msgid "Col. múltiple"
 msgstr "多车相撞"
 
-#: qml/AlertasOverlay.qml:99 qml/Main.qml:4607 qml/Main.qml:8571
+#: qml/AlertasOverlay.qml:99 qml/Main.qml:4668 qml/Main.qml:8632
 msgid "Compañeros"
 msgstr "车友"
 
-#: qml/AlertasOverlay.qml:100 qml/Main.qml:1615 qml/Main.qml:4611
+#: qml/AlertasOverlay.qml:100 qml/Main.qml:1644 qml/Main.qml:4672
 msgid "Cortada"
 msgstr "道路封闭"
 
-#: qml/AlertasOverlay.qml:100 qml/Main.qml:1619 qml/Main.qml:4601
-#: qml/Main.qml:8564
+#: qml/AlertasOverlay.qml:100 qml/Main.qml:1648 qml/Main.qml:4662
+#: qml/Main.qml:8625
 msgid "Cámara móvil"
 msgstr "流动测速"
 
@@ -160,28 +160,28 @@ msgstr "拥堵"
 msgid "Derecho"
 msgstr "右侧"
 
-#: qml/AlertasOverlay.qml:101 qml/Main.qml:1618 qml/Main.qml:4600
-#: qml/Main.qml:8563
+#: qml/AlertasOverlay.qml:101 qml/Main.qml:1647 qml/Main.qml:4661
+#: qml/Main.qml:8624
 msgid "Detenido"
 msgstr "停滞"
 
-#: qml/AlertasOverlay.qml:101 qml/Main.qml:1625 qml/Main.qml:4607
-#: qml/Main.qml:8571
+#: qml/AlertasOverlay.qml:101 qml/Main.qml:1654 qml/Main.qml:4668
+#: qml/Main.qml:8632
 msgid "Emergencia"
 msgstr "紧急情况"
 
-#: qml/AlertasOverlay.qml:102 qml/Main.qml:1616 qml/Main.qml:4612
-#: qml/Main.qml:8554
+#: qml/AlertasOverlay.qml:102 qml/Main.qml:1645 qml/Main.qml:4673
+#: qml/Main.qml:8615
 msgid "Error mapa"
 msgstr "地图错误"
 
-#: qml/AlertasOverlay.qml:102 qml/Main.qml:1624 qml/Main.qml:4606
-#: qml/Main.qml:8570
+#: qml/AlertasOverlay.qml:102 qml/Main.qml:1653 qml/Main.qml:4667
+#: qml/Main.qml:8631
 msgid "Hielo"
 msgstr "路面结冰"
 
-#: qml/AlertasOverlay.qml:102 qml/Main.qml:1624 qml/Main.qml:4605
-#: qml/Main.qml:8569
+#: qml/AlertasOverlay.qml:102 qml/Main.qml:1653 qml/Main.qml:4666
+#: qml/Main.qml:8630
 msgid "Inundación"
 msgstr "道路积水"
 
@@ -189,44 +189,44 @@ msgstr "道路积水"
 msgid "Izquierdo"
 msgstr "左侧"
 
-#: qml/AlertasOverlay.qml:103 qml/Main.qml:1617 qml/Main.qml:8557
+#: qml/AlertasOverlay.qml:103 qml/Main.qml:1646 qml/Main.qml:8618
 msgid "Lugar"
 msgstr "地点"
 
-#: qml/AlertasOverlay.qml:103 qml/Main.qml:1617 qml/Main.qml:8555
+#: qml/AlertasOverlay.qml:103 qml/Main.qml:1646 qml/Main.qml:8616
 msgid "Mal tiempo"
 msgstr "恶劣天气"
 
-#: qml/AlertasOverlay.qml:104 qml/Main.qml:1624 qml/Main.qml:4606
-#: qml/Main.qml:8570
+#: qml/AlertasOverlay.qml:104 qml/Main.qml:1653 qml/Main.qml:4667
+#: qml/Main.qml:8631
 msgid "Niebla"
 msgstr "大雾"
 
-#: qml/AlertasOverlay.qml:104 qml/Main.qml:1624 qml/Main.qml:4606
-#: qml/Main.qml:8570
+#: qml/AlertasOverlay.qml:104 qml/Main.qml:1653 qml/Main.qml:4667
+#: qml/Main.qml:8631
 msgid "Nieve"
 msgstr "积雪"
 
-#: qml/AlertasOverlay.qml:104 qml/Main.qml:1620 qml/Main.qml:4603
-#: qml/Main.qml:8566
+#: qml/AlertasOverlay.qml:104 qml/Main.qml:1649 qml/Main.qml:4664
+#: qml/Main.qml:8627
 msgid "Obras"
 msgstr "道路施工"
 
-#: qml/AlertasOverlay.qml:105 qml/Main.qml:4601
+#: qml/AlertasOverlay.qml:105 qml/Main.qml:4662
 msgid "Oculto"
 msgstr "隐蔽"
 
-#: qml/AlertasOverlay.qml:105 qml/Main.qml:1615 qml/Main.qml:4611
-#: qml/Main.qml:8551
+#: qml/AlertasOverlay.qml:105 qml/Main.qml:1644 qml/Main.qml:4672
+#: qml/Main.qml:8612
 msgid "Peligro"
 msgstr "危险"
 
-#: qml/AlertasOverlay.qml:105 qml/Main.qml:1614 qml/Main.qml:4610
-#: qml/Main.qml:8549
+#: qml/AlertasOverlay.qml:105 qml/Main.qml:1643 qml/Main.qml:4671
+#: qml/Main.qml:8610
 msgid "Policía"
 msgstr "警察"
 
-#: qml/AlertasOverlay.qml:106 qml/Main.qml:4605
+#: qml/AlertasOverlay.qml:106 qml/Main.qml:4666
 msgid "Resbaladiza"
 msgstr "路面湿滑"
 
@@ -234,8 +234,8 @@ msgstr "路面湿滑"
 msgid "Semáforo roto"
 msgstr "红绿灯故障"
 
-#: qml/AlertasOverlay.qml:106 qml/Main.qml:1614 qml/Main.qml:4610
-#: qml/Main.qml:8548
+#: qml/AlertasOverlay.qml:106 qml/Main.qml:1643 qml/Main.qml:4671
+#: qml/Main.qml:8609
 msgid "Tráfico"
 msgstr "路况"
 
@@ -252,7 +252,7 @@ msgid "Al otro lado"
 msgstr "对向车道"
 
 #: qml/AlertasOverlay.qml:433 qml/LoginPanel.qml:238 qml/LoginPanel.qml:499
-#: qml/Main.qml:9281 qml/PreferencesPanel.qml:433 qml/PreferencesPanel.qml:981
+#: qml/Main.qml:9346 qml/PreferencesPanel.qml:433 qml/PreferencesPanel.qml:981
 #: qml/PreferencesPanel.qml:2167 qml/SearchPanel.qml:2624
 #: qml/ServerFallbackDialog.qml:143 qml/SharedLocationDialog.qml:163
 #: qml/VehicleSetupDialog.qml:160
@@ -649,7 +649,7 @@ msgstr ""
 "在轨迹面板中，您可以将任意已录制的轨迹导出为标准 GPX 格式，与外部应用程序兼"
 "容。"
 
-#: qml/HelpPanel.qml:164 qml/Main.qml:7520 qml/TourOverlay.qml:77
+#: qml/HelpPanel.qml:164 qml/Main.qml:7581 qml/TourOverlay.qml:77
 #: qml/TripSharePanel.qml:53
 msgid "Compartir viaje"
 msgstr "分享行程"
@@ -787,7 +787,7 @@ msgstr ""
 "从 Ubuntu Touch 的 OpenStore 安装 OSM Scout Server，可完全离线计算路线和搜索"
 "地点。Navius 在设置 → Valhalla 服务器 → 检测本地服务器中自动检测它。"
 
-#: qml/HelpPanel.qml:196 qml/Main.qml:7735 qml/PreferencesPanel.qml:150
+#: qml/HelpPanel.qml:196 qml/Main.qml:7796 qml/PreferencesPanel.qml:150
 #: qml/TourOverlay.qml:117
 msgid "Ajustes"
 msgstr "设置"
@@ -936,7 +936,7 @@ msgstr "目的地附近"
 msgid "Gasolina"
 msgstr "加油站"
 
-#: qml/InstructionListPanel.qml:344 qml/Main.qml:7614 qml/SearchPanel.qml:2287
+#: qml/InstructionListPanel.qml:344 qml/Main.qml:7675 qml/SearchPanel.qml:2287
 msgid "Parking"
 msgstr "停车场"
 
@@ -971,7 +971,7 @@ msgstr "ATM"
 msgid "Editar ruta"
 msgstr "编辑路线"
 
-#: qml/LoginPanel.qml:113 qml/Main.qml:7752
+#: qml/LoginPanel.qml:113 qml/Main.qml:7813
 msgid "Mi cuenta"
 msgstr "我的账户"
 
@@ -1082,695 +1082,695 @@ msgstr "两次密码不一致"
 msgid "Cuenta creada. Revisa tu email para verificarla."
 msgstr "账户已创建。请查看邮件进行验证。"
 
-#: qml/Main.qml:84
+#: qml/Main.qml:89
 msgid "Track sin puntos suficientes"
 msgstr "轨迹点数不足"
 
-#: qml/Main.qml:865 qml/Main.qml:8882 qml/Main.qml:9719
+#: qml/Main.qml:894 qml/Main.qml:8947 qml/Main.qml:9784
 msgid "OSM Scout · rutas y mapas offline"
 msgstr "OSM Scout · 离线路线与地图"
 
-#: qml/Main.qml:884
+#: qml/Main.qml:913
 msgid "Servidor: "
 msgstr "服务器："
 
-#: qml/Main.qml:1100
+#: qml/Main.qml:1129
 msgid "⚠ No se pudieron obtener los radares · revisa la conexión"
 msgstr "⚠ 无法获取测速摄像头 · 请检查连接"
 
-#: qml/Main.qml:1480
+#: qml/Main.qml:1509
 msgid "Radar de tramo  ·  %1 m restantes"
 msgstr "区间测速  ·  剩余 %1 m"
 
-#: qml/Main.qml:1481
+#: qml/Main.qml:1510
 msgid "Radar de tramo, %1 metros"
 msgstr "区间测速，%1 米"
 
-#: qml/Main.qml:1483 qml/Main.qml:1493 qml/Main.qml:1522
+#: qml/Main.qml:1512 qml/Main.qml:1522 qml/Main.qml:1551
 msgid "  ·  %1 km/h"
 msgstr "  ·  %1 km/h"
 
-#: qml/Main.qml:1484 qml/Main.qml:1494 qml/Main.qml:1523 qml/Main.qml:1641
+#: qml/Main.qml:1513 qml/Main.qml:1523 qml/Main.qml:1552 qml/Main.qml:1670
 msgid ", límite %1 kilómetros por hora"
 msgstr "，限速 %1 公里/小时"
 
-#: qml/Main.qml:1490
+#: qml/Main.qml:1519
 msgid "Radar de tramo  ·  a %1 m"
 msgstr "区间测速  ·  %1 m 后"
 
-#: qml/Main.qml:1491
+#: qml/Main.qml:1520
 msgid "Radar de tramo en %1 metros"
 msgstr "%1 米后区间测速"
 
-#: qml/Main.qml:1507
+#: qml/Main.qml:1536
 msgid "Radar próximo  ·  %1 m"
 msgstr "附近测速摄像头  ·  %1 m"
 
-#: qml/Main.qml:1508
+#: qml/Main.qml:1537
 msgid "Radar sentido contrario  ·  %1 m"
 msgstr "对向测速摄像头  ·  %1 m"
 
-#: qml/Main.qml:1509
+#: qml/Main.qml:1538
 msgid "Radar próximo en %1 metros"
 msgstr "附近测速摄像头，%1 米"
 
-#: qml/Main.qml:1510
+#: qml/Main.qml:1539
 msgid "Radar sentido contrario en %1 metros"
 msgstr "对向测速摄像头，%1 米"
 
-#: qml/Main.qml:1518
+#: qml/Main.qml:1547
 msgid "Radar de velocidad  ·  %1 m"
 msgstr "测速摄像头  ·  %1 米"
 
-#: qml/Main.qml:1519
+#: qml/Main.qml:1548
 msgid "Radar de velocidad en %1 metros"
 msgstr "%1 米后有测速摄像头"
 
-#: qml/Main.qml:1575
+#: qml/Main.qml:1604
 msgid "Velocidad media excedida en el radar de tramo"
 msgstr "区间测速平均车速超限"
 
-#: qml/Main.qml:1616 qml/Main.qml:8553
+#: qml/Main.qml:1645 qml/Main.qml:8614
 msgid "Carril bloqueado"
 msgstr "车道封闭"
 
-#: qml/Main.qml:1618 qml/Main.qml:4600 qml/Main.qml:8563
+#: qml/Main.qml:1647 qml/Main.qml:4661 qml/Main.qml:8624
 msgid "Tráfico denso"
 msgstr "交通拥堵"
 
-#: qml/Main.qml:1619
+#: qml/Main.qml:1648
 msgid "Radar oculto"
 msgstr "隐藏测速摄像头"
 
-#: qml/Main.qml:1620
+#: qml/Main.qml:1649
 msgid "Colisión múltiple"
 msgstr "连环车祸"
 
-#: qml/Main.qml:1621 qml/Main.qml:8567
+#: qml/Main.qml:1650 qml/Main.qml:8628
 msgid "Semáforo averiado"
 msgstr "信号灯故障"
 
-#: qml/Main.qml:1622 qml/Main.qml:4604
+#: qml/Main.qml:1651 qml/Main.qml:4665
 msgid "Carril izq."
 msgstr "左车道"
 
-#: qml/Main.qml:1622 qml/Main.qml:4604
+#: qml/Main.qml:1651 qml/Main.qml:4665
 msgid "Carril der."
 msgstr "右车道"
 
-#: qml/Main.qml:1623 qml/Main.qml:4604 qml/Main.qml:8568
+#: qml/Main.qml:1652 qml/Main.qml:4665 qml/Main.qml:8629
 msgid "Carril central"
 msgstr "中间车道"
 
-#: qml/Main.qml:1623 qml/Main.qml:8569
+#: qml/Main.qml:1652 qml/Main.qml:8630
 msgid "Calzada resbaladiza"
 msgstr "路面湿滑"
 
-#: qml/Main.qml:1625
+#: qml/Main.qml:1654
 msgid "Ayuda compañeros"
 msgstr "车友互助"
 
-#: qml/Main.qml:1642
+#: qml/Main.qml:1671
 msgid "%1 en %2 metros"
 msgstr "%2 米后 %1"
 
-#: qml/Main.qml:1765
+#: qml/Main.qml:1794
 msgid "✓ Configuración guardada en el servidor"
 msgstr "✓ 配置已保存到服务器"
 
-#: qml/Main.qml:1767
+#: qml/Main.qml:1796
 msgid "Sin conexión: configuración no guardada"
 msgstr "无网络：设置未保存"
 
-#: qml/Main.qml:1768
+#: qml/Main.qml:1797
 msgid "Sesión caducada: configuración no guardada"
 msgstr "会话已过期：设置未保存"
 
-#: qml/Main.qml:1769
+#: qml/Main.qml:1798
 msgid "Error %1: configuración no guardada"
 msgstr "错误 %1：设置未保存"
 
-#: qml/Main.qml:1784
+#: qml/Main.qml:1813
 msgid "Sin conexión: no se pudo cargar la configuración del servidor"
 msgstr "无网络连接：无法加载服务器配置"
 
-#: qml/Main.qml:1786
+#: qml/Main.qml:1815
 msgid "Error al cargar configuración del servidor: "
 msgstr "加载服务器配置出错："
 
-#: qml/Main.qml:1930
+#: qml/Main.qml:1959
 msgid "Error al procesar la respuesta del servidor"
 msgstr "处理服务器响应时出错"
 
-#: qml/Main.qml:1939
+#: qml/Main.qml:1968
 msgid "Sesión no válida — vuelve a iniciar sesión"
 msgstr "会话无效，请重新登录"
 
-#: qml/Main.qml:1944
+#: qml/Main.qml:1973
 msgid "Sin conexión con el servidor"
 msgstr "无法连接服务器"
 
-#: qml/Main.qml:1947
+#: qml/Main.qml:1976
 msgid "Error del servidor (%1)"
 msgstr "服务器错误 (%1)"
 
-#: qml/Main.qml:2743 qml/Main.qml:2778 qml/ParkingDialog.qml:111
+#: qml/Main.qml:2772 qml/Main.qml:2807 qml/ParkingDialog.qml:111
 msgid "A pie"
 msgstr "步行"
 
-#: qml/Main.qml:2773 qml/PreferencesPanel.qml:405 qml/VehicleSetupDialog.qml:51
+#: qml/Main.qml:2802 qml/PreferencesPanel.qml:405 qml/VehicleSetupDialog.qml:51
 msgid "Coche"
 msgstr "汽车"
 
-#: qml/Main.qml:2774 qml/PreferencesPanel.qml:406 qml/VehicleSetupDialog.qml:52
+#: qml/Main.qml:2803 qml/PreferencesPanel.qml:406 qml/VehicleSetupDialog.qml:52
 msgid "Moto"
 msgstr "摩托车"
 
-#: qml/Main.qml:2775 qml/PreferencesPanel.qml:407 qml/VehicleSetupDialog.qml:53
+#: qml/Main.qml:2804 qml/PreferencesPanel.qml:407 qml/VehicleSetupDialog.qml:53
 msgid "Scooter"
 msgstr "踏板摩托车"
 
-#: qml/Main.qml:2776 qml/PreferencesPanel.qml:408 qml/VehicleSetupDialog.qml:54
+#: qml/Main.qml:2805 qml/PreferencesPanel.qml:408 qml/VehicleSetupDialog.qml:54
 msgid "Camión"
 msgstr "卡车"
 
-#: qml/Main.qml:2777 qml/PreferencesPanel.qml:409 qml/VehicleSetupDialog.qml:55
+#: qml/Main.qml:2806 qml/PreferencesPanel.qml:409 qml/VehicleSetupDialog.qml:55
 msgid "Bicicleta"
 msgstr "自行车"
 
-#: qml/Main.qml:2805
+#: qml/Main.qml:2834
 msgid "No se pudo calcular la ruta al aparcamiento"
 msgstr "无法计算前往停车位置的路线"
 
-#: qml/Main.qml:3556
+#: qml/Main.qml:3617
 msgid "Reproducción terminada"
 msgstr "播放结束"
 
-#: qml/Main.qml:4603
+#: qml/Main.qml:4664
 msgid "Arcén"
 msgstr "路肩"
 
-#: qml/Main.qml:4603
+#: qml/Main.qml:4664
 msgid "Semáforo"
 msgstr "信号灯"
 
-#: qml/Main.qml:4766
+#: qml/Main.qml:4827
 msgid "GPS recuperado"
 msgstr "GPS已恢复"
 
-#: qml/Main.qml:5330
+#: qml/Main.qml:5391
 msgid "Rumbo"
 msgstr "方位"
 
-#: qml/Main.qml:5348
+#: qml/Main.qml:5409
 msgid "km/h ◄"
 msgstr "km/h ◄"
 
-#: qml/Main.qml:5348
+#: qml/Main.qml:5409
 msgid "km/h"
 msgstr "km/h"
 
-#: qml/Main.qml:5387
+#: qml/Main.qml:5448
 msgid "Fallo GPS ON"
 msgstr "GPS故障 ON"
 
-#: qml/Main.qml:5387 qml/Main.qml:7897
+#: qml/Main.qml:5448 qml/Main.qml:7958
 msgid "Fallo GPS"
 msgstr "GPS故障"
 
-#: qml/Main.qml:5414
+#: qml/Main.qml:5475
 msgid "Rev."
 msgstr "倒车"
 
-#: qml/Main.qml:5503
+#: qml/Main.qml:5564
 msgid "Ctrl ON"
 msgstr "控制 ON"
 
-#: qml/Main.qml:5503
+#: qml/Main.qml:5564
 msgid "Ctrl"
 msgstr "控制"
 
-#: qml/Main.qml:5571
+#: qml/Main.qml:5632
 msgid "Adelanto"
 msgstr "提前量"
 
-#: qml/Main.qml:5620
+#: qml/Main.qml:5681
 msgid "Con ruta"
 msgstr "有路线"
 
-#: qml/Main.qml:5659
+#: qml/Main.qml:5720
 msgid "Hdg blend"
 msgstr "Hdg blend"
 
-#: qml/Main.qml:5670
+#: qml/Main.qml:5731
 msgid "Sin ruta"
 msgstr "无路线"
 
-#: qml/Main.qml:5684
+#: qml/Main.qml:5745
 msgid "Hdg accel"
 msgstr "Hdg accel"
 
-#: qml/Main.qml:5700
+#: qml/Main.qml:5761
 msgid "Pos sin nav"
 msgstr "Pos sin nav"
 
-#: qml/Main.qml:6016
+#: qml/Main.qml:6077
 msgid "Seguir ruta"
 msgstr "跟随路线"
 
-#: qml/Main.qml:6043
+#: qml/Main.qml:6104
 msgid "SIMULACIÓN GPS"
 msgstr "GPS模拟"
 
-#: qml/Main.qml:6072
+#: qml/Main.qml:6133
 msgid "OSM Scout Server  ·  límites de velocidad por tramo"
 msgstr "OSM Scout Server · 分段限速"
 
-#: qml/Main.qml:6073
+#: qml/Main.qml:6134
 msgid "límites por tramo"
 msgstr "分段限速"
 
-#: qml/Main.qml:6370
+#: qml/Main.qml:6431
 msgid "Mapa 3D"
 msgstr "3D 地图"
 
-#: qml/Main.qml:6371
+#: qml/Main.qml:6432
 msgid "Mapa"
 msgstr "地图"
 
-#: qml/Main.qml:6372 qml/PreferencesPanel.qml:25
+#: qml/Main.qml:6433 qml/PreferencesPanel.qml:25
 msgid "Satélite"
 msgstr "卫星"
 
-#: qml/Main.qml:6373 qml/PreferencesPanel.qml:29
+#: qml/Main.qml:6434 qml/PreferencesPanel.qml:29
 msgid "Claro"
 msgstr "明亮"
 
-#: qml/Main.qml:6374 qml/PreferencesPanel.qml:29
+#: qml/Main.qml:6435 qml/PreferencesPanel.qml:29
 msgid "Vivo"
 msgstr "鲜艳"
 
-#: qml/Main.qml:6376 qml/PreferencesPanel.qml:30 qml/PreferencesPanel.qml:343
+#: qml/Main.qml:6437 qml/PreferencesPanel.qml:30 qml/PreferencesPanel.qml:343
 msgid "Noche"
 msgstr "夜间"
 
-#: qml/Main.qml:6629 qml/Main.qml:6669 qml/Main.qml:8559
+#: qml/Main.qml:6690 qml/Main.qml:6730 qml/Main.qml:8620
 msgid "Alerta"
 msgstr "警报"
 
-#: qml/Main.qml:6698 qml/PreferencesPanel.qml:24 qml/PreferencesPanel.qml:343
+#: qml/Main.qml:6759 qml/PreferencesPanel.qml:24 qml/PreferencesPanel.qml:343
 msgid "Auto"
 msgstr "自动"
 
-#: qml/Main.qml:7486
+#: qml/Main.qml:7547
 msgid "Voz + alertas"
 msgstr "语音 + 警报"
 
-#: qml/Main.qml:7487
+#: qml/Main.qml:7548
 msgid "Solo alertas"
 msgstr "仅警报"
 
-#: qml/Main.qml:7488
+#: qml/Main.qml:7549
 msgid "Solo pitidos"
 msgstr "仅蜂鸣"
 
-#: qml/Main.qml:7488
+#: qml/Main.qml:7549
 msgid "Silencio"
 msgstr "静音"
 
-#: qml/Main.qml:7520
+#: qml/Main.qml:7581
 msgid "Compartiendo"
 msgstr "正在共享"
 
-#: qml/Main.qml:7556 qml/PreferencesPanel.qml:2014
+#: qml/Main.qml:7617 qml/PreferencesPanel.qml:2014
 msgid "Grabando"
 msgstr "录制中"
 
-#: qml/Main.qml:7556
+#: qml/Main.qml:7617
 msgid "Grabar ruta"
 msgstr "记录轨迹"
 
-#: qml/Main.qml:7582
+#: qml/Main.qml:7643
 msgid "Prev. Ruta"
 msgstr "预览路线"
 
-#: qml/Main.qml:7597
+#: qml/Main.qml:7658
 msgid "Tareas"
 msgstr "任务"
 
-#: qml/Main.qml:7624
+#: qml/Main.qml:7685
 msgid "🅿 Aparcamiento guardado · "
 msgstr "🅿 已保存停车位置 · "
 
-#: qml/Main.qml:7641
+#: qml/Main.qml:7702
 msgid "Borrar aparcamiento"
 msgstr "清除停车位"
 
-#: qml/Main.qml:7652
+#: qml/Main.qml:7713
 msgid "🗑 Aparcamiento eliminado · "
 msgstr "🗑 已删除停车位置 · "
 
-#: qml/Main.qml:7669
+#: qml/Main.qml:7730
 msgid "Ver vehículo"
 msgstr "查看车辆"
 
-#: qml/Main.qml:7702 qml/ParkingDialog.qml:61
+#: qml/Main.qml:7763 qml/ParkingDialog.qml:61
 msgid "Ir al aparcamiento"
 msgstr "前往停车场"
 
-#: qml/Main.qml:7720 qml/MediaPanel.qml:211
+#: qml/Main.qml:7781 qml/MediaPanel.qml:211
 msgid "Música"
 msgstr "音乐"
 
-#: qml/Main.qml:7752
+#: qml/Main.qml:7813
 msgid "Login"
 msgstr "登录"
 
-#: qml/Main.qml:7768 qml/MessagesPanel.qml:106
+#: qml/Main.qml:7829 qml/MessagesPanel.qml:106
 msgid "Mensajes"
 msgstr "消息"
 
-#: qml/Main.qml:7799 qml/PreferencesPanel.qml:2973
+#: qml/Main.qml:7860 qml/PreferencesPanel.qml:2973
 msgid "Ayuda"
 msgstr "帮助"
 
-#: qml/Main.qml:7815
+#: qml/Main.qml:7876
 msgid "Asistente"
 msgstr "向导"
 
-#: qml/Main.qml:7834
+#: qml/Main.qml:7895
 msgid "Bloq. Mapa"
 msgstr "锁定地图"
 
-#: qml/Main.qml:7851 qml/PreferencesPanel.qml:3104
+#: qml/Main.qml:7912 qml/PreferencesPanel.qml:3104
 msgid "Debug"
 msgstr "Debug"
 
-#: qml/Main.qml:7866
+#: qml/Main.qml:7927
 msgid "Sim GPS"
 msgstr "Sim GPS"
 
-#: qml/Main.qml:7897
+#: qml/Main.qml:7958
 msgid "GPS on"
 msgstr "GPS开启"
 
-#: qml/Main.qml:7912
+#: qml/Main.qml:7973
 msgid "Reanudar"
 msgstr "继续"
 
-#: qml/Main.qml:7912
+#: qml/Main.qml:7973
 msgid "Pausar sim"
 msgstr "暂停模拟"
 
-#: qml/Main.qml:7928 qml/PreferencesPanel.qml:1785
+#: qml/Main.qml:7989 qml/PreferencesPanel.qml:1785
 msgid "Suavizado GPS"
 msgstr "GPS平滑"
 
-#: qml/Main.qml:7945
+#: qml/Main.qml:8006
 msgid "IMU debug"
 msgstr "IMU 调试"
 
-#: qml/Main.qml:7962
+#: qml/Main.qml:8023
 msgid "Bisector"
 msgstr "Bisector"
 
-#: qml/Main.qml:7979
+#: qml/Main.qml:8040
 msgid "POIs debug"
 msgstr "POIs debug"
 
-#: qml/Main.qml:8009
+#: qml/Main.qml:8070
 msgid "Donar"
 msgstr "捐赠"
 
-#: qml/Main.qml:8246
+#: qml/Main.qml:8307
 msgid "INICIO"
 msgstr "起点"
 
-#: qml/Main.qml:8283
+#: qml/Main.qml:8344
 msgid "FIN"
 msgstr "终点"
 
-#: qml/Main.qml:8416
+#: qml/Main.qml:8477
 msgid "Inicio sim"
 msgstr "模拟开始"
 
-#: qml/Main.qml:8436 qml/MessagesPanel.qml:351 qml/MsgDetailPopup.qml:175
+#: qml/Main.qml:8497 qml/MessagesPanel.qml:351 qml/MsgDetailPopup.qml:175
 msgid "Añadir destino"
 msgstr "添加目的地"
 
-#: qml/Main.qml:8466
+#: qml/Main.qml:8527
 msgid "Posición actual"
 msgstr "当前位置"
 
-#: qml/Main.qml:8480
+#: qml/Main.qml:8541
 msgid "🚨  Añadir alerta aquí"
 msgstr "🚨  在此添加警报"
 
-#: qml/Main.qml:8509
+#: qml/Main.qml:8570
 msgid "📍 Establecer posición GPS"
 msgstr "📍 设置 GPS 位置"
 
-#: qml/Main.qml:8552
+#: qml/Main.qml:8613
 msgid "Carretera cortada"
 msgstr "道路封闭"
 
-#: qml/Main.qml:8564
+#: qml/Main.qml:8625
 msgid "Policía oculto"
 msgstr "隐蔽警察"
 
-#: qml/Main.qml:8568
+#: qml/Main.qml:8629
 msgid "Carril izquierdo"
 msgstr "左车道"
 
-#: qml/Main.qml:8568
+#: qml/Main.qml:8629
 msgid "Carril derecho"
 msgstr "右车道"
 
-#: qml/Main.qml:8634
+#: qml/Main.qml:8695
 msgid "👍  Confirmar"
 msgstr "👍  确认"
 
-#: qml/Main.qml:8657
+#: qml/Main.qml:8718
 msgid "👎  Desmentir"
 msgstr "👎  否认"
 
-#: qml/Main.qml:8682
+#: qml/Main.qml:8743
 msgid "🗑  Cancelar mi alerta"
 msgstr "🗑  取消我的警报"
 
-#: qml/Main.qml:8768
+#: qml/Main.qml:8829
 msgid "Satélites"
 msgstr "卫星"
 
-#: qml/Main.qml:8885
+#: qml/Main.qml:8950
 msgid "OSM Scout no disponible · usando "
 msgstr "OSM Scout 不可用 · 正在使用 "
 
-#: qml/Main.qml:8943
+#: qml/Main.qml:9008
 msgid "Caché de mapas eliminada"
 msgstr "地图缓存已清除"
 
-#: qml/Main.qml:9163
+#: qml/Main.qml:9228
 msgid "Límite comunitario"
 msgstr "社区限速"
 
-#: qml/Main.qml:9170
+#: qml/Main.qml:9235
 msgid "Eliminar este límite"
 msgstr "删除此限速"
 
-#: qml/Main.qml:9237
+#: qml/Main.qml:9302
 msgid "Límite de velocidad aquí"
 msgstr "此处限速"
 
-#: qml/Main.qml:9376
+#: qml/Main.qml:9441
 msgid "⚙  Configuración en el servidor"
 msgstr "⚙  服务器上的配置"
 
-#: qml/Main.qml:9384
+#: qml/Main.qml:9449
 msgid "Guardada el %1"
 msgstr "保存于 %1"
 
-#: qml/Main.qml:9385
+#: qml/Main.qml:9450
 msgid "Hay configuración guardada en el servidor."
 msgstr "服务器上有已保存的设置。"
 
-#: qml/Main.qml:9392
+#: qml/Main.qml:9457
 msgid "Tienes cambios locales no sincronizados. ¿Cuál configuración usar?"
 msgstr "你有未同步的本地更改，请选择使用哪个配置。"
 
-#: qml/Main.qml:9404
+#: qml/Main.qml:9469
 msgid "Usar del servidor"
 msgstr "使用服务器配置"
 
-#: qml/Main.qml:9414
+#: qml/Main.qml:9479
 msgid "✓ Configuración del servidor aplicada"
 msgstr "✓ 已应用服务器配置"
 
-#: qml/Main.qml:9423
+#: qml/Main.qml:9488
 msgid "Mantener la local"
 msgstr "保留本地配置"
 
-#: qml/Main.qml:9533
+#: qml/Main.qml:9598
 msgid "Cacheando mapa… 0%"
 msgstr "正在缓存地图… 0%"
 
-#: qml/Main.qml:9572
+#: qml/Main.qml:9637
 msgid "Preparando la ruta…"
 msgstr "正在准备路线…"
 
-#: qml/Main.qml:9579
+#: qml/Main.qml:9644
 msgid "Descargando el mapa de la ruta"
 msgstr "正在下载路线地图"
 
-#: qml/Main.qml:9580
+#: qml/Main.qml:9645
 msgid "Descargando el detalle"
 msgstr "正在下载细节"
 
-#: qml/Main.qml:9621
+#: qml/Main.qml:9686
 msgid "Cacheando mapa… detalle"
 msgstr "正在缓存地图… 细节"
 
-#: qml/Main.qml:9641
+#: qml/Main.qml:9706
 msgid "Cacheando mapa… "
 msgstr "正在缓存地图… "
 
-#: qml/Main.qml:9671 qml/Main.qml:9684
+#: qml/Main.qml:9736 qml/Main.qml:9749
 msgid "Mapa online: OSM Scout"
 msgstr "在线地图：OSM Scout"
 
-#: qml/Main.qml:9685
+#: qml/Main.qml:9750
 msgid "Mapa online: OSM Scout (no disponible · usando Mapbox)"
 msgstr "在线地图：OSM Scout（不可用 · 正在使用 Mapbox）"
 
-#: qml/Main.qml:9689
+#: qml/Main.qml:9754
 msgid "Mapa online: Mapbox"
 msgstr "在线地图：Mapbox"
 
-#: qml/Main.qml:9695
+#: qml/Main.qml:9760
 msgid "Sin internet: fallback a OSM Scout"
 msgstr "无网络：回退到 OSM Scout"
 
-#: qml/Main.qml:9697
+#: qml/Main.qml:9762
 msgid "Sin internet: fallback OSM Scout (no disponible)"
 msgstr "无网络：回退到 OSM Scout（不可用）"
 
-#: qml/Main.qml:9699
+#: qml/Main.qml:9764
 msgid "Sin internet: caché de tiles"
 msgstr "无网络：使用瓦片缓存"
 
-#: qml/Main.qml:9756
+#: qml/Main.qml:9821
 msgid "Mapas: servidor no disponible · usando OSM Scout"
 msgstr "地图：服务器不可用 · 使用 OSM Scout"
 
-#: qml/Main.qml:9758
+#: qml/Main.qml:9823
 msgid "Mapas: servidor no disponible · usando servidor público"
 msgstr "地图：服务器不可用 · 使用公共服务器"
 
-#: qml/Main.qml:9778
+#: qml/Main.qml:9843
 msgid "Servidor de mapas recuperado · restaurando"
 msgstr "地图服务器已恢复 · 正在还原"
 
-#: qml/Main.qml:9800 qml/Main.qml:9813
+#: qml/Main.qml:9865 qml/Main.qml:9878
 msgid "Sin internet · usando OSM Scout Server"
 msgstr "无网络 · 使用 OSM Scout Server"
 
-#: qml/Main.qml:9829 qml/Main.qml:9834
+#: qml/Main.qml:9894 qml/Main.qml:9899
 msgid "Conexión restaurada · volviendo a mapas online"
 msgstr "连接已恢复 · 返回在线地图"
 
-#: qml/Main.qml:10046
+#: qml/Main.qml:10111
 msgid "Tienes un mensaje nuevo"
 msgstr "您有一条新消息"
 
-#: qml/Main.qml:10047
+#: qml/Main.qml:10112
 msgid "Tienes %1 mensajes nuevos"
 msgstr "您有 %1 条新消息"
 
-#: qml/Main.qml:10082 qml/RouteSelectPanel.qml:214 qml/SearchPanel.qml:2517
+#: qml/Main.qml:10147 qml/RouteSelectPanel.qml:214 qml/SearchPanel.qml:2517
 msgid "Ruta más rápida"
 msgstr "最快路线"
 
-#: qml/Main.qml:10086
+#: qml/Main.qml:10151
 msgid "Ahorra"
 msgstr "节省"
 
-#: qml/Main.qml:10096
+#: qml/Main.qml:10161
 msgid "Revisar"
 msgstr "查看"
 
-#: qml/Main.qml:10105
+#: qml/Main.qml:10170
 msgid "Ignorar"
 msgstr "忽略"
 
-#: qml/Main.qml:10161
+#: qml/Main.qml:10226
 msgid "Pre-procesando motor TTS"
 msgstr "正在预处理 TTS 引擎"
 
-#: qml/Main.qml:10162
+#: qml/Main.qml:10227
 msgid "GPS impreciso. Simulando trayecto."
 msgstr "GPS不准确。正在模拟路线。"
 
-#: qml/Main.qml:10165
+#: qml/Main.qml:10230
 msgid "Cargando mapa…"
 msgstr "加载地图中…"
 
-#: qml/Main.qml:10729 qml/SharedLocationDialog.qml:61
+#: qml/Main.qml:10794 qml/SharedLocationDialog.qml:61
 msgid "Ubicación compartida"
 msgstr "共享位置"
 
-#: qml/Main.qml:10847
+#: qml/Main.qml:10912
 msgid "Google Maps no disponible: faltan qt6-qtdeclarative y qt6-qtwebengine"
 msgstr "Google 地图不可用：缺少 qt6-qtdeclarative 和 qt6-qtwebengine"
 
-#: qml/Main.qml:10862
+#: qml/Main.qml:10927
 msgid "Busca un lugar en el mapa"
 msgstr "在地图上搜索地点"
 
-#: qml/Main.qml:10863
+#: qml/Main.qml:10928
 msgid "Detectando coordenadas…"
 msgstr "正在识别坐标…"
 
-#: qml/Main.qml:10864
+#: qml/Main.qml:10929
 msgid "Usar este destino"
 msgstr "使用此目的地"
 
-#: qml/Main.qml:10871
+#: qml/Main.qml:10936
 msgid "No se pudo abrir el visor de Google Maps"
 msgstr "无法打开 Google 地图查看器"
 
-#: qml/Main.qml:10983
+#: qml/Main.qml:11048
 msgid "¿Has llegado a"
 msgstr "你已到达"
 
-#: qml/Main.qml:10984
+#: qml/Main.qml:11049
 msgid "el destino"
 msgstr "目的地"
 
-#: qml/Main.qml:10993
+#: qml/Main.qml:11058
 msgid "Sí, he llegado"
 msgstr "是的，已到达"
 
-#: qml/Main.qml:11004
+#: qml/Main.qml:11069
 msgid "Todavía no"
 msgstr "还没有"
 
-#: qml/Main.qml:11036
+#: qml/Main.qml:11101
 msgid "Tareas pendientes"
 msgstr "待办任务"
 
-#: qml/Main.qml:11045
+#: qml/Main.qml:11110
 msgid "Abrir"
 msgstr "打开"
 
-#: qml/Main.qml:11086
+#: qml/Main.qml:11151
 msgid "🅿 ¿Guardar aparcamiento aquí?"
 msgstr "🅿 要在此保存停车位置吗？"
 
-#: qml/Main.qml:11095 qml/PreferencesPanel.qml:991 qml/SearchPanel.qml:2635
+#: qml/Main.qml:11160 qml/PreferencesPanel.qml:991 qml/SearchPanel.qml:2635
 msgid "Guardar"
 msgstr "保存"
 
-#: qml/Main.qml:11104
+#: qml/Main.qml:11169
 msgid "🅿 Aparcamiento guardado"
 msgstr "🅿 已保存停车位置"
 
@@ -1930,10 +1930,6 @@ msgstr "路线已暂停"
 msgid "Parar"
 msgstr "停止"
 
-#: qml/NaviusLogo.qml:49
-msgid "Navegación comunitaria"
-msgstr "社区导航"
-
 #: qml/NavSearch.js:254
 msgid "hoy a las %1"
 msgstr "今天 %1"
@@ -2033,6 +2029,10 @@ msgstr "无响应"
 #: qml/NavSearch.js:1193
 msgid "Sin red · ruta no calculada"
 msgstr "无网络 · 未计算路线"
+
+#: qml/NaviusLogo.qml:49
+msgid "Navegación comunitaria"
+msgstr "社区导航"
 
 #: qml/OfflineBanner.qml:47
 msgid "Sin conexión — Mapas disponibles vía OSM Scout"
@@ -3825,30 +3825,73 @@ msgstr "创建您的第一辆车开始导航。"
 msgid "Crear"
 msgstr "创建"
 
+#: qml/WhatsNewDialog.qml:22
+msgid ""
+"La aplicación está de verdad en once idiomas: faltaban 239 textos por "
+"traducir y salían en castellano dentro de pantallas en otro idioma"
+msgstr ""
+
+#: qml/WhatsNewDialog.qml:23
+msgid ""
+"Si tu destino no aparece en la lista, ahora tienes un enlace para buscarlo "
+"en Google Maps sin volver a escribirlo"
+msgstr ""
+
+#: qml/WhatsNewDialog.qml:24
+msgid ""
+"Los resultados que están en otro país se agrupan aparte, en un desplegable, "
+"para que no se mezclen con los de aquí"
+msgstr ""
+
 #: qml/WhatsNewDialog.qml:25
+msgid ""
+"Google Maps dentro de la app: fuera los botones de «Cómo llegar», «Iniciar» "
+"y «Abrir aplicación», que llevaban a navegar donde no toca. Al elegir un "
+"sitio vuelves a la lista de destinos, y el nombre llega limpio"
+msgstr ""
+
+#: qml/WhatsNewDialog.qml:26
+msgid ""
+"Aviso claro cuando todavía no hay posición GPS, en vez de descubrirlo al "
+"calcular la ruta"
+msgstr ""
+
+#: qml/WhatsNewDialog.qml:27
+msgid ""
+"La lista de resultados ya no se queda debajo del teclado, y la flecha de "
+"volver atrás se ve como es debido"
+msgstr ""
+
+#: qml/WhatsNewDialog.qml:28
+msgid ""
+"El correo de confirmación de la cuenta llega en tu idioma, y su enlace ya no "
+"se parte por la mitad"
+msgstr ""
+
+#: qml/WhatsNewDialog.qml:34
 msgid ""
 "Búsqueda de puntos de interés cerca de ti: gasolineras, parking, "
 "restaurantes, hoteles y más"
 msgstr "搜索附近兴趣点：加油站、停车场、餐厅、酒店等"
 
-#: qml/WhatsNewDialog.qml:26
+#: qml/WhatsNewDialog.qml:35
 msgid ""
 "Detección automática de rutas más rápidas por tráfico durante la navegación"
 msgstr "导航时自动检测因交通而更快的路线"
 
-#: qml/WhatsNewDialog.qml:27
+#: qml/WhatsNewDialog.qml:36
 msgid "Opción para limpiar caché de Google Maps en el menú de Ajustes"
 msgstr "设置菜单中清除谷歌地图缓存的选项"
 
-#: qml/WhatsNewDialog.qml:28
+#: qml/WhatsNewDialog.qml:37
 msgid ""
 "Pantalla de novedades al iniciar con opción para desactivarla en Ajustes"
 msgstr "启动时显示新功能界面，可在设置中关闭"
 
-#: qml/WhatsNewDialog.qml:92
+#: qml/WhatsNewDialog.qml:101
 msgid "Novedades"
 msgstr "新功能"
 
-#: qml/WhatsNewDialog.qml:153
+#: qml/WhatsNewDialog.qml:162
 msgid "Entendido"
 msgstr "知道了"

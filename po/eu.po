@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: navius.woodyst\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-13 15:57+0200\n"
+"POT-Creation-Date: 2026-11-20 14:57+0100\n"
 "PO-Revision-Date: 2026-05-24 00:00+0000\n"
 "Last-Translator: Claude\n"
 "Language-Team: Euskera\n"
@@ -103,27 +103,27 @@ msgstr "GNU GPL v3 lizentzia. Software librea."
 msgid "Código fuente"
 msgstr "Iturburu-kodea"
 
-#: qml/AboutDialog.qml:278 qml/LoginPanel.qml:250 qml/Main.qml:8702
-#: qml/Main.qml:9192 qml/Main.qml:10865 qml/ParkingDialog.qml:162
+#: qml/AboutDialog.qml:278 qml/LoginPanel.qml:250 qml/Main.qml:8763
+#: qml/Main.qml:9257 qml/Main.qml:10930 qml/ParkingDialog.qml:162
 #: qml/TourOverlay.qml:352 qml/TripSharePanel.qml:187
 msgid "Cerrar"
 msgstr "Itxi"
 
-#: qml/AlertasOverlay.qml:97 qml/Main.qml:1614 qml/Main.qml:4610
-#: qml/Main.qml:8550
+#: qml/AlertasOverlay.qml:97 qml/Main.qml:1643 qml/Main.qml:4671
+#: qml/Main.qml:8611
 msgid "Accidente"
 msgstr "Istripua"
 
-#: qml/AlertasOverlay.qml:97 qml/Main.qml:1617 qml/Main.qml:8556
+#: qml/AlertasOverlay.qml:97 qml/Main.qml:1646 qml/Main.qml:8617
 msgid "Asistencia"
 msgstr "Laguntza"
 
-#: qml/AlertasOverlay.qml:97 qml/Main.qml:1622 qml/Main.qml:4603
-#: qml/Main.qml:8567
+#: qml/AlertasOverlay.qml:97 qml/Main.qml:1651 qml/Main.qml:4664
+#: qml/Main.qml:8628
 msgid "Bache"
 msgstr "Zuloa"
 
-#: qml/AlertasOverlay.qml:98 qml/Main.qml:4612
+#: qml/AlertasOverlay.qml:98 qml/Main.qml:4673
 msgid "Carril"
 msgstr "Erreia"
 
@@ -135,24 +135,24 @@ msgstr "Erreia blok."
 msgid "Central"
 msgstr "Erdikoa"
 
-#: qml/AlertasOverlay.qml:99 qml/Main.qml:1621 qml/Main.qml:8566
+#: qml/AlertasOverlay.qml:99 qml/Main.qml:1650 qml/Main.qml:8627
 msgid "Coche en arcén"
 msgstr "Autoa bazterbidean"
 
-#: qml/AlertasOverlay.qml:99 qml/Main.qml:4602
+#: qml/AlertasOverlay.qml:99 qml/Main.qml:4663
 msgid "Col. múltiple"
 msgstr "Talka anizk."
 
-#: qml/AlertasOverlay.qml:99 qml/Main.qml:4607 qml/Main.qml:8571
+#: qml/AlertasOverlay.qml:99 qml/Main.qml:4668 qml/Main.qml:8632
 msgid "Compañeros"
 msgstr "Kideak"
 
-#: qml/AlertasOverlay.qml:100 qml/Main.qml:1615 qml/Main.qml:4611
+#: qml/AlertasOverlay.qml:100 qml/Main.qml:1644 qml/Main.qml:4672
 msgid "Cortada"
 msgstr "Itxita"
 
-#: qml/AlertasOverlay.qml:100 qml/Main.qml:1619 qml/Main.qml:4601
-#: qml/Main.qml:8564
+#: qml/AlertasOverlay.qml:100 qml/Main.qml:1648 qml/Main.qml:4662
+#: qml/Main.qml:8625
 msgid "Cámara móvil"
 msgstr "Kamera mugikorra"
 
@@ -164,28 +164,28 @@ msgstr "Trinkoa"
 msgid "Derecho"
 msgstr "Eskuinekoa"
 
-#: qml/AlertasOverlay.qml:101 qml/Main.qml:1618 qml/Main.qml:4600
-#: qml/Main.qml:8563
+#: qml/AlertasOverlay.qml:101 qml/Main.qml:1647 qml/Main.qml:4661
+#: qml/Main.qml:8624
 msgid "Detenido"
 msgstr "Geldituta"
 
-#: qml/AlertasOverlay.qml:101 qml/Main.qml:1625 qml/Main.qml:4607
-#: qml/Main.qml:8571
+#: qml/AlertasOverlay.qml:101 qml/Main.qml:1654 qml/Main.qml:4668
+#: qml/Main.qml:8632
 msgid "Emergencia"
 msgstr "Larrialdia"
 
-#: qml/AlertasOverlay.qml:102 qml/Main.qml:1616 qml/Main.qml:4612
-#: qml/Main.qml:8554
+#: qml/AlertasOverlay.qml:102 qml/Main.qml:1645 qml/Main.qml:4673
+#: qml/Main.qml:8615
 msgid "Error mapa"
 msgstr "Mapa-errorea"
 
-#: qml/AlertasOverlay.qml:102 qml/Main.qml:1624 qml/Main.qml:4606
-#: qml/Main.qml:8570
+#: qml/AlertasOverlay.qml:102 qml/Main.qml:1653 qml/Main.qml:4667
+#: qml/Main.qml:8631
 msgid "Hielo"
 msgstr "Izotza"
 
-#: qml/AlertasOverlay.qml:102 qml/Main.qml:1624 qml/Main.qml:4605
-#: qml/Main.qml:8569
+#: qml/AlertasOverlay.qml:102 qml/Main.qml:1653 qml/Main.qml:4666
+#: qml/Main.qml:8630
 msgid "Inundación"
 msgstr "Uholdea"
 
@@ -193,44 +193,44 @@ msgstr "Uholdea"
 msgid "Izquierdo"
 msgstr "Ezkerrekoa"
 
-#: qml/AlertasOverlay.qml:103 qml/Main.qml:1617 qml/Main.qml:8557
+#: qml/AlertasOverlay.qml:103 qml/Main.qml:1646 qml/Main.qml:8618
 msgid "Lugar"
 msgstr "Lekua"
 
-#: qml/AlertasOverlay.qml:103 qml/Main.qml:1617 qml/Main.qml:8555
+#: qml/AlertasOverlay.qml:103 qml/Main.qml:1646 qml/Main.qml:8616
 msgid "Mal tiempo"
 msgstr "Eguraldi txarra"
 
-#: qml/AlertasOverlay.qml:104 qml/Main.qml:1624 qml/Main.qml:4606
-#: qml/Main.qml:8570
+#: qml/AlertasOverlay.qml:104 qml/Main.qml:1653 qml/Main.qml:4667
+#: qml/Main.qml:8631
 msgid "Niebla"
 msgstr "Behe-lainoa"
 
-#: qml/AlertasOverlay.qml:104 qml/Main.qml:1624 qml/Main.qml:4606
-#: qml/Main.qml:8570
+#: qml/AlertasOverlay.qml:104 qml/Main.qml:1653 qml/Main.qml:4667
+#: qml/Main.qml:8631
 msgid "Nieve"
 msgstr "Elurra"
 
-#: qml/AlertasOverlay.qml:104 qml/Main.qml:1620 qml/Main.qml:4603
-#: qml/Main.qml:8566
+#: qml/AlertasOverlay.qml:104 qml/Main.qml:1649 qml/Main.qml:4664
+#: qml/Main.qml:8627
 msgid "Obras"
 msgstr "Obrak"
 
-#: qml/AlertasOverlay.qml:105 qml/Main.qml:4601
+#: qml/AlertasOverlay.qml:105 qml/Main.qml:4662
 msgid "Oculto"
 msgstr "Ezkutukoa"
 
-#: qml/AlertasOverlay.qml:105 qml/Main.qml:1615 qml/Main.qml:4611
-#: qml/Main.qml:8551
+#: qml/AlertasOverlay.qml:105 qml/Main.qml:1644 qml/Main.qml:4672
+#: qml/Main.qml:8612
 msgid "Peligro"
 msgstr "Arriskua"
 
-#: qml/AlertasOverlay.qml:105 qml/Main.qml:1614 qml/Main.qml:4610
-#: qml/Main.qml:8549
+#: qml/AlertasOverlay.qml:105 qml/Main.qml:1643 qml/Main.qml:4671
+#: qml/Main.qml:8610
 msgid "Policía"
 msgstr "Polizia"
 
-#: qml/AlertasOverlay.qml:106 qml/Main.qml:4605
+#: qml/AlertasOverlay.qml:106 qml/Main.qml:4666
 msgid "Resbaladiza"
 msgstr "Labainkorra"
 
@@ -238,8 +238,8 @@ msgstr "Labainkorra"
 msgid "Semáforo roto"
 msgstr "Semaforoa hondatuta"
 
-#: qml/AlertasOverlay.qml:106 qml/Main.qml:1614 qml/Main.qml:4610
-#: qml/Main.qml:8548
+#: qml/AlertasOverlay.qml:106 qml/Main.qml:1643 qml/Main.qml:4671
+#: qml/Main.qml:8609
 msgid "Tráfico"
 msgstr "Trafikoa"
 
@@ -256,7 +256,7 @@ msgid "Al otro lado"
 msgstr "Kontrako norabidea"
 
 #: qml/AlertasOverlay.qml:433 qml/LoginPanel.qml:238 qml/LoginPanel.qml:499
-#: qml/Main.qml:9281 qml/PreferencesPanel.qml:433 qml/PreferencesPanel.qml:981
+#: qml/Main.qml:9346 qml/PreferencesPanel.qml:433 qml/PreferencesPanel.qml:981
 #: qml/PreferencesPanel.qml:2167 qml/SearchPanel.qml:2624
 #: qml/ServerFallbackDialog.qml:143 qml/SharedLocationDialog.qml:163
 #: qml/VehicleSetupDialog.qml:160
@@ -678,7 +678,7 @@ msgstr ""
 "Track panelean grabatutako edozein track GPX formatu estandarrera esportatu "
 "dezakezu, kanpoko aplikazioekin bateragarria."
 
-#: qml/HelpPanel.qml:164 qml/Main.qml:7520 qml/TourOverlay.qml:77
+#: qml/HelpPanel.qml:164 qml/Main.qml:7581 qml/TourOverlay.qml:77
 #: qml/TripSharePanel.qml:53
 msgid "Compartir viaje"
 msgstr "Bidaia partekatu"
@@ -828,7 +828,7 @@ msgstr ""
 "detektatzen du Ezarpenak → Valhalla zerbitzaria → Tokiko zerbitzaria "
 "detektatu atalean."
 
-#: qml/HelpPanel.qml:196 qml/Main.qml:7735 qml/PreferencesPanel.qml:150
+#: qml/HelpPanel.qml:196 qml/Main.qml:7796 qml/PreferencesPanel.qml:150
 #: qml/TourOverlay.qml:117
 msgid "Ajustes"
 msgstr "Ezarpenak"
@@ -989,7 +989,7 @@ msgstr "Helmugatik hurbil"
 msgid "Gasolina"
 msgstr "Gasolina"
 
-#: qml/InstructionListPanel.qml:344 qml/Main.qml:7614 qml/SearchPanel.qml:2287
+#: qml/InstructionListPanel.qml:344 qml/Main.qml:7675 qml/SearchPanel.qml:2287
 msgid "Parking"
 msgstr "Aparkamendua"
 
@@ -1024,7 +1024,7 @@ msgstr "Kutxazaina"
 msgid "Editar ruta"
 msgstr "Bidea editatu"
 
-#: qml/LoginPanel.qml:113 qml/Main.qml:7752
+#: qml/LoginPanel.qml:113 qml/Main.qml:7813
 msgid "Mi cuenta"
 msgstr "Nire kontua"
 
@@ -1140,696 +1140,698 @@ msgstr "Pasahitzak ez dira berdinak"
 msgid "Cuenta creada. Revisa tu email para verificarla."
 msgstr "Kontua sortu da. Begiratu zure posta egiaztatzeko."
 
-#: qml/Main.qml:84
+#: qml/Main.qml:89
 msgid "Track sin puntos suficientes"
 msgstr "Trackak ez ditu nahiko puntu"
 
-#: qml/Main.qml:865 qml/Main.qml:8882 qml/Main.qml:9719
+#: qml/Main.qml:894 qml/Main.qml:8947 qml/Main.qml:9784
 msgid "OSM Scout · rutas y mapas offline"
 msgstr "OSM Scout · lineaz kanpoko ibilbideak eta mapak"
 
-#: qml/Main.qml:884
+#: qml/Main.qml:913
 msgid "Servidor: "
 msgstr "Zerbitzaria: "
 
-#: qml/Main.qml:1100
+#: qml/Main.qml:1129
 msgid "⚠ No se pudieron obtener los radares · revisa la conexión"
 msgstr "⚠ Ezin izan dira radarrak lortu · egiaztatu konexioa"
 
-#: qml/Main.qml:1480
+#: qml/Main.qml:1509
 msgid "Radar de tramo  ·  %1 m restantes"
 msgstr "Tarteko radarra  ·  %1 m falta"
 
-#: qml/Main.qml:1481
+#: qml/Main.qml:1510
 msgid "Radar de tramo, %1 metros"
 msgstr "Tarteko radarra, %1 metro"
 
-#: qml/Main.qml:1483 qml/Main.qml:1493 qml/Main.qml:1522
+#: qml/Main.qml:1512 qml/Main.qml:1522 qml/Main.qml:1551
 msgid "  ·  %1 km/h"
 msgstr "  ·  %1 km/h"
 
-#: qml/Main.qml:1484 qml/Main.qml:1494 qml/Main.qml:1523 qml/Main.qml:1641
+#: qml/Main.qml:1513 qml/Main.qml:1523 qml/Main.qml:1552 qml/Main.qml:1670
 msgid ", límite %1 kilómetros por hora"
 msgstr ", muga %1 kilometro orduko"
 
-#: qml/Main.qml:1490
+#: qml/Main.qml:1519
 msgid "Radar de tramo  ·  a %1 m"
 msgstr "Tarteko radarra  ·  %1 m-ra"
 
-#: qml/Main.qml:1491
+#: qml/Main.qml:1520
 msgid "Radar de tramo en %1 metros"
 msgstr "Tarteko radarra %1 metrora"
 
-#: qml/Main.qml:1507
+#: qml/Main.qml:1536
 msgid "Radar próximo  ·  %1 m"
 msgstr "Radarra gertu  ·  %1 m"
 
-#: qml/Main.qml:1508
+#: qml/Main.qml:1537
 msgid "Radar sentido contrario  ·  %1 m"
 msgstr "Kontrako noranzkoko radarra  ·  %1 m"
 
-#: qml/Main.qml:1509
+#: qml/Main.qml:1538
 msgid "Radar próximo en %1 metros"
 msgstr "Radarra gertu, %1 metro"
 
-#: qml/Main.qml:1510
+#: qml/Main.qml:1539
 msgid "Radar sentido contrario en %1 metros"
 msgstr "Kontrako noranzkoko radarra %1 metrora"
 
-#: qml/Main.qml:1518
+#: qml/Main.qml:1547
 msgid "Radar de velocidad  ·  %1 m"
 msgstr "Abiadura-radarra  ·  %1 m"
 
-#: qml/Main.qml:1519
+#: qml/Main.qml:1548
 msgid "Radar de velocidad en %1 metros"
 msgstr "Abiadura-radarra %1 metrora"
 
-#: qml/Main.qml:1575
+#: qml/Main.qml:1604
 msgid "Velocidad media excedida en el radar de tramo"
 msgstr "Tarteko radarrean batez besteko abiadura gaindituta"
 
-#: qml/Main.qml:1616 qml/Main.qml:8553
+#: qml/Main.qml:1645 qml/Main.qml:8614
 msgid "Carril bloqueado"
 msgstr "Errei blokeatua"
 
-#: qml/Main.qml:1618 qml/Main.qml:4600 qml/Main.qml:8563
+#: qml/Main.qml:1647 qml/Main.qml:4661 qml/Main.qml:8624
 msgid "Tráfico denso"
 msgstr "Trafiko handia"
 
-#: qml/Main.qml:1619
+#: qml/Main.qml:1648
 msgid "Radar oculto"
 msgstr "Radar ezkutua"
 
-#: qml/Main.qml:1620
+#: qml/Main.qml:1649
 msgid "Colisión múltiple"
 msgstr "Talka anitza"
 
-#: qml/Main.qml:1621 qml/Main.qml:8567
+#: qml/Main.qml:1650 qml/Main.qml:8628
 msgid "Semáforo averiado"
 msgstr "Semaforoa matxuratuta"
 
-#: qml/Main.qml:1622 qml/Main.qml:4604
+#: qml/Main.qml:1651 qml/Main.qml:4665
 msgid "Carril izq."
 msgstr "Ezker erreia"
 
-#: qml/Main.qml:1622 qml/Main.qml:4604
+#: qml/Main.qml:1651 qml/Main.qml:4665
 msgid "Carril der."
 msgstr "Eskuin erreia"
 
-#: qml/Main.qml:1623 qml/Main.qml:4604 qml/Main.qml:8568
+#: qml/Main.qml:1652 qml/Main.qml:4665 qml/Main.qml:8629
 msgid "Carril central"
 msgstr "Erdiko erreia"
 
-#: qml/Main.qml:1623 qml/Main.qml:8569
+#: qml/Main.qml:1652 qml/Main.qml:8630
 msgid "Calzada resbaladiza"
 msgstr "Errepide labaina"
 
-#: qml/Main.qml:1625
+#: qml/Main.qml:1654
 msgid "Ayuda compañeros"
 msgstr "Gidarien laguntza"
 
-#: qml/Main.qml:1642
+#: qml/Main.qml:1671
 msgid "%1 en %2 metros"
 msgstr "%1 %2 metrora"
 
-#: qml/Main.qml:1765
+#: qml/Main.qml:1794
 msgid "✓ Configuración guardada en el servidor"
 msgstr "✓ Konfigurazioa zerbitzarian gorde da"
 
-#: qml/Main.qml:1767
+#: qml/Main.qml:1796
 msgid "Sin conexión: configuración no guardada"
 msgstr "Konexiorik gabe: ezarpenak ez dira gorde"
 
-#: qml/Main.qml:1768
+#: qml/Main.qml:1797
 msgid "Sesión caducada: configuración no guardada"
 msgstr "Saioa iraungi da: ezarpenak ez dira gorde"
 
-#: qml/Main.qml:1769
+#: qml/Main.qml:1798
 msgid "Error %1: configuración no guardada"
 msgstr "%1 errorea: ezarpenak ez dira gorde"
 
-#: qml/Main.qml:1784
+#: qml/Main.qml:1813
 msgid "Sin conexión: no se pudo cargar la configuración del servidor"
 msgstr "Konexiorik gabe: ezin izan da zerbitzariaren konfigurazioa kargatu"
 
-#: qml/Main.qml:1786
+#: qml/Main.qml:1815
 msgid "Error al cargar configuración del servidor: "
 msgstr "Errorea zerbitzariaren konfigurazioa kargatzean: "
 
-#: qml/Main.qml:1930
+#: qml/Main.qml:1959
 msgid "Error al procesar la respuesta del servidor"
 msgstr "Errorea zerbitzariaren erantzuna prozesatzean"
 
-#: qml/Main.qml:1939
+#: qml/Main.qml:1968
 msgid "Sesión no válida — vuelve a iniciar sesión"
 msgstr "Saioa ez da baliozkoa — hasi berriz saioa"
 
-#: qml/Main.qml:1944
+#: qml/Main.qml:1973
 msgid "Sin conexión con el servidor"
 msgstr "Zerbitzariarekiko konexiorik ez"
 
-#: qml/Main.qml:1947
+#: qml/Main.qml:1976
 msgid "Error del servidor (%1)"
 msgstr "Zerbitzariaren errorea (%1)"
 
-#: qml/Main.qml:2743 qml/Main.qml:2778 qml/ParkingDialog.qml:111
+#: qml/Main.qml:2772 qml/Main.qml:2807 qml/ParkingDialog.qml:111
 msgid "A pie"
 msgstr "Oinez"
 
-#: qml/Main.qml:2773 qml/PreferencesPanel.qml:405 qml/VehicleSetupDialog.qml:51
+#: qml/Main.qml:2802 qml/PreferencesPanel.qml:405 qml/VehicleSetupDialog.qml:51
 msgid "Coche"
 msgstr "Autoa"
 
-#: qml/Main.qml:2774 qml/PreferencesPanel.qml:406 qml/VehicleSetupDialog.qml:52
+#: qml/Main.qml:2803 qml/PreferencesPanel.qml:406 qml/VehicleSetupDialog.qml:52
 msgid "Moto"
 msgstr "Motoa"
 
-#: qml/Main.qml:2775 qml/PreferencesPanel.qml:407 qml/VehicleSetupDialog.qml:53
+#: qml/Main.qml:2804 qml/PreferencesPanel.qml:407 qml/VehicleSetupDialog.qml:53
 msgid "Scooter"
 msgstr "Eskuterra"
 
-#: qml/Main.qml:2776 qml/PreferencesPanel.qml:408 qml/VehicleSetupDialog.qml:54
+#: qml/Main.qml:2805 qml/PreferencesPanel.qml:408 qml/VehicleSetupDialog.qml:54
 msgid "Camión"
 msgstr "Kamioia"
 
-#: qml/Main.qml:2777 qml/PreferencesPanel.qml:409 qml/VehicleSetupDialog.qml:55
+#: qml/Main.qml:2806 qml/PreferencesPanel.qml:409 qml/VehicleSetupDialog.qml:55
 msgid "Bicicleta"
 msgstr "Bizikleta"
 
-#: qml/Main.qml:2805
+#: qml/Main.qml:2834
 msgid "No se pudo calcular la ruta al aparcamiento"
 msgstr "Ezin izan da aparkalekurako ibilbidea kalkulatu"
 
-#: qml/Main.qml:3556
+#: qml/Main.qml:3617
 msgid "Reproducción terminada"
 msgstr "Erreprodukzioa amaituta"
 
-#: qml/Main.qml:4603
+#: qml/Main.qml:4664
 msgid "Arcén"
 msgstr "Bazterbidea"
 
-#: qml/Main.qml:4603
+#: qml/Main.qml:4664
 msgid "Semáforo"
 msgstr "Semaforoa"
 
-#: qml/Main.qml:4766
+#: qml/Main.qml:4827
 msgid "GPS recuperado"
 msgstr "GPS berreskuratua"
 
-#: qml/Main.qml:5330
+#: qml/Main.qml:5391
 msgid "Rumbo"
 msgstr "Norabidea"
 
-#: qml/Main.qml:5348
+#: qml/Main.qml:5409
 msgid "km/h ◄"
 msgstr "km/h ◄"
 
-#: qml/Main.qml:5348
+#: qml/Main.qml:5409
 msgid "km/h"
 msgstr "km/h"
 
-#: qml/Main.qml:5387
+#: qml/Main.qml:5448
 msgid "Fallo GPS ON"
 msgstr "GPS hutsa AK"
 
-#: qml/Main.qml:5387 qml/Main.qml:7897
+#: qml/Main.qml:5448 qml/Main.qml:7958
 msgid "Fallo GPS"
 msgstr "GPS hutsa"
 
-#: qml/Main.qml:5414
+#: qml/Main.qml:5475
 msgid "Rev."
 msgstr "Atz."
 
-#: qml/Main.qml:5503
+#: qml/Main.qml:5564
 msgid "Ctrl ON"
 msgstr "Ktr. AK"
 
-#: qml/Main.qml:5503
+#: qml/Main.qml:5564
 msgid "Ctrl"
 msgstr "Ktr."
 
-#: qml/Main.qml:5571
+#: qml/Main.qml:5632
 msgid "Adelanto"
 msgstr "Aurrerapen-denbora"
 
-#: qml/Main.qml:5620
+#: qml/Main.qml:5681
 msgid "Con ruta"
 msgstr "Ibilbidearekin"
 
-#: qml/Main.qml:5659
+#: qml/Main.qml:5720
 msgid "Hdg blend"
 msgstr "Hdg blend"
 
-#: qml/Main.qml:5670
+#: qml/Main.qml:5731
 msgid "Sin ruta"
 msgstr "Ibilbiderik gabe"
 
-#: qml/Main.qml:5684
+#: qml/Main.qml:5745
 msgid "Hdg accel"
 msgstr "Hdg accel"
 
-#: qml/Main.qml:5700
+#: qml/Main.qml:5761
 msgid "Pos sin nav"
 msgstr "Pos sin nav"
 
-#: qml/Main.qml:6016
+#: qml/Main.qml:6077
 msgid "Seguir ruta"
 msgstr "Bidea jarraitu"
 
-#: qml/Main.qml:6043
+#: qml/Main.qml:6104
 msgid "SIMULACIÓN GPS"
 msgstr "GPS SIMULAZIOA"
 
-#: qml/Main.qml:6072
+#: qml/Main.qml:6133
 msgid "OSM Scout Server  ·  límites de velocidad por tramo"
 msgstr "OSM Scout Server  ·  tarteko abiadura mugak"
 
-#: qml/Main.qml:6073
+#: qml/Main.qml:6134
 msgid "límites por tramo"
 msgstr "tarteko mugak"
 
-#: qml/Main.qml:6370
+#: qml/Main.qml:6431
 msgid "Mapa 3D"
 msgstr "3D mapa"
 
-#: qml/Main.qml:6371
+#: qml/Main.qml:6432
 msgid "Mapa"
 msgstr "Mapa"
 
-#: qml/Main.qml:6372 qml/PreferencesPanel.qml:25
+#: qml/Main.qml:6433 qml/PreferencesPanel.qml:25
 msgid "Satélite"
 msgstr "Satelitea"
 
-#: qml/Main.qml:6373 qml/PreferencesPanel.qml:29
+#: qml/Main.qml:6434 qml/PreferencesPanel.qml:29
 msgid "Claro"
 msgstr "Argia"
 
-#: qml/Main.qml:6374 qml/PreferencesPanel.qml:29
+#: qml/Main.qml:6435 qml/PreferencesPanel.qml:29
 msgid "Vivo"
 msgstr "Bizia"
 
-#: qml/Main.qml:6376 qml/PreferencesPanel.qml:30 qml/PreferencesPanel.qml:343
+#: qml/Main.qml:6437 qml/PreferencesPanel.qml:30 qml/PreferencesPanel.qml:343
 msgid "Noche"
 msgstr "Gaua"
 
-#: qml/Main.qml:6629 qml/Main.qml:6669 qml/Main.qml:8559
+#: qml/Main.qml:6690 qml/Main.qml:6730 qml/Main.qml:8620
 msgid "Alerta"
 msgstr "Alerta"
 
-#: qml/Main.qml:6698 qml/PreferencesPanel.qml:24 qml/PreferencesPanel.qml:343
+#: qml/Main.qml:6759 qml/PreferencesPanel.qml:24 qml/PreferencesPanel.qml:343
 msgid "Auto"
 msgstr "Auto"
 
-#: qml/Main.qml:7486
+#: qml/Main.qml:7547
 msgid "Voz + alertas"
 msgstr "Ahotsa + alertak"
 
-#: qml/Main.qml:7487
+#: qml/Main.qml:7548
 msgid "Solo alertas"
 msgstr "Alertak soilik"
 
-#: qml/Main.qml:7488
+#: qml/Main.qml:7549
 msgid "Solo pitidos"
 msgstr "Pitidoak soilik"
 
-#: qml/Main.qml:7488
+#: qml/Main.qml:7549
 msgid "Silencio"
 msgstr "Isiltasuna"
 
-#: qml/Main.qml:7520
+#: qml/Main.qml:7581
 msgid "Compartiendo"
 msgstr "Partekatzen"
 
-#: qml/Main.qml:7556 qml/PreferencesPanel.qml:2014
+#: qml/Main.qml:7617 qml/PreferencesPanel.qml:2014
 msgid "Grabando"
 msgstr "Grabatzen"
 
-#: qml/Main.qml:7556
+#: qml/Main.qml:7617
 msgid "Grabar ruta"
 msgstr "Ibilbidea grabatu"
 
-#: qml/Main.qml:7582
+#: qml/Main.qml:7643
 msgid "Prev. Ruta"
 msgstr "Bid. aurreik."
 
-#: qml/Main.qml:7597
+#: qml/Main.qml:7658
 msgid "Tareas"
 msgstr "Eginkizunak"
 
-#: qml/Main.qml:7624
+#: qml/Main.qml:7685
 msgid "🅿 Aparcamiento guardado · "
 msgstr "🅿 Aparkalekua gordeta · "
 
-#: qml/Main.qml:7641
+#: qml/Main.qml:7702
 msgid "Borrar aparcamiento"
 msgstr "Aparkamendua ezabatu"
 
-#: qml/Main.qml:7652
+#: qml/Main.qml:7713
 msgid "🗑 Aparcamiento eliminado · "
 msgstr "🗑 Aparkalekua ezabatuta · "
 
-#: qml/Main.qml:7669
+#: qml/Main.qml:7730
 msgid "Ver vehículo"
 msgstr "Ibilgailua ikusi"
 
-#: qml/Main.qml:7702 qml/ParkingDialog.qml:61
+#: qml/Main.qml:7763 qml/ParkingDialog.qml:61
 msgid "Ir al aparcamiento"
 msgstr "Aparkamendura joan"
 
-#: qml/Main.qml:7720 qml/MediaPanel.qml:211
+#: qml/Main.qml:7781 qml/MediaPanel.qml:211
 msgid "Música"
 msgstr "Musika"
 
-#: qml/Main.qml:7752
+#: qml/Main.qml:7813
 msgid "Login"
 msgstr "Sartu"
 
-#: qml/Main.qml:7768 qml/MessagesPanel.qml:106
+#: qml/Main.qml:7829 qml/MessagesPanel.qml:106
 msgid "Mensajes"
 msgstr "Mezuak"
 
-#: qml/Main.qml:7799 qml/PreferencesPanel.qml:2973
+#: qml/Main.qml:7860 qml/PreferencesPanel.qml:2973
 msgid "Ayuda"
 msgstr "Laguntza"
 
-#: qml/Main.qml:7815
+#: qml/Main.qml:7876
 msgid "Asistente"
 msgstr "Laguntzailea"
 
-#: qml/Main.qml:7834
+#: qml/Main.qml:7895
 msgid "Bloq. Mapa"
 msgstr "Mapa blok."
 
-#: qml/Main.qml:7851 qml/PreferencesPanel.qml:3104
+#: qml/Main.qml:7912 qml/PreferencesPanel.qml:3104
 msgid "Debug"
 msgstr "Debug"
 
-#: qml/Main.qml:7866
+#: qml/Main.qml:7927
 msgid "Sim GPS"
 msgstr "Sim GPS"
 
-#: qml/Main.qml:7897
+#: qml/Main.qml:7958
 msgid "GPS on"
 msgstr "GPS piztu"
 
-#: qml/Main.qml:7912
+#: qml/Main.qml:7973
 msgid "Reanudar"
 msgstr "Jarraitu"
 
-#: qml/Main.qml:7912
+#: qml/Main.qml:7973
 msgid "Pausar sim"
 msgstr "Sim gelditu"
 
-#: qml/Main.qml:7928 qml/PreferencesPanel.qml:1785
+#: qml/Main.qml:7989 qml/PreferencesPanel.qml:1785
 msgid "Suavizado GPS"
 msgstr "GPS leunketa"
 
-#: qml/Main.qml:7945
+#: qml/Main.qml:8006
 msgid "IMU debug"
 msgstr "IMU arazketa"
 
-#: qml/Main.qml:7962
+#: qml/Main.qml:8023
 msgid "Bisector"
 msgstr "Bisector"
 
-#: qml/Main.qml:7979
+#: qml/Main.qml:8040
 msgid "POIs debug"
 msgstr "POIs debug"
 
-#: qml/Main.qml:8009
+#: qml/Main.qml:8070
 msgid "Donar"
 msgstr "Eman"
 
-#: qml/Main.qml:8246
+#: qml/Main.qml:8307
 msgid "INICIO"
 msgstr "HASIERA"
 
-#: qml/Main.qml:8283
+#: qml/Main.qml:8344
 msgid "FIN"
 msgstr "AMAIERA"
 
-#: qml/Main.qml:8416
+#: qml/Main.qml:8477
 msgid "Inicio sim"
 msgstr "Sim hasiera"
 
-#: qml/Main.qml:8436 qml/MessagesPanel.qml:351 qml/MsgDetailPopup.qml:175
+#: qml/Main.qml:8497 qml/MessagesPanel.qml:351 qml/MsgDetailPopup.qml:175
 msgid "Añadir destino"
 msgstr "Helmuga gehitu"
 
-#: qml/Main.qml:8466
+#: qml/Main.qml:8527
 msgid "Posición actual"
 msgstr "Uneko kokapena"
 
-#: qml/Main.qml:8480
+#: qml/Main.qml:8541
 msgid "🚨  Añadir alerta aquí"
 msgstr "🚨  Alerta hemen gehitu"
 
-#: qml/Main.qml:8509
+#: qml/Main.qml:8570
 msgid "📍 Establecer posición GPS"
 msgstr "📍 GPS posizioa ezarri"
 
-#: qml/Main.qml:8552
+#: qml/Main.qml:8613
 msgid "Carretera cortada"
 msgstr "Errepidea itxita"
 
-#: qml/Main.qml:8564
+#: qml/Main.qml:8625
 msgid "Policía oculto"
 msgstr "Polizia ezkutua"
 
-#: qml/Main.qml:8568
+#: qml/Main.qml:8629
 msgid "Carril izquierdo"
 msgstr "Ezkerreko erreia"
 
-#: qml/Main.qml:8568
+#: qml/Main.qml:8629
 msgid "Carril derecho"
 msgstr "Eskuineko erreia"
 
-#: qml/Main.qml:8634
+#: qml/Main.qml:8695
 msgid "👍  Confirmar"
 msgstr "👍  Berretsi"
 
-#: qml/Main.qml:8657
+#: qml/Main.qml:8718
 msgid "👎  Desmentir"
 msgstr "👎  Gezurtatu"
 
-#: qml/Main.qml:8682
+#: qml/Main.qml:8743
 msgid "🗑  Cancelar mi alerta"
 msgstr "🗑  Nire alerta ezeztatu"
 
-#: qml/Main.qml:8768
+#: qml/Main.qml:8829
 msgid "Satélites"
 msgstr "Sateliteak"
 
-#: qml/Main.qml:8885
+#: qml/Main.qml:8950
 msgid "OSM Scout no disponible · usando "
 msgstr "OSM Scout ez dago erabilgarri · erabiltzen: "
 
-#: qml/Main.qml:8943
+#: qml/Main.qml:9008
 msgid "Caché de mapas eliminada"
 msgstr "Mapen katxea ezabatu da"
 
-#: qml/Main.qml:9163
+#: qml/Main.qml:9228
 msgid "Límite comunitario"
 msgstr "Komunitate-muga"
 
-#: qml/Main.qml:9170
+#: qml/Main.qml:9235
 msgid "Eliminar este límite"
 msgstr "Muga hau ezabatu"
 
-#: qml/Main.qml:9237
+#: qml/Main.qml:9302
 msgid "Límite de velocidad aquí"
 msgstr "Abiadura muga hemen"
 
-#: qml/Main.qml:9376
+#: qml/Main.qml:9441
 msgid "⚙  Configuración en el servidor"
 msgstr "⚙  Konfigurazioa zerbitzarian"
 
-#: qml/Main.qml:9384
+#: qml/Main.qml:9449
 msgid "Guardada el %1"
 msgstr "%1(e)an gordeta"
 
-#: qml/Main.qml:9385
+#: qml/Main.qml:9450
 msgid "Hay configuración guardada en el servidor."
 msgstr "Zerbitzarian ezarpenak gordeta daude."
 
-#: qml/Main.qml:9392
+#: qml/Main.qml:9457
 msgid "Tienes cambios locales no sincronizados. ¿Cuál configuración usar?"
 msgstr ""
 "Sinkronizatu gabeko aldaketa lokalak dituzu. Zein konfigurazio erabili?"
 
-#: qml/Main.qml:9404
+#: qml/Main.qml:9469
 msgid "Usar del servidor"
 msgstr "Zerbitzarikoa erabili"
 
-#: qml/Main.qml:9414
+#: qml/Main.qml:9479
 msgid "✓ Configuración del servidor aplicada"
 msgstr "✓ Zerbitzariaren konfigurazioa aplikatu da"
 
-#: qml/Main.qml:9423
+#: qml/Main.qml:9488
 msgid "Mantener la local"
 msgstr "Lokala mantendu"
 
-#: qml/Main.qml:9533
+#: qml/Main.qml:9598
 msgid "Cacheando mapa… 0%"
 msgstr "Mapa katxean gordetzen… %0"
 
-#: qml/Main.qml:9572
+#: qml/Main.qml:9637
 msgid "Preparando la ruta…"
 msgstr "Ibilbidea prestatzen…"
 
-#: qml/Main.qml:9579
+#: qml/Main.qml:9644
 msgid "Descargando el mapa de la ruta"
 msgstr "Ibilbidearen mapa deskargatzen"
 
-#: qml/Main.qml:9580
+#: qml/Main.qml:9645
 msgid "Descargando el detalle"
 msgstr "Xehetasuna deskargatzen"
 
-#: qml/Main.qml:9621
+#: qml/Main.qml:9686
 msgid "Cacheando mapa… detalle"
 msgstr "Mapa katxean gordetzen… xehetasuna"
 
-#: qml/Main.qml:9641
+#: qml/Main.qml:9706
 msgid "Cacheando mapa… "
 msgstr "Mapa katxean gordetzen… "
 
-#: qml/Main.qml:9671 qml/Main.qml:9684
+#: qml/Main.qml:9736 qml/Main.qml:9749
 msgid "Mapa online: OSM Scout"
 msgstr "Lineako mapa: OSM Scout"
 
-#: qml/Main.qml:9685
+#: qml/Main.qml:9750
 msgid "Mapa online: OSM Scout (no disponible · usando Mapbox)"
 msgstr "Lineako mapa: OSM Scout (ez dago erabilgarri · Mapbox erabiltzen)"
 
-#: qml/Main.qml:9689
+#: qml/Main.qml:9754
 msgid "Mapa online: Mapbox"
 msgstr "Lineako mapa: Mapbox"
 
-#: qml/Main.qml:9695
+#: qml/Main.qml:9760
 msgid "Sin internet: fallback a OSM Scout"
 msgstr "Internetik gabe: OSM Scout ordezko gisa"
 
-#: qml/Main.qml:9697
+#: qml/Main.qml:9762
 msgid "Sin internet: fallback OSM Scout (no disponible)"
 msgstr "Internetik gabe: OSM Scout ordezkoa (ez dago erabilgarri)"
 
-#: qml/Main.qml:9699
+#: qml/Main.qml:9764
 msgid "Sin internet: caché de tiles"
 msgstr "Internetik gabe: tileen katxea"
 
-#: qml/Main.qml:9756
+#: qml/Main.qml:9821
 msgid "Mapas: servidor no disponible · usando OSM Scout"
 msgstr "Mapak: zerbitzaria ez dago erabilgarri · OSM Scout erabiliz"
 
-#: qml/Main.qml:9758
+#: qml/Main.qml:9823
 msgid "Mapas: servidor no disponible · usando servidor público"
 msgstr "Mapak: zerbitzaria ez dago erabilgarri · zerbitzari publikoa erabiliz"
 
-#: qml/Main.qml:9778
+#: qml/Main.qml:9843
 msgid "Servidor de mapas recuperado · restaurando"
 msgstr "Mapa zerbitzaria berreskuratuta · zaharberritzen"
 
-#: qml/Main.qml:9800 qml/Main.qml:9813
+#: qml/Main.qml:9865 qml/Main.qml:9878
 msgid "Sin internet · usando OSM Scout Server"
 msgstr "Interneta gabe · OSM Scout Server erabiliz"
 
-#: qml/Main.qml:9829 qml/Main.qml:9834
+#: qml/Main.qml:9894 qml/Main.qml:9899
 msgid "Conexión restaurada · volviendo a mapas online"
 msgstr "Konexioa berreskuratuta · mapa onlineetara itzultzen"
 
-#: qml/Main.qml:10046
+#: qml/Main.qml:10111
 msgid "Tienes un mensaje nuevo"
 msgstr "Mezu berri bat duzu"
 
-#: qml/Main.qml:10047
+#: qml/Main.qml:10112
 msgid "Tienes %1 mensajes nuevos"
 msgstr "%1 mezu berri dituzu"
 
-#: qml/Main.qml:10082 qml/RouteSelectPanel.qml:214 qml/SearchPanel.qml:2517
+#: qml/Main.qml:10147 qml/RouteSelectPanel.qml:214 qml/SearchPanel.qml:2517
 msgid "Ruta más rápida"
 msgstr "Bide azkarrena"
 
-#: qml/Main.qml:10086
+#: qml/Main.qml:10151
 msgid "Ahorra"
 msgstr "Aurreztu"
 
-#: qml/Main.qml:10096
+#: qml/Main.qml:10161
 msgid "Revisar"
 msgstr "Berrikusi"
 
-#: qml/Main.qml:10105
+#: qml/Main.qml:10170
 msgid "Ignorar"
 msgstr "Baztertu"
 
-#: qml/Main.qml:10161
+#: qml/Main.qml:10226
 msgid "Pre-procesando motor TTS"
 msgstr "TTS motorra aurre-prozesatzen"
 
-#: qml/Main.qml:10162
+#: qml/Main.qml:10227
 msgid "GPS impreciso. Simulando trayecto."
 msgstr "GPS zehaztugabea. Ibilbidea simulatzen."
 
-#: qml/Main.qml:10165
+#: qml/Main.qml:10230
 msgid "Cargando mapa…"
 msgstr "Mapa kargatzen…"
 
-#: qml/Main.qml:10729 qml/SharedLocationDialog.qml:61
+#: qml/Main.qml:10794 qml/SharedLocationDialog.qml:61
 msgid "Ubicación compartida"
 msgstr "Partekatutako kokapena"
 
-#: qml/Main.qml:10847
+#: qml/Main.qml:10912
 msgid "Google Maps no disponible: faltan qt6-qtdeclarative y qt6-qtwebengine"
-msgstr "Google Maps ez dago erabilgarri: qt6-qtdeclarative eta qt6-qtwebengine falta dira"
+msgstr ""
+"Google Maps ez dago erabilgarri: qt6-qtdeclarative eta qt6-qtwebengine falta "
+"dira"
 
-#: qml/Main.qml:10862
+#: qml/Main.qml:10927
 msgid "Busca un lugar en el mapa"
 msgstr "Bilatu leku bat mapan"
 
-#: qml/Main.qml:10863
+#: qml/Main.qml:10928
 msgid "Detectando coordenadas…"
 msgstr "Koordenatuak detektatzen…"
 
-#: qml/Main.qml:10864
+#: qml/Main.qml:10929
 msgid "Usar este destino"
 msgstr "Erabili helmuga hau"
 
-#: qml/Main.qml:10871
+#: qml/Main.qml:10936
 msgid "No se pudo abrir el visor de Google Maps"
 msgstr "Ezin izan da Google Maps ikustailea ireki"
 
-#: qml/Main.qml:10983
+#: qml/Main.qml:11048
 msgid "¿Has llegado a"
 msgstr "Iritsi al zara"
 
-#: qml/Main.qml:10984
+#: qml/Main.qml:11049
 msgid "el destino"
 msgstr "helmuga"
 
-#: qml/Main.qml:10993
+#: qml/Main.qml:11058
 msgid "Sí, he llegado"
 msgstr "Bai, iritsi naiz"
 
-#: qml/Main.qml:11004
+#: qml/Main.qml:11069
 msgid "Todavía no"
 msgstr "Oraindik ez"
 
-#: qml/Main.qml:11036
+#: qml/Main.qml:11101
 msgid "Tareas pendientes"
 msgstr "Eginkizun zain daudenak"
 
-#: qml/Main.qml:11045
+#: qml/Main.qml:11110
 msgid "Abrir"
 msgstr "Ireki"
 
-#: qml/Main.qml:11086
+#: qml/Main.qml:11151
 msgid "🅿 ¿Guardar aparcamiento aquí?"
 msgstr "🅿 Aparkalekua hemen gorde?"
 
-#: qml/Main.qml:11095 qml/PreferencesPanel.qml:991 qml/SearchPanel.qml:2635
+#: qml/Main.qml:11160 qml/PreferencesPanel.qml:991 qml/SearchPanel.qml:2635
 msgid "Guardar"
 msgstr "Gorde"
 
-#: qml/Main.qml:11104
+#: qml/Main.qml:11169
 msgid "🅿 Aparcamiento guardado"
 msgstr "🅿 Aparkalekua gordeta"
 
@@ -1990,10 +1992,6 @@ msgstr "Bidea geldituta"
 msgid "Parar"
 msgstr "Gelditu"
 
-#: qml/NaviusLogo.qml:49
-msgid "Navegación comunitaria"
-msgstr "Nabigazio komunitarioa"
-
 #: qml/NavSearch.js:254
 msgid "hoy a las %1"
 msgstr "gaur %1(e)tan"
@@ -2093,6 +2091,10 @@ msgstr "erantzunik ez"
 #: qml/NavSearch.js:1193
 msgid "Sin red · ruta no calculada"
 msgstr "Sarerik gabe · ibilbidea ez da kalkulatu"
+
+#: qml/NaviusLogo.qml:49
+msgid "Navegación comunitaria"
+msgstr "Nabigazio komunitarioa"
 
 #: qml/OfflineBanner.qml:47
 msgid "Sin conexión — Mapas disponibles vía OSM Scout"
@@ -3926,7 +3928,50 @@ msgstr "Sortu zure lehen ibilgailua nabigatzen hasteko."
 msgid "Crear"
 msgstr "Sortu"
 
+#: qml/WhatsNewDialog.qml:22
+msgid ""
+"La aplicación está de verdad en once idiomas: faltaban 239 textos por "
+"traducir y salían en castellano dentro de pantallas en otro idioma"
+msgstr ""
+
+#: qml/WhatsNewDialog.qml:23
+msgid ""
+"Si tu destino no aparece en la lista, ahora tienes un enlace para buscarlo "
+"en Google Maps sin volver a escribirlo"
+msgstr ""
+
+#: qml/WhatsNewDialog.qml:24
+msgid ""
+"Los resultados que están en otro país se agrupan aparte, en un desplegable, "
+"para que no se mezclen con los de aquí"
+msgstr ""
+
 #: qml/WhatsNewDialog.qml:25
+msgid ""
+"Google Maps dentro de la app: fuera los botones de «Cómo llegar», «Iniciar» "
+"y «Abrir aplicación», que llevaban a navegar donde no toca. Al elegir un "
+"sitio vuelves a la lista de destinos, y el nombre llega limpio"
+msgstr ""
+
+#: qml/WhatsNewDialog.qml:26
+msgid ""
+"Aviso claro cuando todavía no hay posición GPS, en vez de descubrirlo al "
+"calcular la ruta"
+msgstr ""
+
+#: qml/WhatsNewDialog.qml:27
+msgid ""
+"La lista de resultados ya no se queda debajo del teclado, y la flecha de "
+"volver atrás se ve como es debido"
+msgstr ""
+
+#: qml/WhatsNewDialog.qml:28
+msgid ""
+"El correo de confirmación de la cuenta llega en tu idioma, y su enlace ya no "
+"se parte por la mitad"
+msgstr ""
+
+#: qml/WhatsNewDialog.qml:34
 msgid ""
 "Búsqueda de puntos de interés cerca de ti: gasolineras, parking, "
 "restaurantes, hoteles y más"
@@ -3934,24 +3979,24 @@ msgstr ""
 "Inguruko interesguneak bilatu: gasolindegia, aparkalekua, jatetxea, hotela "
 "eta gehiago"
 
-#: qml/WhatsNewDialog.qml:26
+#: qml/WhatsNewDialog.qml:35
 msgid ""
 "Detección automática de rutas más rápidas por tráfico durante la navegación"
 msgstr "Trafikoagatik ibilbide azkarragoak detektatzea nabigazioan"
 
-#: qml/WhatsNewDialog.qml:27
+#: qml/WhatsNewDialog.qml:36
 msgid "Opción para limpiar caché de Google Maps en el menú de Ajustes"
 msgstr "Google Maps cachea garbitzeko aukera Ezarpenak menuan"
 
-#: qml/WhatsNewDialog.qml:28
+#: qml/WhatsNewDialog.qml:37
 msgid ""
 "Pantalla de novedades al iniciar con opción para desactivarla en Ajustes"
 msgstr "Hasierako berrien pantaila, Ezarpenetan desgaitzeko aukerarekin"
 
-#: qml/WhatsNewDialog.qml:92
+#: qml/WhatsNewDialog.qml:101
 msgid "Novedades"
 msgstr "Berriak"
 
-#: qml/WhatsNewDialog.qml:153
+#: qml/WhatsNewDialog.qml:162
 msgid "Entendido"
 msgstr "Ulertuta"

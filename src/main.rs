@@ -155,8 +155,11 @@ fn main() {
     // el camino). La historia 2.2 sustituye esto por el ajuste persistente de la
     // sección Debug y las tres vías que lo escriben (ajuste, entorno y
     // `source_set`); mientras tanto es lo que permite el humo desde la shell.
-    let gps_sim_entorno = matches!(env::var("NAVIUS_GPS_SIM_REAL_ACTIVADO").as_deref(), Ok("1"));
+    let gps_sim_entorno = gps_sim_real_activo(env::var("NAVIUS_GPS_SIM_REAL_ACTIVADO").ok().as_deref());
     engine.set_property("gpsSimRealEntorno".into(), gps_sim_entorno.into());
+    // Parámetros del humo con secuencia estática (ver Main.qml): "lat,lon,n,cada_ms".
+    let gps_sim_prueba = env::var("NAVIUS_GPS_SIM_PRUEBA").unwrap_or_default();
+    engine.set_property("gpsSimPruebaEntorno".into(), QString::from(gps_sim_prueba).into());
 
     // Directorio de datos del usuario (antes hardcodeado a /home/phablet/.../
     // navius.woodyst en el click package). El QML usa dataDirPath para rutas
@@ -217,4 +220,27 @@ fn init_gettext() {
     // Touch, donde el directorio de trabajo apuntaba al sandbox de la app).
     let path = PathBuf::from("/usr/share/locale");
     bindtextdomain(domain, path.to_str().unwrap()).expect("Failed to bind gettext domain");
+}
+
+/// Puerta de la fuente GPS planeada leída del entorno (historia 2.1, vía
+/// prevista en la arquitectura; la 2.2 la acompaña con el ajuste persistente).
+/// Extraída y testea­da suelta porque el interruptor invertido se leería en el
+/// humo del teléfono como «el feed no hace nada», apuntando al sitio equivocado.
+fn gps_sim_real_activo(valor: Option<&str>) -> bool {
+    matches!(valor, Some("1"))
+}
+
+#[cfg(test)]
+mod pruebas_puerta {
+    use super::gps_sim_real_activo;
+
+    #[test]
+    fn solo_uno_enciende_la_puerta() {
+        assert!(gps_sim_real_activo(Some("1")));
+        assert!(!gps_sim_real_activo(None));       // variable ausente
+        assert!(!gps_sim_real_activo(Some("")));   // vacía
+        assert!(!gps_sim_real_activo(Some("0")));
+        assert!(!gps_sim_real_activo(Some("true")));
+        assert!(!gps_sim_real_activo(Some(" 1 "))); // sin espacios
+    }
 }

@@ -28,6 +28,21 @@ Item {
     property real   manualLon:       0
     property real   interpolationHz: 20
     property var    routeShape:      null   // [[lon,lat]] shape activo; null = sin ruta
+    // Cambio de fuente cruda (hardware ↔ feed planeado): la tubería no puede
+    // juzgar el primer tick de una contra el último de la otra (salto falso ->
+    // DR con el shape viejo, velocidad/rumbo calculados entre orígenes
+    // distintos). Se limpia lo interpolado, igual que al cambiar de ruta.
+    onSatModelChanged: {
+        _p0 = null; _p1 = null
+        _lastRealTickPos = null; _prevRealTickPos = null
+        _lastRealTickSpeedMs = 0;  _prevRealTickSpeedMs = 0
+        _lastRealTickHeadingRad = 0; _prevRealTickHeadingRad = 0
+        _realTickMs = 0
+        drActive = false
+        _drBadCount = 0; _drGoodCount = 0; _drRecovFix = null
+        _failTicksLeft = 0
+    }
+
     onRouteShapeChanged: {
         routeShapeLegEnd = -1
         _shapeIdx = 0; _shapeFrac = 0; _fixShapeIdx = 0; _fixShapeFrac = 0
@@ -604,7 +619,10 @@ Item {
         } else {
             _failTicksLeft = 0
         }
-        if (satModel) satModel.log_to_file(
+        // `log_to_file` vive en SatelliteModel, no en el puerto congelado de
+        // SimGpsFeed: con la fuente planada (`satModel` = simFeed) este log es
+        // opcional y no debe abortar el tick (revisión 2.1).
+        if (satModel && satModel.log_to_file) satModel.log_to_file(
             "REAL fix[" + _fixShapeIdx + "+" + _fixShapeFrac.toFixed(3) + "]" +
             " cur[" + _curShapeIdx + "+" + _curShapeFrac.toFixed(3) + "]" +
             " hdg=" + (_headRad * 180 / Math.PI).toFixed(1) +

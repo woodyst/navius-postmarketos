@@ -7,13 +7,23 @@
 //! (`qml/GpsSource.qml`) no hay forma de distinguir un objeto del otro, así que
 //! la lógica de navegación no necesita preguntar de dónde viene el fix.
 //!
-//! Interior: una única cola de ticks planificados (`t_ms` relativo al arranque
-//! del feed) y un `QTimer` single-shot que se rearma con el reloj del
-//! dispositivo. Al disparar fija las cinco propiedades y emite
-//! `position_changed` **una vez por tick**; los ticks vencidos se entregan todos,
-//! en fila y en orden (nunca se descartan ni se agrupan). Cola vacía = no hay
-//! entrega: el feed no fabrica fixes repitiendo la última posición, sólo lo
-//! declara por la propiedad `pausado_por_cola`.
+//! Interior: una única cola de ticks planificados y un `QTimer` single-shot que
+//! se rearma con el reloj monótono del dispositivo. Al disparar fija las cinco
+//! propiedades y emite `position_changed` **una vez por tick**; los vencidos se
+//! entregan en fila y en orden, **nunca se descartan ni se agrupan**, aunque a
+//! lo sumo `MAX_POR_BOMBEO` por turno del bucle de eventos (un corte de la UT
+//! congela el temporizador pero no el reloj: al reanudar, la descarga se hace
+//! por bloques sin atragantar la interfaz). Cola vacía = no hay entrega: el
+//! feed no fabrica fixes repitiendo la última posición, sólo lo declara por la
+//! propiedad `pausado_por_cola`. `detener()` además **invalida el puerto**
+//! (`pos_has_fix = false` + señal), como hace el hardware al soltar geoclue.
+//!
+//! Reloj de la cola: `t_ms` es relativo al ancla del feed, que se pone a `ahora`
+//! en `iniciar()` y en cada `cargar_ticks`. `encolar_tanda` NO reancla: un
+//! productor continuo (2.5) debe mandar `t_ms` absolutos a ese reloj; un trozo
+//! que empiece en 0 con la reproducción avanzada está vencido y sale de golpe
+//! (se entrega, no se pierde). Cargar-then-iniciar: `cargar_ticks` con el feed
+//! parado deja plan definido pero inerte hasta `iniciar()`.
 //!
 //! Todo vive en el hilo de QML (patrón `cpp!` + FFI de `satellite_model.rs`): no
 //! hay hilos, ni tokio, ni sockets, ni ficheros. En reposo (feed sin iniciar) no
@@ -21,9 +31,13 @@
 //!
 //! Formato de las tandas (`cargar_ticks` / `encolar_tanda`): JSON con una lista
 //! de ticks, cada uno como array `[t_ms, lat, lon, kmh, acc, fix]` o como objeto
-//! `{"t_ms":…, "lat":…, "lon":…, "kmh":…, "acc":…, "has_fix":…}`. Las claves
-//! extra se ignoran (campo nuevo en el canal no rompe el feed) y `fix` ausente
-//! vale `true`.
+//! con `t_ms` **obligatorio** y `lat`, `lon`, `kmh`, `acc`, `has_fix` opcionales.
+//! Las claves extra se ignoran (campo nuevo en el canal no rompe el feed), `fix`
+//! ausente vale `true` y `acc` ausente vale -1 (el centinela de «desconocida»
+//! del hardware; 0 sería precisión perfecta). Se rechaza la tanda entera con
+//! error legible si algo falla: coordenadas fuera de ±90/±180, no finitos,
+//! `t_ms` fuera de rango, cadena vacía (vaciar es `[]`) o datos tras el cierre.
+//! Techo: `MAX_TICKS` en cola.
 
 use cpp::cpp;
 use qmetaobject::*;
@@ -67,7 +81,11 @@ cpp! {{
         if (!timer_ptr) return;
         auto *timer = (QTimer*)timer_ptr;
         timer->stop();
-        timer->deleteLater();
+        // `delete` directo, no `deleteLater`: al cerrar la app el bucle de
+        // eventos puede dejar de girar antes de procesar el diferido, y el
+        // temporizador quedría vivo con el puntero al feed ya destruido.
+        // Solo se llama desde el hilo de QML y nunca desde el propio callback.
+        delete timer;
     }
 }}
 
@@ -86,6 +104,29 @@ extern "C" {
 fn reloj_ms() -> i64 {
     static BASE: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
     BASE.get_or_init(std::time::Instant::now).elapsed().as_millis() as i64
+}
+
+/// Tope de entrega por turno del bombeo (ver `SimGpsFeed::bombear_con`).
+const MAX_POR_BOMBEO: usize = 64;
+/// Techo de ticks en cola: una tanda del tamaño de una emisión entera cabe de
+/// sobra (1 h a 1 Hz = 3600); un productor desbocado no puede tumbar la app.
+const MAX_TICKS: usize = 20_000;
+
+/// `f64 -> i64` sin la saturación silenciosa del cast (`1e19 as i64` se queda
+/// en i64::MAX y el plazo desborda al sumar): fuera de rango, se rechaza.
+fn ms_entero(v: f64) -> Result<i64, String> {
+    if v.is_finite() && v.abs() <= 4.0e14 { Ok(v as i64) } // ±4148 años: de sobra
+    else { Err(format!("t_ms fuera de rango: {v}")) }
+}
+
+/// La generación de `secuencia_estatica`, pura y sin Qt para poder testearla
+/// (es el método de prueba del AC: n ticks equidistantes, en parado, con fix).
+fn generar_secuencia(lat: f64, lon: f64, n: i32, cada_ms: i32) -> Vec<Tick> {
+    let n = n.clamp(0, 3600) as i64; // una hora a 1 Hz de sobra para el humo
+    let paso = cada_ms.clamp(0, 3_600_000) as i64;
+    (0..n)
+        .map(|i| Tick { t_ms: i.saturating_mul(paso), lat, lon, kmh: 0.0, acc: 5.0, has_fix: true })
+        .collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -192,15 +233,17 @@ impl ColaTicks {
         self.remanente_ms = 0;
     }
 
-    /// Entrega (devuelve) todos los ticks cuyo plazo ya venció, en orden y de
-    /// uno en uno. Ninguno se descarta aunque lleguen varios tarde de golpe.
-    fn bombear(&mut self, ahora: i64) -> Vec<Tick> {
+    /// Entrega (devuelve) los ticks cuyo plazo ya venció, en orden y de uno en
+    /// uno, como mucho `tope`. Ninguno se descarta: lo que no cabe sale en el
+    /// siguiente bombeo (ver `SimGpsFeed::bombear_con`).
+    fn bombear_limited(&mut self, ahora: i64, tope: usize) -> Vec<Tick> {
         let mut salida = Vec::new();
         if !self.activo || self.pausado {
             return salida;
         }
-        while self.cursor < self.ticks.len() {
-            let plazo = self.t_ancla_ms + self.ticks[self.cursor].t_ms;
+        while salida.len() < tope && self.cursor < self.ticks.len() {
+            let plazo = self.t_ancla_ms.checked_add(self.ticks[self.cursor].t_ms)
+                .unwrap_or(i64::MIN); // un plazo desbordado se entrega: nunca se pierde
             if plazo > ahora {
                 break;
             }
@@ -208,6 +251,12 @@ impl ColaTicks {
             self.cursor += 1;
         }
         salida
+    }
+
+    /// Versión sin tope de `bombear_limited`, usada por los tests.
+    #[cfg(test)]
+    fn bombear(&mut self, ahora: i64) -> Vec<Tick> {
+        self.bombear_limited(ahora, usize::MAX)
     }
 }
 
@@ -233,27 +282,26 @@ pub struct SimGpsFeed {
     // ── Métodos (operaciones, no propiedades) ──────────────────────────────
     pub secuencia_estatica: qt_method!(fn secuencia_estatica(&mut self, lat: f64, lon: f64,
                                                              n: i32, cada_ms: i32) {
-        let n = n.clamp(0, 100_000);
-        let paso = cada_ms.max(0) as i64;
-        let mut ticks = Vec::with_capacity(n as usize);
-        for i in 0..n as i64 {
-            ticks.push(Tick { t_ms: i * paso, lat, lon, kmh: 0.0, acc: 5.0, has_fix: true });
-        }
+        if self.bombeando { return; }
+        if !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) { return; }
         let ahora = reloj_ms();
-        self.cola.cargar(ticks, ahora);
+        self.cola.cargar(generar_secuencia(lat, lon, n, cada_ms), ahora);
         self.sincronizar_estado();
         self.bombear_con(ahora);
     }),
 
     pub cargar_ticks: qt_method!(fn cargar_ticks(&mut self, ticks_json: QString) -> QString {
+        if self.bombeando { return QString::from("ocupado: dentro de una entrega"); }
         self.recibir(ticks_json, true)
     }),
 
     pub encolar_tanda: qt_method!(fn encolar_tanda(&mut self, ticks_json: QString) -> QString {
+        if self.bombeando { return QString::from("ocupado: dentro de una entrega"); }
         self.recibir(ticks_json, false)
     }),
 
     pub iniciar: qt_method!(fn iniciar(&mut self) {
+        if self.bombeando { return; }
         let ahora = reloj_ms();
         self.cola.iniciar(ahora);
         self.sincronizar_estado();
@@ -262,6 +310,7 @@ pub struct SimGpsFeed {
     }),
 
     pub pausar: qt_method!(fn pausar(&mut self) {
+        if self.bombeando { return; }
         let ahora = reloj_ms();
         self.cola.pausar(ahora);
         self.sincronizar_estado();
@@ -269,16 +318,25 @@ pub struct SimGpsFeed {
     }),
 
     pub reanudar: qt_method!(fn reanudar(&mut self) {
+        if self.bombeando { return; }
         let ahora = reloj_ms();
         self.cola.reanudar(ahora);
         self.sincronizar_estado();
         self.bombear_con(ahora);
     }),
 
+    /// Parar e **invalidar el puerto**, como `SatelliteModel::clear_data` al
+    /// soltar el hardware: sin esto quedaría un fix rancio (`pos_has_fix =
+    /// true` con la última lat/lon) que el mapa pintaría como válido.
     pub detener: qt_method!(fn detener(&mut self) {
+        if self.bombeando { return; }
         self.cola.detener();
         self.soltar_timer();
         self.sincronizar_estado();
+        if self.pos_has_fix {
+            self.pos_has_fix = false;
+            self.position_changed();
+        }
     }),
 
     pub estado: qt_method!(fn estado(&self) -> QString {
@@ -309,6 +367,9 @@ impl SimGpsFeed {
         let texto: String = ticks_json.into();
         match parsear_ticks(&texto) {
             Ok(ticks) => {
+                if ticks.len() > MAX_TICKS {
+                    return QString::from(format!("tanda demasiado grande (max {MAX_TICKS})"));
+                }
                 let ahora = reloj_ms();
                 if reemplazar {
                     self.cola.cargar(ticks, ahora);
@@ -331,8 +392,10 @@ impl SimGpsFeed {
     }
 
     /// La mitad muda de `entregar`: separada porque sin motor QML la emisión
-    /// de señales no es legal (qmetaobject exige el objeto registrado), y así
-    /// los tests pueden comprobar el estado que vería un Connection.
+    /// de señales no es legal (qmetaobject exige el objeto registrado). Ojo:
+    /// en el arnés de `cargo test` no se instancia este QObject (revienta por
+    /// dentro de qmetaobject), así que la escritura de las cinco propiedades y
+    /// la señal se verifican en el humo del dispositivo, no aquí.
     fn fijar_posiciones(&mut self, t: Tick) {
         self.pos_lat       = t.lat;
         self.pos_lon       = t.lon;
@@ -349,27 +412,52 @@ impl SimGpsFeed {
         }
     }
 
-    /// Entrega los vencidos y rearma el temporizador.
+    /// Entrega los vencidos (a lo sumo `MAX_POR_BOMBEO`) y rearma.
     ///
     /// BLINDAJE DE REENTRANCIA: `entregar` emite `position_changed`, y los
     /// `Connections` de GpsSource/Main pueden devolver llamadas al propio feed
     /// (p. ej. `detener()` al ver un fix nulo). Qt ejecuta esas señales de
     /// forma síncrona, así que sin esta guarda existirían dos `&mut Self`
-    /// vivos a la vez —el de este bucle y el de la llamada entrante reborroto
+    /// vivos a la vez —el de este bucle y el de la llamada entrante reborrota
     /// desde el puntero crudo—, que es UB. Con la bandera, la llamada entrante
-    /// no toca el objeto y queda a merced del rearme que se hace al salir, que
-    /// ve el estado ya modificado. La entrega del lote en curso termina primero.
+    /// sale sin tocar el objeto: las órdenes de control dadas durante una
+    /// entrega se DESCARTAN (nadie las usa todavía; cuando 2.5 las traiga por
+    /// el canal, se encolarán fuera de la entrega).
+    ///
+    /// TOPE POR TURNO: en un teléfono la congelación de la app (corte de la
+    /// UT al pasar a segundo plano) congela el temporizador pero NO el reloj
+    /// monótono: al reanudar hay N ticks vencidos. Entregarlos todos en un solo
+    /// turno bloquea el hilo de QML segundos (cada uno corre la tubería completa
+    /// de GpsSource) e inunda el mapa. Se entregan de `MAX_POR_BOMBEO` en
+    /// `MAX_POR_BOMBEO` con turno inmediato (espera 0): ningún tick se pierde
+    /// ni se agrupa, pero el bucle de eventos respira entre bloques.
     fn bombear_con(&mut self, ahora: i64) {
         if self.bombeando {
             return;
         }
         self.bombeando = true;
-        for t in self.cola.bombear(ahora) {
+        for t in self.cola.bombear_limited(ahora, MAX_POR_BOMBEO) {
             self.entregar(t);
         }
         self.bombeando = false;
         self.sincronizar_estado();
-        self.reprogramar(ahora);
+        // Releer el reloj: la entrega del lote es síncrona y puede haber
+        // costado milisegundos; rearma con el instante viejo atrasaría el feed
+        // de forma acumulativa en cada lote.
+        let despues = reloj_ms();
+        if self.cola.pendientes() > 0 && !self.cola.pausado {
+            // Queda atraso pendiente: siguiente bloque en el próximo turno.
+            unsafe { navius_feed_timer_arm(self.timer_ptr_en_aseguro() as *mut c_void, 0) };
+        } else {
+            self.reprogramar(despues);
+        }
+    }
+
+    /// El temporizador existe desde la primera entrega pendiente; este helper
+    /// lo crea si falta (mismo camino que `reprogramar`).
+    fn timer_ptr_en_aseguro(&mut self) -> usize {
+        self.asegurar_timer();
+        self.timer_ptr
     }
 
     fn asegurar_timer(&mut self) {
@@ -555,11 +643,13 @@ impl<'a> Json<'a> {
 }
 
 fn parsear_tick(j: &mut Json) -> Result<Tick, String> {
-    let mut t = Tick { has_fix: true, ..Default::default() };
+    // `acc` arranca en -1: el centinela del hardware para «precisión
+    // desconocida». 0 significaría precisión perfecta y engañaría al filtro.
+    let mut t = Tick { has_fix: true, acc: -1.0, ..Default::default() };
     match j.mirar() {
         Some(b'[') => {
             j.comer(b'[');
-            t.t_ms = j.numero()? as i64;
+            t.t_ms = ms_entero(j.numero()?)?;
             j.esperar(b',')?;
             t.lat = j.numero()?;
             j.esperar(b',')?;
@@ -575,13 +665,14 @@ fn parsear_tick(j: &mut Json) -> Result<Tick, String> {
             j.esperar(b']')?;
         }
         Some(b'{') => {
+            let mut trajo_t = false;
             j.comer(b'{');
             if !j.comer(b'}') {
                 loop {
                     let clave = j.clave()?;
                     j.esperar(b':')?;
                     match clave.as_str() {
-                        "t" | "t_ms" | "tms"                    => t.t_ms = j.numero()? as i64,
+                        "t" | "t_ms" | "tms"                    => { t.t_ms = ms_entero(j.numero()?)?; trajo_t = true; },
                         "lat"                                   => t.lat = j.numero()?,
                         "lon"                                   => t.lon = j.numero()?,
                         "kmh" | "speed_kmh" | "spd"             => t.kmh = j.numero()?,
@@ -596,16 +687,31 @@ fn parsear_tick(j: &mut Json) -> Result<Tick, String> {
                     break;
                 }
             }
+            // Sin instante no hay planificación posible: mejor rechazar la
+            // tanda que entregar ticks alocados (t_ms = 0 sale de inmediato).
+            if !trajo_t {
+                return Err(format!("tick sin t_ms en la posición {}", j.i));
+            }
         }
         _ => return Err(format!("tick no reconocido en la posición {}", j.i)),
+    }
+    // Coordenadas y escalares finos y en rango: un NaN o un lon absurdo
+    // envenenan el haversine, el snapping y el mapa sin dejar rastro.
+    if !(-90.0..=90.0).contains(&t.lat) || !(-180.0..=180.0).contains(&t.lon) {
+        return Err(format!("coordenada fuera de rango: {},{}", t.lat, t.lon));
+    }
+    if !t.kmh.is_finite() || t.kmh < 0.0 || !t.acc.is_finite() || t.acc < -1.0 {
+        return Err(format!("velocidad/precisión fuera de rango: {},{}", t.kmh, t.acc));
     }
     Ok(t)
 }
 
 fn parsear_ticks(texto: &str) -> Result<Vec<Tick>, String> {
     let mut j = Json::nuevo(texto);
+    // Cadena vacía NO es «cola vacía»: vaciar se pide con `[]`. Si se aceptara,
+    // un descuido del productor limpiaría la reproducción en silencio.
     if j.mirar().is_none() {
-        return Ok(Vec::new());
+        return Err("tanda vacía (para vaciar, manda [])".to_string());
     }
     j.esperar(b'[')?;
     let mut salida = Vec::new();
@@ -619,6 +725,12 @@ fn parsear_ticks(texto: &str) -> Result<Vec<Tick>, String> {
         }
         j.esperar(b']')?;
         break;
+    }
+    // Datos tras el cierre = dos tandas concatenadas: mejor rechazar que
+    // descartar la segunda sin avisar.
+    j.saltar_espacios();
+    if j.i != j.s.len() {
+        return Err(format!("datos tras el cierre en la posición {}", j.i));
     }
     Ok(salida)
 }
@@ -634,8 +746,82 @@ mod pruebas {
         Tick { t_ms, lat, lon: 0.0, kmh: 0.0, acc: 5.0, has_fix: true }
     }
 
+    // El método de prueba (AC-3) genera el plan esperado: n ticks equidistantes,
+    // en parado, con fix y acc declaradas, con el clamp aplicado. La emisión se
+    // comprueba en el humo del dispositivo (ver comentario de `fijar_posiciones`).
     #[test]
-    fn secuencia_estatica_en_orden_y_completa() {
+    fn generar_secuencia_produce_el_plan_anunciado() {
+        let v = generar_secuencia(40.5, -3.7, 4, 1000);
+        assert_eq!(v.len(), 4);
+        assert_eq!(v.iter().map(|t| t.t_ms).collect::<Vec<_>>(), vec![0, 1000, 2000, 3000]);
+        assert!(v.iter().all(|t| t.lat == 40.5 && t.lon == -3.7 && t.kmh == 0.0
+                               && t.acc == 5.0 && t.has_fix));
+        // clamp: n negativo -> vacío; n enorme -> 3600; paso negativo -> 0.
+        assert!(generar_secuencia(0.0, 0.0, -5, 1000).is_empty());
+        assert_eq!(generar_secuencia(0.0, 0.0, 100_000, 1000).len(), 3600);
+        assert_eq!(generar_secuencia(0.0, 0.0, 3, -7)[2].t_ms, 0);
+    }
+
+    // El tope por turno: un atraso grande no inunda un solo turno del bucle de
+    // eventos, pero lo que no cabe NO se pierde: sale en el siguiente bombeo.
+    #[test]
+    fn bombeo_limited_no_inunda_y_no_pierde() {
+        let mut c = ColaTicks::default();
+        c.cargar((0..200).map(|i| tick(i * 1000, i as f64)).collect(), 0);
+        c.iniciar(0);
+        let d = c.bombear_limited(1_000_000, MAX_POR_BOMBEO);
+        assert_eq!(d.len(), MAX_POR_BOMBEO);
+        assert_eq!(c.pendientes(), 200 - MAX_POR_BOMBEO);
+        let d2 = c.bombear_limited(1_000_000, MAX_POR_BOMBEO);
+        assert_eq!(d2[0].lat, MAX_POR_BOMBEO as f64); // continúa por donde iba
+        let resto = c.bombear(1_000_000);
+        assert_eq!(resto.len(), 200 - 2 * MAX_POR_BOMBEO);
+        assert_eq!(c.pendientes(), 0);
+    }
+
+    // Orden garantizado de las tandas: un tick anterior a los pendientes se
+    // interpola en el sufijo sin tocar lo ya entregado.
+    #[test]
+    fn encolar_desordenada_se_intercala_entre_pendientes() {
+        let mut c = ColaTicks::default();
+        c.cargar(vec![tick(0, 1.0), tick(3000, 3.0), tick(5000, 5.0)], 0);
+        c.iniciar(0);
+        assert_eq!(c.bombear(0).len(), 1);      // entregado t=0
+        c.encolar(vec![tick(1000, 1.5), tick(4000, 4.0)]);
+        let d = c.bombear(9000);
+        assert_eq!(d.iter().map(|t| t.t_ms).collect::<Vec<_>>(), vec![1000, 3000, 4000, 5000]);
+    }
+
+    // Recargar sobre un feed en marcha reinicia el reloj del plan: si no, una
+    // ruta nueva se entregaría entera de golpe contra el ancla vieja.
+    #[test]
+    fn cargar_con_feed_activo_reancla_el_reloj() {
+        let mut c = ColaTicks::default();
+        c.cargar(vec![tick(0, 1.0)], 0);
+        c.iniciar(0);
+        c.cargar(vec![tick(0, 2.0), tick(1000, 3.0)], 500_000); // a los 500 s
+        assert_eq!(c.plazo_actual(), Some(500_000));            // el de t=0 es ahora
+        assert_eq!(c.bombear(500_000).len(), 1);
+        assert_eq!(c.bombear(500_999).len(), 0);                // el otro no vence aún
+    }
+
+    // El parser endurecido: sin t_ms no hay plan; acc ausente es el centinela
+    // -1 y no «precisión perfecta»; coordenadas absurdas se rechazan; cadena
+    // vacía y datos colados tras el cierre también.
+    #[test]
+    fn parser_rechaza_entradas_peligrosas() {
+        assert!(parsear_ticks(r#"[{"lat":40.0,"lon":-3.0}]"#).is_err());   // sin t_ms
+        let t = parsear_ticks(r#"[{"t_ms":0,"lat":40.0,"lon":-3.0}]"#).unwrap();
+        assert_eq!(t[0].acc, -1.0);                                          // centinela
+        assert!(parsear_ticks("[[0,91.0,-3.0,0,5,1]]").is_err());            // lat>90
+        assert!(parsear_ticks("[[0,40.0,-3.0,0,5,1]] extra").is_err());      // datos tras ]
+        assert!(parsear_ticks("").is_err());                                 // vacía != []
+        assert!(parsear_ticks("[[1e19,0,0,0,0,1]]").is_err());               // t_ms desborda
+        assert!(parsear_ticks("[[0,40.0,-3.0,-5,5,1]]").is_err());           // kmh negativo
+    }
+
+    #[test]
+    fn cola_entrega_en_orden_y_completa() {
         let mut c = ColaTicks::default();
         c.cargar(vec![tick(0, 1.0), tick(1000, 2.0), tick(2000, 3.0)], 0);
         c.iniciar(0);
@@ -765,7 +951,7 @@ mod pruebas {
     fn json_roto_devuelve_error_y_vacio_es_lista_vacia() {
         assert!(parsear_ticks("[[0,1]").is_err());
         assert!(parsear_ticks("no es json").is_err());
-        assert!(parsear_ticks("").expect("vacío").is_empty());
+        assert!(parsear_ticks("").is_err()); // vaciar se pide con []
         assert!(parsear_ticks("[]").expect("lista vacía").is_empty());
     }
 }
