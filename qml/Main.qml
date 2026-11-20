@@ -155,21 +155,55 @@ ApplicationWindow {
     // entrar se suelta el hardware (stop_updates libera geoclue: una única
     // fuente) y al salir se reanuda sin reiniciar.
     //
-    // Origen del valor (spec 2.2 D2, precedencia entorno/ajuste):
+    // Origen del valor (spec 2.2 D2). NO es una binding: es un estado de
+    // sesión escrito por una única vía (`aplicarFuenteGpsSimReal`), porque un
+    // OR con el entorno «1» haría la puerta inapagable (revisión 2.2, E1) y un
+    // simple salto al ajuste ignoraría el bloqueo del entorno «sin simulador»
+    // con el ajuste persistido en true (E2):
     //   entorno presente y «1»  → enciende al arrancar; el usuario puede apagar
-    //                             (escribir gpsSimReal=false reevalúa a off).
+    //                             en caliente (y encender de nuevo).
     //   entorno presente y otro → apaga y FIJA la sesión: el guion pide «sin
-    //                             simulador» y nadie puede encenderlo desde la UI.
+    //                             simulador» y nadie puede encenderlo (UI
+    //                             bloqueada, `source_set` rechazado).
     //   entorno ausente         → manda el ajuste persistente `gpsSimReal`
-    //                             (interruptor de Debug, orden `source_set`).
-    property bool simGpsRealActivo: gpsSimRealEntornoPresente
-                                    ? (gpsSimRealEntornoForzado || appSettings.gpsSimReal)
-                                    : appSettings.gpsSimReal
+    //                             (interruptor de Debug, orden `source_set`,
+    //                             y «Restaurar valores por defecto»). La
+    //                             escritura externa se sigue por
+    //                             `appSettings.onGpsSimRealChanged`.
+    property bool simGpsRealActivo: false
+    property bool simGpsRealBloqueado: false
     readonly property var fuenteGps: root.simGpsRealActivo ? simFeed : satModel
-    // La UI bloquea el interruptor cuando el entorno fija la sesión «sin
-    // simulador» (spec 2.2 D2): el guion pide una build sin capacidades y
-    // nadie debe poder encenderlas desde la pantalla.
-    readonly property bool simGpsRealBloqueado: gpsSimRealEntornoPresente && !gpsSimRealEntornoForzado
+
+    // Única puerta de escritura de la fuente (UI, source_set, restaurar).
+    function aplicarFuenteGpsSimReal(v) {
+        if (root.simGpsRealBloqueado) return
+        root.simGpsRealActivo = v
+    }
+    // El entorno decide una sola vez al arrancar (AD-19): forzado «1» enciende
+    // sin persistir; presente y no «1» bloquea el resto de la sesión. Se llama
+    // desde el Component.onCompleted raíz (no aquí: dos handlers del mismo
+    // nombre en el mismo objeto se sobreescriben).
+    function initFuenteGpsSimReal() {
+        if (gpsSimRealEntornoPresente) {
+            root.simGpsRealBloqueado = !gpsSimRealEntornoForzado
+            root.simGpsRealActivo    =  gpsSimRealEntornoForzado
+        } else {
+            root.simGpsRealActivo = appSettings.gpsSimReal
+        }
+    }
+    // Escrituras externas del ajuste (orden `source_set`, «Restaurar valores
+    // por defecto»): la fuente de la sesión va detrás del almacén, salvo con el
+    // entorno «sin simulador» puesto (D2). Va por Connections porque el
+    // write-handler (`propiedad: { código }`) es sintaxis de Qt 6; en Qt 5.15
+    // sólo existe el handler de señal (`onGpsSimRealChanged:`), y enlazarlo
+    // desde fuera del objeto no está permitido.
+    Connections {
+        target: appSettings
+        function onGpsSimRealChanged() {
+            if (!root.simGpsRealBloqueado && root.simGpsRealActivo !== appSettings.gpsSimReal)
+                root.aplicarFuenteGpsSimReal(appSettings.gpsSimReal)
+        }
+    }
     onSimGpsRealActivoChanged: {
         if (root.simGpsRealActivo) {
             satModel.stop_updates()
@@ -2872,6 +2906,10 @@ ApplicationWindow {
 
     Component.onCompleted: {
         console.log("TRACE [" + Date.now() + "]: root.onCompleted START")
+        // La fuente GPS de esta sesión se decide ANTES de arrancar ninguna de
+        // las dos (ver D2): con la decisión tomada, el bloque de abajo arranca
+        // sólo la fuente elegida.
+        root.initFuenteGpsSimReal()
         // Identificarse ante el servidor con versión y plataforma. Los tres módulos son
         // .pragma library y no ven el contexto QML, así que hay que pasárselas. Sin esto
         // el servidor no puede dirigir un aviso solo a las versiones que lo necesitan.
@@ -8896,6 +8934,17 @@ ApplicationWindow {
         anchors.fill: parent; visible: false; z: 300
         cfg:             appSettings
         simGpsRealBloqueado: root.simGpsRealBloqueado
+        simGpsRealActivo: root.simGpsRealActivo
+        onSolicitarFuenteGpsSimReal: (activar) => {
+            // UI y orden interna convergen aquí: almacén persistente + estado
+            // de sesión por la única vía (D2). Con la sesión bloqueada por el
+            // entorno «sin simulador» no se escribe NADA: ni estado ni almacén
+            // (crítico 2 de la revisión: escribir antes de mirar el bloqueo
+            // contaminaba el arranque limpio siguiente).
+            if (root.simGpsRealBloqueado) return
+            if (appSettings.gpsSimReal !== activar) appSettings.gpsSimReal = activar
+            root.aplicarFuenteGpsSimReal(activar)
+        }
         ttsRef:          navTts
         trackerRef:      navTracker
         vehicleMgr:      vehicleManager
@@ -10326,6 +10375,11 @@ ApplicationWindow {
     //   echo "gmaps"         > $D/navius_cmd   → open the external Google Maps viewer
     //   echo "pos40.32,−3.51"> $D/navius_cmd   → set manual position (lat,lon)
     //   echo "posoff"        > $D/navius_cmd   → release manual position
+    //   echo "prefs debug"   > $D/navius_cmd   → abre Ajustes en la sección Debug (humo 2.2)
+    //   echo "source_set sim" > $D/navius_cmd  → fuente GPS = la del diseñador (2.2)
+    //   echo "source_set hardware" > $D/navius_cmd → fuente GPS = hardware del dispositivo
+    //   (el dedup es por contenido idéntico: para repetir una orden pon una
+    //    primera línea con epoch, ver «Formato batch» más abajo)
     // Fine control (repeat with timestamp suffix to re-send):
     //   echo "pitch+10" > $D/navius_cmd   → increase pitch by 10°
     //   echo "pitch-10" > $D/navius_cmd   → decrease pitch by 10°
@@ -10376,6 +10430,9 @@ ApplicationWindow {
         xhr.open("PUT", _ackPath)
         xhr.send(root._tsLocal() + " CMD: " + msg
                  + " src=" + (root.simGpsRealActivo ? "diseñador" : "dispositivo")
+                 // Testigo del feed para el humo (D7): plano de control, no de
+                 // navegación. Barato: el ack ya solo corre con debugMode.
+                 + " feed=" + simFeed.estado()
                  + "\n  mode=" + appSettings.bearingMode + "/" + appSettings.mapMode
                  + " pitch=" + Math.round(mapView.pitch)
                  + " bear=" + Math.round(mapView.bearing)
@@ -10557,28 +10614,28 @@ ApplicationWindow {
         else if (cmd === "posoff") {
             appSettings.manualPosActive = false
         }
-        else if (cmd === "prefs debug") {
+        else if (cmd.toLowerCase() === "prefs debug") {
             // Abre Ajustes directamente en la sección Debug: humo de las
             // secciones desde guion (el teléfono no tiene inyección de toques).
             prefsPanel.abrirSeccionDebug()
         }
-        else if (cmd.indexOf("source_set") === 0) {
+        else if (cmd.substring(0, 10).toLowerCase() === "source_set") {
             // Orden interna de la puerta (historia 2.2, AC): `source_set sim` /
             // `source_set hardware`. Aquí llega por el canal de ficheros de
             // Debug (que ya exige debugMode); en 2.6 viajará por el canal TLS.
-            // Sólo escribe el ajuste: la conmutación la hace la binding de
-            // `simGpsRealActivo` (D2), sin caminos especiales.
-            var _ssv = cmd.substring(10).trim()
-            if (gpsSimRealEntornoPresente && !gpsSimRealEntornoForzado) {
-                // Entorno «sin simulador»: la orden no puede encender (D2).
-                // El ack lleva la fuente actual (`src=`), que sigue siendo la
-                // del dispositivo.
-            } else {
-                var _ssn = simFeed.fuente_desde_orden_texto(_ssv)
-                if (_ssn === "sim")            appSettings.gpsSimReal = true
-                else if (_ssn === "hardware")  appSettings.gpsSimReal = false
+            // Cabecera insensible a mayúsculas como el valor; exige separador
+            // (`source_setsim` no vale, E8). Va por la señal del panel para que
+            // UI y orden compartan la única vía de escritura (D2).
+            var _ssresto = cmd.substring(10)
+            if (/[\s]/.test(_ssresto[0] || "")) {
+                var _ssn = simFeed.fuente_desde_orden_texto(_ssresto.trim())
+                if (_ssn === "sim")            prefsPanel.solicitarFuenteGpsSimReal(true)
+                else if (_ssn === "hardware")  prefsPanel.solicitarFuenteGpsSimReal(false)
                 // Valor no reconocido: se ignora (el ack muestra que nada cambió).
             }
+            // Sesión bloqueada por entorno «sin simulador»: no se aplica; el
+            // ack lleva la fuente actual (`src=`), que sigue siendo la del
+            // dispositivo (`aplicarFuenteGpsSimReal` sale sin tocar nada).
         }
         else if (cmd.indexOf("azsecs") === 0) {
             var azVal = parseInt(cmd.substring(6))

@@ -77,15 +77,29 @@ cpp! {{
         if (timer_ptr) ((QTimer*)timer_ptr)->stop();
     }
 
+    // Solo desde el hilo de QML y NUNCA desde el callback del propio timer
+    // (ver `navius_feed_timer_postergar_free`): borrar un QTimer mientras su
+    // slot `timeout` está en la pila es un use-after-free.
     extern "C" void navius_feed_timer_free(void *timer_ptr) {
         if (!timer_ptr) return;
         auto *timer = (QTimer*)timer_ptr;
         timer->stop();
         // `delete` directo, no `deleteLater`: al cerrar la app el bucle de
         // eventos puede dejar de girar antes de procesar el diferido, y el
-        // temporizador quedría vivo con el puntero al feed ya destruido.
-        // Solo se llama desde el hilo de QML y nunca desde el propio callback.
+        // temporizador quedaría vivo con el puntero al feed ya destruido.
         delete timer;
+    }
+
+    // Liberación segura cuando se pide desde DENTRO del callback del timer
+    // (cierre diferido de la puerta, 2.2): `stop()` + `deleteLater`, para que
+    // la destrucción ocurra en un turno del bucle de eventos, ya fuera del
+    // slot. Si el bucle dejara de girar antes, el timer vive un turno más con
+    // el feed todavía válido: no hay lectura colgada (está parada).
+    extern "C" void navius_feed_timer_postergar_free(void *timer_ptr) {
+        if (!timer_ptr) return;
+        auto *timer = (QTimer*)timer_ptr;
+        timer->stop();
+        timer->deleteLater();
     }
 }}
 
@@ -94,6 +108,7 @@ extern "C" {
     fn navius_feed_timer_arm(timer: *mut c_void, ms: i32);
     fn navius_feed_timer_stop(timer: *mut c_void);
     fn navius_feed_timer_free(timer: *mut c_void);
+    fn navius_feed_timer_postergar_free(timer: *mut c_void);
 }
 
 // ---------------------------------------------------------------------------
@@ -119,8 +134,6 @@ fn ms_entero(v: f64) -> Result<i64, String> {
     else { Err(format!("t_ms fuera de rango: {v}")) }
 }
 
-/// La generación de `secuencia_estatica`, pura y sin Qt para poder testearla
-/// (es el método de prueba del AC: n ticks equidistantes, en parado, con fix).
 // ---------------------------------------------------------------------------
 // Orden `source_set` (historia 2.2, AC): el valor del mensaje de control → la
 // nueva fuente (true = la del diseñador, false = hardware). Función PURA: no
@@ -136,6 +149,8 @@ fn fuente_desde_orden(valor: Option<&str>) -> Option<bool> {
     }
 }
 
+/// La generación de `secuencia_estatica`, pura y sin Qt para poder testearla
+/// (es el método de prueba del AC: n ticks equidistantes, en parado, con fix).
 fn generar_secuencia(lat: f64, lon: f64, n: i32, cada_ms: i32) -> Vec<Tick> {
     let n = n.clamp(0, 3600) as i64; // una hora a 1 Hz de sobra para el humo
     let paso = cada_ms.clamp(0, 3_600_000) as i64;
@@ -292,6 +307,8 @@ pub struct SimGpsFeed {
 
     // ── Estado del feed (plano de control, nunca de navegación) ────────────
     pub pausado_por_cola: qt_property!(bool; NOTIFY estado_changed),
+    // Cierre de la puerta pedido durante una entrega (ver `detener`/`bombear_con`).
+    parar_pendiente: bool,
     estado_changed:       qt_signal!(),
 
     // ── Métodos (operaciones, no propiedades) ──────────────────────────────
@@ -349,14 +366,14 @@ pub struct SimGpsFeed {
     /// soltar el hardware: sin esto quedaría un fix rancio (`pos_has_fix =
     /// true` con la última lat/lon) que el mapa pintaría como válido.
     pub detener: qt_method!(fn detener(&mut self) {
-        if self.bombeando { return; }
-        self.cola.detener();
-        self.soltar_timer();
-        self.sincronizar_estado();
-        if self.pos_has_fix {
-            self.pos_has_fix = false;
-            self.position_changed();
+        // Durante una entrega no se puede tocar el objeto (ver `bombear_con`):
+        // se marca y se detiene al terminar el lote. Quitar esto era la trampa
+        // E13 de la revisión: un `return` a secas perdía el cierre de la puerta.
+        if self.bombeando {
+            self.parar_pendiente = true;
+            return;
         }
+        self.detener_con_invalidacion();
     }),
 
     /// Envoltorio para QML de la parsera pura de `source_set` (historia 2.2):
@@ -373,6 +390,14 @@ pub struct SimGpsFeed {
     }),
 
     pub estado: qt_method!(fn estado(&self) -> QString {
+        // Revisión ciega 2.2: `estado` lee la cola; si algún día se llamara
+        // desde un handler de `position_changed` (dentro de una entrega), un
+        // segundo préstamo reborrotado sobre el puntero crudo sería UB. El ack
+        // (único consumidor hoy) nunca corre dentro de una entrega, pero la
+        // guardia deja el método a salvo de futuros usos.
+        if self.bombeando {
+            return QString::from("{\"bombeando\":true}");
+        }
         let ahora = reloj_ms();
         let siguiente = self.cola.plazo_actual().map(|p| (p - ahora).max(0)).unwrap_or(-1);
         let s = format!(
@@ -437,6 +462,22 @@ impl SimGpsFeed {
         self.pos_has_fix   = t.has_fix;
     }
 
+    /// Cuerpo de `detener()`, invocable con `&mut` libre (fuera de una entrega
+    /// o al fin del lote, ver `bombear_con`). Autocurativo: limpia
+    /// `parar_pendiente` aunque se re-entre desde las señales que emite, para
+    /// que la bandera no pueda quedar clavada y matar el feed de por vida
+    /// (revisión ciega 2.2).
+    fn detener_con_invalidacion(&mut self) {
+        self.parar_pendiente = false;
+        self.cola.detener();
+        self.soltar_timer();
+        self.sincronizar_estado();
+        if self.pos_has_fix {
+            self.pos_has_fix = false;
+            self.position_changed();
+        }
+    }
+
     fn sincronizar_estado(&mut self) {
         let pc = self.cola.pausado_por_cola();
         if pc != self.pausado_por_cola {
@@ -454,8 +495,11 @@ impl SimGpsFeed {
     /// vivos a la vez —el de este bucle y el de la llamada entrante reborrota
     /// desde el puntero crudo—, que es UB. Con la bandera, la llamada entrante
     /// sale sin tocar el objeto: las órdenes de control dadas durante una
-    /// entrega se DESCARTAN (nadie las usa todavía; cuando 2.5 las traiga por
-    /// el canal, se encolarán fuera de la entrega).
+    /// entrega se DESCARTAN — salvo `detener()`, que desde 2.2 sí puede llegar
+    /// así (la puerta cierra desde un `Connections`): se difiere ver
+    /// `parar_pendiente`, porque perder un cierre dejaría dos fuentes vivas.
+    /// `iniciar`/`pausar`/`reanudar` siguen descartándose (llegarían del canal
+    /// en 2.5-2.6, donde se encolarán fuera de la entrega).
     ///
     /// TOPE POR TURNO: en un teléfono la congelación de la app (corte de la
     /// UT al pasar a segundo plano) congela el temporizador pero NO el reloj
@@ -465,12 +509,25 @@ impl SimGpsFeed {
     /// `MAX_POR_BOMBEO` con turno inmediato (espera 0): ningún tick se pierde
     /// ni se agrupa, pero el bucle de eventos respira entre bloques.
     fn bombear_con(&mut self, ahora: i64) {
-        if self.bombeando {
+        // Cierre ya pedido (rama diferida pendiente): no se entrega nada más.
+        if self.bombeando || self.parar_pendiente {
             return;
         }
         self.bombeando = true;
         for t in self.cola.bombear_limited(ahora, MAX_POR_BOMBEO) {
             self.entregar(t);
+        }
+        // Cierre pedido durante una entrega (la puerta de 2.2 puede cerrarse
+        // desde un `Connections` síncrono): se ejecuta ahora, fuera de la
+        // entrega, con `&mut` libre. Perder este cierre dejaría el feed emitiendo
+        // con la fuente ya cambiada a hardware: dos fuentes vivas. Ojo: se hace
+        // todavía con `bombeando = true` para que `soltar_timer` use la vía
+        // diferida (`deleteLater`): estamos DENTRO del callback del QTimer y
+        // un `delete` aquí sería un use-after-free (crítico 2, revisión 2.2).
+        if self.parar_pendiente {
+            self.detener_con_invalidacion(); // limpia la bandera
+            self.bombeando = false;
+            return;
         }
         self.bombeando = false;
         self.sincronizar_estado();
@@ -501,10 +558,22 @@ impl SimGpsFeed {
     }
 
     fn soltar_timer(&mut self) {
-        if self.timer_ptr != 0 {
-            unsafe { navius_feed_timer_free(self.timer_ptr as *mut c_void) };
-            self.timer_ptr = 0;
+        if self.timer_ptr == 0 {
+            return;
         }
+        if self.bombeando {
+            // Dentro del callback del propio timer: `delete` aquí sería un
+            // use-after-free (el slot `timeout` sigue en la pila). Se detiene
+            // ya y se libera en el siguiente turno (`deleteLater`). Que
+            // `asegurar_timer` creara un timer nuevo mientras el viejo espera
+            // al colector es inofensivo: está parado y no se rearma solo; el
+            // `deleteLater` sólo toca la instancia vieja. Crítico 2 de la
+            // revisión 2.2.
+            unsafe { navius_feed_timer_postergar_free(self.timer_ptr as *mut c_void) };
+        } else {
+            unsafe { navius_feed_timer_free(self.timer_ptr as *mut c_void) };
+        }
+        self.timer_ptr = 0;
     }
 
     /// Un solo temporizador single-shot: se rearma con el plazo del siguiente

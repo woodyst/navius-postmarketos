@@ -11,24 +11,35 @@ Rectangle {
     // ── API ───────────────────────────────────────────────────────────────
     property var    cfg
     property bool   simGpsRealBloqueado: false // la variable de entorno fija la sesión (ver Main.qml, spec 2.2 D2)
+    property bool   simGpsRealActivo: false    // fuente efectiva de esta sesión (la verdad, no el ajuste crudo)
+
+    // Escrituras externas de la fuente (orden `source_set` por el canal de
+    // Debug; en 2.6 por TLS): Main.qml conecta y aplica D2 (estado + almacén).
+    signal solicitarFuenteGpsSimReal(bool activar)
 
     // Humo desde guion (comando de Debug `prefs debug` en Main.qml): abre el
-    // panel directamente en la sección Debug, sin necesidad de toques.
+    // panel directamente en la sección Debug, sin necesidad de toques y SIN
+    // tocar el almacén (E6 de la revisión): el despliegue es un override de
+    // esta sesión que se despeja al cerrar el panel o al tocar la cabecera.
+    property bool _smokeDebugAbierto: false
+    // El override del humo vive solo mientras el panel está abierto.
+    onVisibleChanged: if (!visible) panel._smokeDebugAbierto = false
     function abrirSeccionDebug() {
         panel.visible = true
-        secSettings.debug = true
-        // La sección exige nivel 2; si estaba más bajo, se sube (es un camino
-        // de desarrollo: quien lo invoca está smokeeando a propósito).
-        if (panel.cfg && panel.cfg.prefLevel < 2) panel.cfg.prefLevel = 2
-        // Desplazar hasta la cabecera: el mapeo de coordenadas exige que la
-        // visibilidad nueva se haya aplicado, de ahí el retardo de un turno.
-        Qt.callLater(function() {
-            // Hasta la entrada nueva si está visible (es lo que se smokeea); si
-            // no, hasta la cabecera de la sección.
+        panel._smokeDebugAbierto = true
+        // Desplazar hasta la entrada nueva (o la cabecera): el mapeo exige que
+        // la visibilidad y el layout se hayan aplicado; se reintenta un par de
+        // turnos y al asentarse (E9), porque contentHeight aún puede estar viejo.
+        function bajar() {
             var alvo = itGpsSimReal.visible ? itGpsSimReal : debugHeader
             var y = alvo.mapToItem(prefsFlick.contentItem, 0, 0).y
-            prefsFlick.contentY = Math.max(0, Math.min(y - 8, prefsFlick.contentHeight - prefsFlick.height))
-        })
+            if (alvo.height > 0)
+                prefsFlick.contentY = Math.max(0, Math.min(y - 8, prefsFlick.contentHeight - prefsFlick.height))
+        }
+        // (Qt.setTimeout no existe en Qt 5.15: dos turnos basta para asentar el
+        // layout de una sección que acaba de hacerse visible).
+        Qt.callLater(bajar)
+        Qt.callLater(function() { Qt.callLater(bajar) })
     }
     property var    ttsRef: null
     property var    trackerRef: null
@@ -289,6 +300,8 @@ Rectangle {
                     panel.cfg.mapOfflineMode      = "cache"
                     panel.cfg.mapTileServer       = "navius"
                     panel.cfg.tracesEnabled       = false
+                    panel.cfg.gpsSimReal          = false
+                    panel.solicitarFuenteGpsSimReal(false) // apaga también la sesión (idempotente: si ya estaba en false, la guarda interna no hace nada)
                     panel.cfg.showChangesAtStartup = true
                     parent._done = true
                     resetDoneTimer.restart()
@@ -3128,17 +3141,26 @@ Rectangle {
             PrefIcon {
                 anchors { right: parent.right; rightMargin: units.gu(2); verticalCenter: parent.verticalCenter }
                 width: units.gu(2.5); height: units.gu(2.5)
-                name: secSettings.debug ? "go-up" : "go-down"
+                name: (secSettings.debug || panel._smokeDebugAbierto) ? "go-up" : "go-down"
                 color: "#29B6F6"
             }
-            MouseArea { anchors.fill: parent; onClicked: secSettings.debug = !secSettings.debug }
+            MouseArea { anchors.fill: parent; onClicked: { panel._smokeDebugAbierto = false; secSettings.debug = !secSettings.debug } }
         }
 
         Column {
             id: debugCol
             property int  _sectionMinLevel: 2
-            property bool hasContent: panel.cfg ? panel.cfg.prefLevel >= _sectionMinLevel : false
-            visible: secSettings.debug && hasContent
+            // El humo por guion (`prefs debug`) salta el requisito de nivel sin
+            // escribir el ajuste (E6).
+            property bool hasContent: (panel.cfg ? panel.cfg.prefLevel >= _sectionMinLevel : false)
+                                      || panel._smokeDebugAbierto
+            // `panel.simGpsRealActivo` abre la sección pase el nivel que pase:
+            // con la fuente del diseñador encendida DEBE existir siempre una
+            // escotilla para volver al hardware (D2), y con los valores por
+            // defectos (prefLevel=0, sección plegada) la entrada quedaría
+            // inalcanzable — revisión ciega 2.2.
+            visible: (secSettings.debug || panel._smokeDebugAbierto || panel.simGpsRealActivo)
+                     && hasContent
             width: parent.width; spacing: 0
 
             // ── Modo debug ───────────────────────────────────────────────
@@ -3230,7 +3252,11 @@ Rectangle {
                 // Visible con Debug operativo o con la fuente en marcha (patrón
                 // del vecino «Simulación GPS»: si no, al apagar Debug no habría
                 // manera de devolver el control al hardware).
-                visible: panel.cfg && (panel.cfg.debugMode || panel.cfg.gpsSimReal)
+                // Escaparate también cuando la fuente está activa aunque el
+                // almacén diga off (arranque forzado por entorno): si no, la app
+                // quedaría sin fuente visible que apagar (advertencia 1, 2.2).
+                visible: panel.cfg && (panel.cfg.debugMode || panel.cfg.gpsSimReal
+                                       || panel.simGpsRealActivo)
                 width: parent.width
                 dividerColor: pal.divider
                 bgIdle: pal.bgCard
@@ -3244,34 +3270,47 @@ Rectangle {
                 subtitle.font.pixelSize: ts(1.5)
                 subtitle.wrapMode: Text.WordWrap
                 Column {
+                    // El contenido por defecto de PrefListItem va al Row de la
+                    // derecha (contrato: normalmente un solo Switch); con las
+                    // etiquetas de estado hay que darles un ancho REAL fijo: un
+                    // `min(…, implicitWidth)` entra en punto fijo con las
+                    // etiquetas (`width: parent.width`) y se queda en el ancho
+                    // del Switch — tiras verticales ilegibles (revisión ciega).
+                    width: Math.round(panel.width * 0.42)
                     spacing: 2
                     Switch {
                         id: swGpsSimReal
-                        checked: panel.cfg ? panel.cfg.gpsSimReal : false
+                        // La verdad es la fuente efectiva de la sesión (E10).
+                        // Cuidado (crítico 1, revisión 2.2): el reflejo del
+                        // entorno al arrancar NO debe escribir el almacén, así
+                        // que la escritura va en `toggled` (sólo interacción del
+                        // usuario), no en `onCheckedChanged` (también los
+                        // cambios programáticos).
+                        checked: panel.simGpsRealActivo
                         enabled: !panel.simGpsRealBloqueado
-                        onCheckedChanged: {
+                        onToggled: {
                             if (!panel.cfg) return
-                            panel.cfg.gpsSimReal = checked
+                            panel.solicitarFuenteGpsSimReal(checked)
                         }
                         Connections {
-                            // Escrituras externas del ajuste (orden `source_set`
-                            // por el canal de Debug, hoy; por TLS en 2.6) rompen
-                            // la binding de `checked` al escribirse el valor por
-                            // primera vez: se re-sincroniza por señal. Mismo
-                            // patrón que el resto de controles del panel.
-                            target: panel.cfg
-                            function onGpsSimRealChanged() { swGpsSimReal.checked = panel.cfg.gpsSimReal }
+                            // Escrituras externas (orden `source_set` por el
+                            // canal de Debug, hoy; por TLS en 2.6, y el propio
+                            // entorno al arrancar): se re-sincroniza por señal.
+                            target: panel
+                            function onSimGpsRealActivoChanged() { swGpsSimReal.checked = panel.simGpsRealActivo }
                         }
                     }
                     Label {
-                        visible: panel.cfg && panel.cfg.gpsSimReal
-                        text: panel.simGpsRealBloqueado
-                              ? i18n.tr("Fuente: diseñador · fija por variable de entorno")
-                              : i18n.tr("Fuente: diseñador")
+                        width: parent.width
+                        wrapMode: Text.WordWrap
+                        visible: panel.simGpsRealActivo
+                        text: i18n.tr("Fuente: diseñador")
                         color: pal.fgSecondary
                         font.pixelSize: ts(1.3)
                     }
                     Label {
+                        width: parent.width
+                        wrapMode: Text.WordWrap
                         visible: panel.simGpsRealBloqueado
                         text: i18n.tr("La variable de entorno fija esta sesión sin simulador")
                         color: "#E57373"
