@@ -90,18 +90,41 @@ cpp! {{
         if (X509_sign(x, pk, EVP_sha256()) <= 0) {
             X509_free(x); EVP_PKEY_free(pk); return nullptr;
         }
-        QByteArray out;
-        BIO *bio = BIO_new(BIO_s_mem());
-        PEM_write_bio_X509(bio, x);
-        { BUF_MEM *bm = nullptr; BIO_ctrl(bio, BIO_CTRL_INFO, 0, (char*)&bm);
-          if (bm) out += QByteArray(bm->data, (int)bm->length); }
-        out += "\n---NAVIUS---\n";
-        BIO_reset(bio);
-        PEM_write_bio_PrivateKey(bio, pk, nullptr, nullptr, 0, nullptr, nullptr);
-        { BUF_MEM *bm = nullptr; BIO_ctrl(bio, BIO_CTRL_INFO, 0, (char*)&bm);
-          if (bm) out += QByteArray(bm->data, (int)bm->length); }
-        BIO_free(bio);
+        // Los dos PEM se escriben con `fmemopen` sobre búferes nuestros, y se
+        // copian a QByteArray antes de cerrar el FILE. Es el camino tonto, y a
+        // propósito: con `BIO_s_mem` + `BIO_ctrl(BIO_CTRL_INFO)` el `bm->data`
+        // que se le pasaba a QByteArray era un puntero de OpenSSL, reutilizable
+        // tras el `BIO_reset`, y en el teléfono (musl + OpenSSL 3.5) acabó
+        // siendo texto del propio PEM — el `memcpy` de Qt pedía una fuente que
+        // no era memoria y el proceso reventaba en pleno arranque. Aquí la
+        // memoria la prestamos nosotros, el tamaño se comprueba y si el PEM no
+        // cabe en el búfer, `PEM_write_*` falla y se nota (no se pisa nada).
+        char crt_pem[4096];
+        char clave_pem_buf[2048];
+        QByteArray cert, clave;
+        bool escrito = false;
+        if (FILE *f = fmemopen(crt_pem, sizeof crt_pem, "w")) {
+            if (PEM_write_X509(f, x) == 1) {
+                fflush(f);   // sin esto, con fmemopen puede que aún no esté en el arreglo
+                long n = ftell(f);
+                if (n > 0 && n <= (long)sizeof crt_pem) cert = QByteArray(crt_pem, (int)n);
+            }
+            fclose(f);
+        }
+        if (FILE *f = fmemopen(clave_pem_buf, sizeof clave_pem_buf, "w")) {
+            if (PEM_write_PrivateKey(f, pk, nullptr, nullptr, 0, nullptr, nullptr) == 1) {
+                fflush(f);
+                long n = ftell(f);
+                if (n > 0 && n <= (long)sizeof clave_pem_buf) {
+                    clave = QByteArray(clave_pem_buf, (int)n);
+                }
+            }
+            fclose(f);
+        }
+        escrito = !cert.isEmpty() && !clave.isEmpty();
         X509_free(x); EVP_PKEY_free(pk);
+        if (!escrito) return nullptr;
+        QByteArray out = cert + "\n---NAVIUS---\n" + clave;
         return new QByteArray(out);
     }
 
@@ -182,7 +205,10 @@ cpp! {{
     extern "C" int navius_canal_escucha(const char *cert_pem, int cert_len,
                                         const char *clave_pem, int clave_len,
                                         int puerto, char *err, int err_len) {
-        if (!bomba) return -1;
+        // `navius_canal_inicializar` suele armarse DESPUÉS (el orden está
+        // elegido a propósito en Rust), así que la bomba puede nacer aquí.
+        // Nacer no arma el bombeo: eso lo hace inicializar con su cebo.
+        if (!bomba) bomba = new BombaCanal();
         if (bomba->servidor) return 0; // ya escuchando: idempotente
         QList<QSslCertificate> cs = QSslCertificate::fromData(QByteArray(cert_pem, cert_len), QSsl::Pem);
         if (cs.isEmpty()) { if (err) snprintf(err, err_len, "certificado ilegible"); return 1; }
@@ -716,7 +742,11 @@ impl SimCanalQObj {
     }
 
     fn activar_impl(&mut self) -> String {
+        // Hitos a la bitácora: el canal arranca con la puerta del diseñador, en
+        // un teléfono donde no hay depurador. Si el proceso revienta, la última
+        // línea dice hasta dónde llegó (y ahorra un ciclo de empaquetado).
         self.asegurar_inicializado();
+        eprintln!("[canal] 1/5 clave propia lista");
         if self.estado.borrow().clave.is_none() {
             return "no se pudo cargar la clave del canal".to_string();
         }
@@ -733,6 +763,7 @@ impl SimCanalQObj {
             navius_canal_bytes_free(qa);
             t
         };
+        eprintln!("[canal] 2/5 certificado EC firmado ({} bytes)", paquete.len());
         let (cert_pem, clave_pem) = match paquete.split_once("\n---NAVIUS---\n") {
             Some(t) => (t.0.to_string(), t.1.to_string()),
             None => return "certificado mal formado".to_string(),
@@ -748,6 +779,7 @@ impl SimCanalQObj {
             let _ = std::fs::create_dir_all(dir);
         }
         let _ = std::fs::write(&ruta_crt, cert_pem.as_bytes());
+        eprintln!("[canal] 3/5 abriendo la escucha en {PUERTO_CANAL}");
         let ctx = self as *mut SimCanalQObj as *mut c_void;
         let mut err = [0u8; 256];
         let rc = unsafe {
@@ -765,11 +797,13 @@ impl SimCanalQObj {
             let msg = unsafe { CStr::from_ptr(err.as_ptr() as *const c_char) }.to_string_lossy().into_owned();
             return format!("no se pudo abrir la escucha en {PUERTO_CANAL}: {msg}");
         }
+        eprintln!("[canal] 4/5 escucha abierta (rc={rc})");
         // Armado del bombeo DESPUÉS de escuchar: así ningún evento llega antes
         // de que exista a quién avisarle.
         unsafe { navius_canal_inicializar(cebo_canal, ctx) };
         self.cebo_armado = true;
         self.escuchando = true;
+        eprintln!("[canal] 5/5 bombeo armado");
         self.sincronizar_propiedades();
         self.estado_changed();
         String::new()

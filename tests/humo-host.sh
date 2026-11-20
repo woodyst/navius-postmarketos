@@ -18,8 +18,9 @@ CRT=/tmp/navius-tls-humo.crt
 KEY=/tmp/navius-tls-humo.key
 
 echo "── 1. certificado EC del shim"
-g++ -fPIC tests/cert_ec_humo.cpp $(pkg-config --cflags --libs openssl) -o $CRTEXE
+g++ -fPIC tests/cert_ec_humo.cpp $(pkg-config --cflags --libs Qt5Core openssl) -o $CRTEXE
 $CRTEXE $CRT $KEY
+echo "   (el golpe del teléfono se reproduce con: $CRTEXE --bio — ver tests/cert_ec_humo.cpp)"
 
 echo
 echo "── 2. Qt 5.15 carga ese certificado y prepara la escucha"

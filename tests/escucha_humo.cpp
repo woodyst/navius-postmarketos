@@ -41,6 +41,10 @@ int main(int argc, char **argv) {
 
     QSslConfiguration cfg = QSslConfiguration::defaultConfiguration();
     printf("config por defecto obtenida\n");
+    if (certs.isEmpty()) {
+        printf("EL PEM DEL CERTIFICADO NO ES LEGIBLE (no llega a la config TLS)\n");
+        return 1;
+    }
     cfg.setLocalCertificate(certs.first());
     cfg.setPrivateKey(k);
     cfg.setPeerVerifyMode(QSslSocket::VerifyNone);

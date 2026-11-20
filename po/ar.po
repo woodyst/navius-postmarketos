@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: navius.woodyst\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-20 20:45+0100\n"
+"POT-Creation-Date: 2026-11-20 21:04+0100\n"
 "PO-Revision-Date: 2026-05-24 00:00+0000\n"
 "Last-Translator: Claude\n"
 "Language-Team: العربية\n"
@@ -2181,7 +2181,7 @@ msgstr "المركبات"
 msgid "+ Añadir"
 msgstr "+ إضافة"
 
-#: qml/PreferencesPanel.qml:578 qml/PreferencesPanel.qml:4059
+#: qml/PreferencesPanel.qml:578 qml/PreferencesPanel.qml:4063
 msgid "Borrar"
 msgstr "حذف"
 
@@ -2712,155 +2712,159 @@ msgstr "حذف الكل"
 msgid "Vence en %1 s · un solo intento"
 msgstr ""
 
-#: qml/PreferencesPanel.qml:3528
+#: qml/PreferencesPanel.qml:3525
+msgid "le falta la clave: empareja de nuevo"
+msgstr ""
+
+#: qml/PreferencesPanel.qml:3532
 msgid "Revocar"
 msgstr ""
 
-#: qml/PreferencesPanel.qml:3553
+#: qml/PreferencesPanel.qml:3557
 msgid "Ruta de simulación"
 msgstr "مسار المحاكاة"
 
-#: qml/PreferencesPanel.qml:3572
+#: qml/PreferencesPanel.qml:3576
 msgid "Aplicar ruta"
 msgstr "تطبيق المسار"
 
-#: qml/PreferencesPanel.qml:3579
+#: qml/PreferencesPanel.qml:3583
 msgid "Grabaciones en sim"
 msgstr "التسجيلات في المحاكاة"
 
-#: qml/PreferencesPanel.qml:3628
+#: qml/PreferencesPanel.qml:3632
 msgid "Señal perdida (simulado)"
 msgstr "إشارة مفقودة (محاكاة)"
 
-#: qml/PreferencesPanel.qml:3628
+#: qml/PreferencesPanel.qml:3632
 msgid "Perder señal GPS"
 msgstr "فقدان إشارة GPS"
 
-#: qml/PreferencesPanel.qml:3631
+#: qml/PreferencesPanel.qml:3635
 msgid "El vehículo sigue avanzando internamente"
 msgstr "المركبة تواصل التقدم داخلياً"
 
-#: qml/PreferencesPanel.qml:3632
+#: qml/PreferencesPanel.qml:3636
 msgid "Simula túnel o zona sin cobertura"
 msgstr "يحاكي نفقاً أو منطقة بدون تغطية"
 
-#: qml/PreferencesPanel.qml:3650
+#: qml/PreferencesPanel.qml:3654
 msgid "Deslizable posición en ruta sim"
 msgstr "تمرير الموقع على مسار المحاكاة"
 
-#: qml/PreferencesPanel.qml:3653
+#: qml/PreferencesPanel.qml:3657
 msgid "Desplegable lateral para mover la posición GPS simulada"
 msgstr "قائمة جانبية لتحريك موقع GPS المحاكى"
 
-#: qml/PreferencesPanel.qml:3674
+#: qml/PreferencesPanel.qml:3678
 msgid "Velocidad mínima sim (km/h)"
 msgstr "الحد الأدنى للسرعة في المحاكاة (km/h)"
 
-#: qml/PreferencesPanel.qml:3678
+#: qml/PreferencesPanel.qml:3682
 msgid "Off"
 msgstr "إيقاف"
 
-#: qml/PreferencesPanel.qml:3702
+#: qml/PreferencesPanel.qml:3706
 msgid "Posición manual"
 msgstr "موقع يدوي"
 
-#: qml/PreferencesPanel.qml:3712
+#: qml/PreferencesPanel.qml:3716
 msgid "Latitud  (ej. 40.322130)"
 msgstr "خط العرض  (مثال 40.322130)"
 
-#: qml/PreferencesPanel.qml:3724
+#: qml/PreferencesPanel.qml:3728
 msgid "Longitud  (ej. -3.515801)"
 msgstr "خط الطول  (مثال -3.515801)"
 
-#: qml/PreferencesPanel.qml:3738
+#: qml/PreferencesPanel.qml:3742
 msgid "Fijar"
 msgstr "تثبيت"
 
-#: qml/PreferencesPanel.qml:3754
+#: qml/PreferencesPanel.qml:3758
 msgid "Liberar GPS"
 msgstr "تحرير GPS"
 
-#: qml/PreferencesPanel.qml:3768
+#: qml/PreferencesPanel.qml:3772
 msgid "Panel debug velocidades (v_sim)"
 msgstr "لوحة debug للسرعات (v_sim)"
 
-#: qml/PreferencesPanel.qml:3771
+#: qml/PreferencesPanel.qml:3775
 msgid "Muestra vValhalla, límite y velocidad genérica"
 msgstr "يعرض سرعة Valhalla والحد والسرعة العامة"
 
-#: qml/PreferencesPanel.qml:3789
+#: qml/PreferencesPanel.qml:3793
 msgid "Overlay límites de velocidad"
 msgstr "طبقة حدود السرعة"
 
-#: qml/PreferencesPanel.qml:3792
+#: qml/PreferencesPanel.qml:3796
 msgid "Muestra límite, velocidad Valhalla y fuente por tramo"
 msgstr "يعرض الحد وسرعة Valhalla والمصدر لكل مقطع"
 
-#: qml/PreferencesPanel.qml:3810
+#: qml/PreferencesPanel.qml:3814
 msgid "Mostrar ticks GPS (isReal)"
 msgstr "عرض نبضات GPS (isReal)"
 
-#: qml/PreferencesPanel.qml:3813
+#: qml/PreferencesPanel.qml:3817
 msgid "Puntos cian en el mapa por cada fix real"
 msgstr "نقاط سماوية على الخريطة لكل إصلاح حقيقي"
 
-#: qml/PreferencesPanel.qml:3844
+#: qml/PreferencesPanel.qml:3848
 msgid "Simulación fallos GPS"
 msgstr "محاكاة أعطال GPS"
 
-#: qml/PreferencesPanel.qml:3850
+#: qml/PreferencesPanel.qml:3854
 msgid "Probabilidad de fallo (%)"
 msgstr "احتمال العطل (%)"
 
-#: qml/PreferencesPanel.qml:3854
+#: qml/PreferencesPanel.qml:3858
 msgid "ej. 5.00"
 msgstr "مثال 5.00"
 
-#: qml/PreferencesPanel.qml:3870
+#: qml/PreferencesPanel.qml:3874
 msgid "Distancia de desvío (m)"
 msgstr "مسافة الانحراف (م)"
 
-#: qml/PreferencesPanel.qml:3874
+#: qml/PreferencesPanel.qml:3878
 msgid "ej. 50"
 msgstr "مثال 50"
 
-#: qml/PreferencesPanel.qml:3890
+#: qml/PreferencesPanel.qml:3894
 msgid "Ticks sin señal (isReal=true)"
 msgstr "نبضات بدون إشارة (isReal=true)"
 
-#: qml/PreferencesPanel.qml:3894
+#: qml/PreferencesPanel.qml:3898
 msgid "ej. 3"
 msgstr "مثال 3"
 
-#: qml/PreferencesPanel.qml:3940
+#: qml/PreferencesPanel.qml:3944
 msgid "Texto para reproducir…"
 msgstr "نص للتشغيل…"
 
-#: qml/PreferencesPanel.qml:3949
+#: qml/PreferencesPanel.qml:3953
 msgid "Decir"
 msgstr "نطق"
 
-#: qml/PreferencesPanel.qml:3967
+#: qml/PreferencesPanel.qml:3971
 msgid "Ficheros debug"
 msgstr "ملفات debug"
 
-#: qml/PreferencesPanel.qml:3979
+#: qml/PreferencesPanel.qml:3983
 msgid "Borrar todos los ficheros debug al salir"
 msgstr "حذف جميع ملفات debug عند الخروج"
 
-#: qml/PreferencesPanel.qml:4002
+#: qml/PreferencesPanel.qml:4006
 msgid "Todos los ficheros debug"
 msgstr "جميع ملفات debug"
 
-#: qml/PreferencesPanel.qml:4012
+#: qml/PreferencesPanel.qml:4016
 msgid "Borrados"
 msgstr "تم الحذف"
 
-#: qml/PreferencesPanel.qml:4012
+#: qml/PreferencesPanel.qml:4016
 msgid "Borrar todo"
 msgstr "حذف الكل"
 
-#: qml/PreferencesPanel.qml:4059
+#: qml/PreferencesPanel.qml:4063
 msgid "Borrado"
 msgstr "محذوف"
 
