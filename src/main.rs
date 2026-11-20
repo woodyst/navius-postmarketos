@@ -40,6 +40,7 @@ mod nav_tracker;
 mod nav_tts;
 mod qrc;
 mod satellite_model;
+mod sim_gps_feed;
 
 use i18n_units::{NavI18n, NavUnits};
 use nav_http::NavHttp;
@@ -50,6 +51,7 @@ use nav_tile_cache::NavTileCache;
 use nav_tracker::NavTracker;
 use nav_tts::NavTts;
 use satellite_model::SatelliteModel;
+use sim_gps_feed::SimGpsFeed;
 
 fn main() {
     // Allow QML XMLHttpRequest to read/write local file:// URLs (debug command file).
@@ -85,6 +87,13 @@ fn main() {
         cstr!("Navius"),
         1, 0,
         cstr!("SatelliteModel"),
+    );
+    // Puerto de la fuente GPS planeada (historia 2.1). Misma superficie que
+    // SatelliteModel: QML elige cuál de los dos alimenta a GpsSource.
+    qml_register_type::<SimGpsFeed>(
+        cstr!("Navius"),
+        1, 0,
+        cstr!("SimGpsFeed"),
     );
     qml_register_type::<NavHttp>(
         cstr!("Navius"),
@@ -140,6 +149,14 @@ fn main() {
         QString::from(option_env!("NAVIUS_PLATFORM").unwrap_or("pmos")).into(),
     );
     engine.set_property("sharedUri".into(), QString::from(shared_uri).into());
+
+    // Puerta provisional de la fuente GPS planeada (historia 2.1): se lee UNA vez
+    // al arrancar y se pasa como booleana al QML (AD-19: una sola comparación en
+    // el camino). La historia 2.2 sustituye esto por el ajuste persistente de la
+    // sección Debug y las tres vías que lo escriben (ajuste, entorno y
+    // `source_set`); mientras tanto es lo que permite el humo desde la shell.
+    let gps_sim_entorno = matches!(env::var("NAVIUS_GPS_SIM_REAL_ACTIVADO").as_deref(), Ok("1"));
+    engine.set_property("gpsSimRealEntorno".into(), gps_sim_entorno.into());
 
     // Directorio de datos del usuario (antes hardcodeado a /home/phablet/.../
     // navius.woodyst en el click package). El QML usa dataDirPath para rutas

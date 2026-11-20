@@ -36,6 +36,11 @@ ApplicationWindow {
     visible: true
 
     SatelliteModel { id: satModel }
+    // Fuente GPS planeada (historia 2.1). Superficie idéntica a satModel
+    // (pos_lat/pos_lon/pos_speed_kmh/pos_accuracy/pos_has_fix + position_changed),
+    // así que GpsSource no distingue una de otra: sólo cambia su target. Sin la
+    // opción activa no se crea temporizador ni cola: el objeto sólo existe.
+    SimGpsFeed     { id: simFeed }
     NavHttp        { id: navHttp  }
     NavProc        { id: navProc  }   // visor Google Maps (Qt6, proceso aparte; ver src/nav_proc.rs)
     NavTts         { id: navTts  }
@@ -144,9 +149,27 @@ ApplicationWindow {
         }
     }
 
+    // ── Fuente GPS cruda activa (AD-9) ────────────────────────────────────────
+    // Una sola puerta para toda la app: con la opción apagada fuenteGps ES
+    // satModel y el camino es el de siempre (ni temporizadores ni cola). Al
+    // entrar se suelta el hardware (stop_updates libera geoclue: una única
+    // fuente) y al salir se reanuda sin reiniciar. La puerta real —ajuste
+    // persistente en Debug, órdenes del PC— llega en la historia 2.2; aquí el
+    // valor inicial viene del entorno leído una vez al arrancar.
+    property bool simGpsRealActivo: gpsSimRealEntorno
+    readonly property var fuenteGps: root.simGpsRealActivo ? simFeed : satModel
+    onSimGpsRealActivoChanged: {
+        if (root.simGpsRealActivo) {
+            satModel.stop_updates()
+        } else {
+            simFeed.detener()
+            satModel.start_updates()
+        }
+    }
+
     GpsSource {
         id: gpsSource
-        satModel:        satModel
+        satModel:        root.fuenteGps
         simRoute:        root.simRoute
         simSpeedBias:       root.simSpeedBias
         commSpeedLimitKmh:  root._commSpeedLimit
@@ -792,7 +815,7 @@ ApplicationWindow {
     // rutas ocupando el 42 % por la derecha, al mapa le quedaba la cuarta parte
     // del ancho para dibujar la ruta.
     readonly property bool _panelLateralVisible: _isLandscape && !routeSelectPanel.visible
-    readonly property bool _searchingGps: !appSettings.simMode && !appSettings.manualPosActive && !satModel.pos_has_fix
+    readonly property bool _searchingGps: !appSettings.simMode && !appSettings.manualPosActive && !root.fuenteGps.pos_has_fix
 
     // ¿Hay posicion utilizable AHORA?
     //
@@ -2880,7 +2903,8 @@ ApplicationWindow {
         })
         appSettings.autoZoom = false   // inhibit during map init
         satModel.set_traces_enabled(appSettings.tracesEnabled)
-        satModel.start_updates()
+        // Con la fuente planeada activa el hardware no arranca: una sola fuente.
+        if (!root.simGpsRealActivo) satModel.start_updates()
         // Inicializar device_id para mensajes
         if (deviceMsgSt.deviceId === "") deviceMsgSt.deviceId = root._makeDeviceId()
         Qt.callLater(function() {
@@ -7193,10 +7217,10 @@ ApplicationWindow {
         maneuvers:    (root._navData && root._navData.maneuvers) ? root._navData.maneuvers : []
         navWaypoints: root._navDests
         currentStep:  navBar._step + 1
-        hasFix:       satModel.pos_has_fix
+        hasFix:       root.fuenteGps.pos_has_fix
         imperial:     appSettings.measureSystem === "imperial"
-        gpsLat:       satModel.pos_lat
-        gpsLon:       satModel.pos_lon
+        gpsLat:       root.fuenteGps.pos_lat
+        gpsLon:       root.fuenteGps.pos_lon
         navActive:    root._navActive
         currentWpIdx: navBar._completedLegs
         onClosed:          instructionListPanel.visible = false
@@ -8796,7 +8820,8 @@ ApplicationWindow {
         SatelliteView {
             anchors { top: satPanelHeader.bottom; left: parent.left
                       right: parent.right; bottom: parent.bottom }
-            satModel:    appSettings.simMode ? activeModel : satModel
+            satModel:    root.simGpsRealActivo ? simFeed
+                                                : (appSettings.simMode ? activeModel : satModel)
             isLandscape: root._isLandscape
         }
     }
@@ -8997,8 +9022,8 @@ ApplicationWindow {
         }
         onManualPosCleared: {
             appSettings.manualPosActive = false
-            if (satModel.pos_has_fix)
-                mapView.updateGPS(satModel.pos_lat, satModel.pos_lon, satModel.pos_accuracy)
+            if (root.fuenteGps.pos_has_fix)
+                mapView.updateGPS(root.fuenteGps.pos_lat, root.fuenteGps.pos_lon, root.fuenteGps.pos_accuracy)
             else
                 mapView._hasPos = false
         }
