@@ -164,6 +164,72 @@ cpp! {{
 
     static BombaCanal *bomba = nullptr;
 
+    // Aceptar con `newConnection` + `nextPendingConnection()` y pasar el
+    // descriptor a un QSslSocket nuevo parece inofensivo y no lo es: el
+    // QTcpSocket intermedio tiene su propio QSocketNotifier sobre ese mismo
+    // descriptor, y cuando el intermediario muere el descriptor se cierra. Qt se
+    // queda con una conexión establecida y un fd inválido — en la bitácora del
+    // teléfono: `QSocketNotifier: Invalid socket 71 and type 'Read',
+    // disabling...` —, el ClientHello no llega a leerse y el cliente corta por
+    // timeout; el diseñador lo ve como `UnexpectedEof` / `Connection reset` en la
+    // primera escritura. `incomingConnection()` entrega el descriptor crudo y no
+    // crea nunca el intermediario: es la única forma correcta de montar un
+    // servidor TLS sobre QTcpServer. Reproducido y verificado sin teléfono con
+    // `tests/tls_servidor_humo.cpp` (--malo / --bueno).
+    struct ServidorCanal : public QTcpServer {
+        QSslConfiguration cfg;
+        void incomingConnection(qintptr descriptor) override {
+            if (!bomba) return;
+            QSslSocket *s = new QSslSocket();
+            if (!s->setSocketDescriptor(descriptor)) {
+                fprintf(stderr, "[canal] conexión rechazada al tomar el descriptor\n");
+                delete s;
+                return;
+            }
+            s->setSslConfiguration(cfg);
+            QByteArray ip = s->peerAddress().toString().toUtf8();
+            qint64 id = bomba->next_id++;
+            fprintf(stderr, "[canal] conexión %lld desde %s\n", (long long)id, ip.constData());
+            bomba->ids.insert(s, id);
+            bomba->ips.insert(s, ip);
+            bomba->vivos.append(s);
+            QObject::connect(s, &QAbstractSocket::disconnected, [s, id, ip]() {
+                if (!bomba) return;
+                bomba->emitir(id, 2, QByteArray(), ip);
+                bomba->vivos.removeAll(s);
+                bomba->ids.remove(s);
+                bomba->ips.remove(s);
+                s->deleteLater();
+            });
+            QObject::connect(s, &QSslSocket::encrypted, [id, ip]() {
+                if (!bomba) return;
+                fprintf(stderr, "[canal] TLS en marcha (%lld)\n", (long long)id);
+                bomba->emitir(id, 1, QByteArray(), ip);
+            });
+            // Sin esto un fallo de apretón de manos era invisible: `sslErrors`
+            // sólo habla del certificado del par, y aquí no verificamos cadena.
+            QObject::connect(s, &QAbstractSocket::errorOccurred, [s, id](QAbstractSocket::SocketError) {
+                if (!bomba) return;
+                fprintf(stderr, "[canal] error en %lld: %s\n", (long long)id,
+                        s->errorString().toUtf8().constData());
+            });
+            // Qt 5 tiene sslErrors() como método Y señal: hace falta el cast.
+            QObject::connect(s, static_cast<void (QSslSocket::*)(const QList<QSslError> &)>(&QSslSocket::sslErrors), [s, id](const QList<QSslError> &) {
+                if (!bomba) return;
+                QByteArray dig = s->peerCertificate().isNull()
+                    ? QByteArray()
+                    : s->peerCertificate().digest(QCryptographicHash::Sha256).toHex();
+                bomba->emitir(id, 4, QByteArray(), dig);
+            });
+            QObject::connect(s, &QIODevice::readyRead, [s, id]() {
+                if (!bomba) return;
+                QByteArray d = s->readAll();
+                if (!d.isEmpty()) bomba->emitir(id, 3, d, QByteArray());
+            });
+            s->startServerEncryption();
+        }
+    };
+
     extern "C" void navius_canal_inicializar(void (*cb)(void *), void *ctx) {
         if (!bomba) { bomba = new BombaCanal(); }
         bomba->cebo = cb;
@@ -223,53 +289,8 @@ cpp! {{
         cfg.setPeerVerifyMode(QSslSocket::VerifyNone);
         cfg.setProtocol(QSsl::TlsV1_2OrLater);
         bomba->cfg = cfg;
-        QTcpServer *serv = new QTcpServer();
-        QObject::connect(serv, &QTcpServer::newConnection, [cfg]() {
-            while (bomba && bomba->servidor && bomba->servidor->hasPendingConnections()) {
-                // Qt 5: QTcpServer entrega QTcpSocket; la envoltura TLS se hace
-                // heredando el descriptor (idiona en el propio qt5 «QSslServer»).
-                QTcpSocket *tcp = bomba->servidor->nextPendingConnection();
-                QByteArray ip = tcp->peerAddress().toString().toUtf8();
-                QSslSocket *s = new QSslSocket();
-                if (!s->setSocketDescriptor(tcp->socketDescriptor())) {
-                    if (bomba) { QByteArray e = tcp->errorString().toUtf8();
-                        tcp->abort(); delete tcp; (void)e; }
-                    continue;
-                }
-                tcp->setParent(s); // el descriptor vive con la socket TLS
-                s->setSslConfiguration(cfg);
-                qint64 id = bomba->next_id++;
-                bomba->ids.insert(s, id);
-                bomba->ips.insert(s, ip);
-                bomba->vivos.append(s);
-                QObject::connect(s, &QAbstractSocket::disconnected, [s, id, ip]() {
-                    if (!bomba) return;
-                    bomba->emitir(id, 2, QByteArray(), ip);
-                    bomba->vivos.removeAll(s);
-                    bomba->ids.remove(s);
-                    bomba->ips.remove(s);
-                    s->deleteLater();
-                });
-                QObject::connect(s, &QSslSocket::encrypted, [id, ip]() {
-                    if (!bomba) return;
-                    bomba->emitir(id, 1, QByteArray(), ip);
-                });
-                // Qt 5 tiene sslErrors() como método Y señal: hace falta el cast.
-                QObject::connect(s, static_cast<void (QSslSocket::*)(const QList<QSslError> &)>(&QSslSocket::sslErrors), [s, id](const QList<QSslError> &) {
-                    if (!bomba) return;
-                    QByteArray dig = s->peerCertificate().isNull()
-                        ? QByteArray()
-                        : s->peerCertificate().digest(QCryptographicHash::Sha256).toHex();
-                    bomba->emitir(id, 4, QByteArray(), dig);
-                });
-                QObject::connect(s, &QIODevice::readyRead, [s, id]() {
-                    if (!bomba) return;
-                    QByteArray d = s->readAll();
-                    if (!d.isEmpty()) bomba->emitir(id, 3, d, QByteArray());
-                });
-                s->startServerEncryption();
-            }
-        });
+        ServidorCanal *serv = new ServidorCanal();
+        serv->cfg = cfg;
         if (!serv->listen(QHostAddress::Any, (quint16)puerto)) {
             if (err) snprintf(err, err_len, "%s", serv->errorString().toUtf8().constData());
             delete serv;
@@ -279,7 +300,7 @@ cpp! {{
         return 0;
     }
 
-    extern "C" void navius_canal_dejar_de_escuchar() {
+extern "C" void navius_canal_dejar_de_escuchar() {
         if (!bomba || !bomba->servidor) return;
         QTcpServer *serv = bomba->servidor;
         bomba->servidor = nullptr;
