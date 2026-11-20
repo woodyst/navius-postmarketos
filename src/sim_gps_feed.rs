@@ -121,6 +121,21 @@ fn ms_entero(v: f64) -> Result<i64, String> {
 
 /// La generación de `secuencia_estatica`, pura y sin Qt para poder testearla
 /// (es el método de prueba del AC: n ticks equidistantes, en parado, con fix).
+// ---------------------------------------------------------------------------
+// Orden `source_set` (historia 2.2, AC): el valor del mensaje de control → la
+// nueva fuente (true = la del diseñador, false = hardware). Función PURA: no
+// toca el puerto ni el estado — quien cambia la fuente es la puerta de
+// `Main.qml` al escribir el ajuste. Todo lo que no sea exactamente `sim` o
+// `hardware` (ignorando mayúsculas y espacios) se rechaza con `None`.
+// ---------------------------------------------------------------------------
+fn fuente_desde_orden(valor: Option<&str>) -> Option<bool> {
+    match valor.map(str::trim).map(str::to_ascii_lowercase).as_deref() {
+        Some("sim") => Some(true),
+        Some("hardware") => Some(false),
+        _ => None,
+    }
+}
+
 fn generar_secuencia(lat: f64, lon: f64, n: i32, cada_ms: i32) -> Vec<Tick> {
     let n = n.clamp(0, 3600) as i64; // una hora a 1 Hz de sobra para el humo
     let paso = cada_ms.clamp(0, 3_600_000) as i64;
@@ -341,6 +356,19 @@ pub struct SimGpsFeed {
         if self.pos_has_fix {
             self.pos_has_fix = false;
             self.position_changed();
+        }
+    }),
+
+    /// Envoltorio para QML de la parsera pura de `source_set` (historia 2.2):
+    /// devuelve "sim"/"hardware" si el valor es válido y cadena vacía si no. Es
+    /// una función sin estado: ni toca la cola ni marca ni desmarca nada — la
+    /// puerta real la mueve `Main.qml` al escribir el ajuste persistente.
+    pub fuente_desde_orden_texto: qt_method!(fn fuente_desde_orden_texto(&self, valor: QString) -> QString {
+        let texto: String = valor.into();
+        match fuente_desde_orden(Some(texto.as_str())) {
+            Some(true)  => QString::from("sim"),
+            Some(false) => QString::from("hardware"),
+            None        => QString::from(""),
         }
     }),
 
@@ -977,5 +1005,20 @@ mod pruebas {
         assert_eq!((t[0].lat, t[0].lon), (52.52, 13.405));
         assert_eq!(c.bombear(1_499).len(), 0); // el siguiente vence a los 1000 ms
         assert_eq!(c.bombear(2_001).len(), 1);
+    }
+
+    // `source_set` (historia 2.2): sólo dos valores legítimos; el resto se
+    // rechaza sin adivinar (un «simular», «on» o «1» no son la orden).
+    #[test]
+    fn source_set_solo_acepta_sim_y_hardware() {
+        assert_eq!(fuente_desde_orden(Some("sim")), Some(true));
+        assert_eq!(fuente_desde_orden(Some("hardware")), Some(false));
+        assert_eq!(fuente_desde_orden(Some("  SIM ")), Some(true));
+        assert_eq!(fuente_desde_orden(Some("HaRdWaRe")), Some(false));
+        assert_eq!(fuente_desde_orden(None), None);
+        assert_eq!(fuente_desde_orden(Some("")), None);
+        for basura in ["1", "on", "si", "simular", "gps", "sim hardware", "hardwares"] {
+            assert_eq!(fuente_desde_orden(Some(basura)), None, "{basura}");
+        }
     }
 }

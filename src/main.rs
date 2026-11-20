@@ -150,13 +150,21 @@ fn main() {
     );
     engine.set_property("sharedUri".into(), QString::from(shared_uri).into());
 
-    // Puerta provisional de la fuente GPS planeada (historia 2.1): se lee UNA vez
-    // al arrancar y se pasa como booleana al QML (AD-19: una sola comparación en
-    // el camino). La historia 2.2 sustituye esto por el ajuste persistente de la
-    // sección Debug y las tres vías que lo escriben (ajuste, entorno y
-    // `source_set`); mientras tanto es lo que permite el humo desde la shell.
-    let gps_sim_entorno = gps_sim_real_activo(env::var("NAVIUS_GPS_SIM_REAL_ACTIVADO").ok().as_deref());
-    engine.set_property("gpsSimRealEntorno".into(), gps_sim_entorno.into());
+    // Puerta de la fuente GPS planeada (historia 2.2): la variable de entorno se
+    // lee UNA vez al arrancar y NO se persiste; convive con el ajuste
+    // persistente `appSettings.gpsSimReal` con esta precedencia (spec 2.2 D2):
+    //   presente y «1»  → enciende al arrancar (el usuario puede apagar luego),
+    //   presente y otro → apaga y FIJA la sesión (el guion pide «sin
+    //                     simulador»: el interruptor se muestra bloqueado),
+    //   ausente         → manda el ajuste persistente (camino normal).
+    // La combinación vive en Main.qml (`simGpsRealActivo`); aquí sólo se exponen
+    // las dos booleanas, y la única comparación está en el camino de la fuente
+    // (AD-19).
+    let var_sim_real = env::var("NAVIUS_GPS_SIM_REAL_ACTIVADO").ok();
+    engine.set_property("gpsSimRealEntornoPresente".into(),
+                        var_sim_real.is_some().into());
+    engine.set_property("gpsSimRealEntornoForzado".into(),
+                        gps_sim_real_activo(var_sim_real.as_deref()).into());
     // Parámetros del humo con secuencia estática (ver Main.qml): "lat,lon,n,cada_ms".
     let gps_sim_prueba = env::var("NAVIUS_GPS_SIM_PRUEBA").unwrap_or_default();
     engine.set_property("gpsSimPruebaEntorno".into(), QString::from(gps_sim_prueba).into());
@@ -242,5 +250,16 @@ mod pruebas_puerta {
         assert!(!gps_sim_real_activo(Some("0")));
         assert!(!gps_sim_real_activo(Some("true")));
         assert!(!gps_sim_real_activo(Some(" 1 "))); // sin espacios
+    }
+
+    #[test]
+    fn la_presencia_es_distinta_del_valor() {
+        // «presente» es sólo que la variable exista (aunque esté vacía): es lo
+        // que bloquea el interruptor en la UI (spec 2.2 D2). El valor «1» es lo
+        // que además enciende.
+        let presente_vacio = Some(String::new());
+        assert!(presente_vacio.is_some());
+        assert!(!gps_sim_real_activo(presente_vacio.as_deref()));
+        assert!(gps_sim_real_activo(Some(String::from("1")).as_deref()));
     }
 }

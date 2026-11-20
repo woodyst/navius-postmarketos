@@ -153,11 +153,23 @@ ApplicationWindow {
     // Una sola puerta para toda la app: con la opción apagada fuenteGps ES
     // satModel y el camino es el de siempre (ni temporizadores ni cola). Al
     // entrar se suelta el hardware (stop_updates libera geoclue: una única
-    // fuente) y al salir se reanuda sin reiniciar. La puerta real —ajuste
-    // persistente en Debug, órdenes del PC— llega en la historia 2.2; aquí el
-    // valor inicial viene del entorno leído una vez al arrancar.
-    property bool simGpsRealActivo: gpsSimRealEntorno
+    // fuente) y al salir se reanuda sin reiniciar.
+    //
+    // Origen del valor (spec 2.2 D2, precedencia entorno/ajuste):
+    //   entorno presente y «1»  → enciende al arrancar; el usuario puede apagar
+    //                             (escribir gpsSimReal=false reevalúa a off).
+    //   entorno presente y otro → apaga y FIJA la sesión: el guion pide «sin
+    //                             simulador» y nadie puede encenderlo desde la UI.
+    //   entorno ausente         → manda el ajuste persistente `gpsSimReal`
+    //                             (interruptor de Debug, orden `source_set`).
+    property bool simGpsRealActivo: gpsSimRealEntornoPresente
+                                    ? (gpsSimRealEntornoForzado || appSettings.gpsSimReal)
+                                    : appSettings.gpsSimReal
     readonly property var fuenteGps: root.simGpsRealActivo ? simFeed : satModel
+    // La UI bloquea el interruptor cuando el entorno fija la sesión «sin
+    // simulador» (spec 2.2 D2): el guion pide una build sin capacidades y
+    // nadie debe poder encenderlas desde la pantalla.
+    readonly property bool simGpsRealBloqueado: gpsSimRealEntornoPresente && !gpsSimRealEntornoForzado
     onSimGpsRealActivoChanged: {
         if (root.simGpsRealActivo) {
             satModel.stop_updates()
@@ -251,6 +263,7 @@ ApplicationWindow {
         property string navWaypointsJson: ""  // waypoints de ruta activa (persist)
         property bool   wasNavigating: false  // true si la app cerró mientras navegaba
         property bool   debugMode:        false // activa sim GPS, POI
+        property bool   gpsSimReal:       false // fuente GPS del diseñador (2.2): OFF por defecto en instalación nueva y actualización (FR-39)
         property bool   tracesEnabled:    false // activa trazas (net_debug, tts, piper) y TUI
         property bool   debugCleanOnExit: false // borra todos los ficheros debug al salir
         property bool   showZoomSlider:  false  // muestra barra lateral de zoom
@@ -8882,6 +8895,7 @@ ApplicationWindow {
         googleMapsAvailable: root._gmapsAvailable
         anchors.fill: parent; visible: false; z: 300
         cfg:             appSettings
+        simGpsRealBloqueado: root.simGpsRealBloqueado
         ttsRef:          navTts
         trackerRef:      navTracker
         vehicleMgr:      vehicleManager
@@ -10361,6 +10375,7 @@ ApplicationWindow {
         var xhr = new XMLHttpRequest()
         xhr.open("PUT", _ackPath)
         xhr.send(root._tsLocal() + " CMD: " + msg
+                 + " src=" + (root.simGpsRealActivo ? "diseñador" : "dispositivo")
                  + "\n  mode=" + appSettings.bearingMode + "/" + appSettings.mapMode
                  + " pitch=" + Math.round(mapView.pitch)
                  + " bear=" + Math.round(mapView.bearing)
@@ -10541,6 +10556,29 @@ ApplicationWindow {
         }
         else if (cmd === "posoff") {
             appSettings.manualPosActive = false
+        }
+        else if (cmd === "prefs debug") {
+            // Abre Ajustes directamente en la sección Debug: humo de las
+            // secciones desde guion (el teléfono no tiene inyección de toques).
+            prefsPanel.abrirSeccionDebug()
+        }
+        else if (cmd.indexOf("source_set") === 0) {
+            // Orden interna de la puerta (historia 2.2, AC): `source_set sim` /
+            // `source_set hardware`. Aquí llega por el canal de ficheros de
+            // Debug (que ya exige debugMode); en 2.6 viajará por el canal TLS.
+            // Sólo escribe el ajuste: la conmutación la hace la binding de
+            // `simGpsRealActivo` (D2), sin caminos especiales.
+            var _ssv = cmd.substring(10).trim()
+            if (gpsSimRealEntornoPresente && !gpsSimRealEntornoForzado) {
+                // Entorno «sin simulador»: la orden no puede encender (D2).
+                // El ack lleva la fuente actual (`src=`), que sigue siendo la
+                // del dispositivo.
+            } else {
+                var _ssn = simFeed.fuente_desde_orden_texto(_ssv)
+                if (_ssn === "sim")            appSettings.gpsSimReal = true
+                else if (_ssn === "hardware")  appSettings.gpsSimReal = false
+                // Valor no reconocido: se ignora (el ack muestra que nada cambió).
+            }
         }
         else if (cmd.indexOf("azsecs") === 0) {
             var azVal = parseInt(cmd.substring(6))

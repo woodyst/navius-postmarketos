@@ -10,6 +10,26 @@ Rectangle {
 
     // ── API ───────────────────────────────────────────────────────────────
     property var    cfg
+    property bool   simGpsRealBloqueado: false // la variable de entorno fija la sesión (ver Main.qml, spec 2.2 D2)
+
+    // Humo desde guion (comando de Debug `prefs debug` en Main.qml): abre el
+    // panel directamente en la sección Debug, sin necesidad de toques.
+    function abrirSeccionDebug() {
+        panel.visible = true
+        secSettings.debug = true
+        // La sección exige nivel 2; si estaba más bajo, se sube (es un camino
+        // de desarrollo: quien lo invoca está smokeeando a propósito).
+        if (panel.cfg && panel.cfg.prefLevel < 2) panel.cfg.prefLevel = 2
+        // Desplazar hasta la cabecera: el mapeo de coordenadas exige que la
+        // visibilidad nueva se haya aplicado, de ahí el retardo de un turno.
+        Qt.callLater(function() {
+            // Hasta la entrada nueva si está visible (es lo que se smokeea); si
+            // no, hasta la cabecera de la sección.
+            var alvo = itGpsSimReal.visible ? itGpsSimReal : debugHeader
+            var y = alvo.mapToItem(prefsFlick.contentItem, 0, 0).y
+            prefsFlick.contentY = Math.max(0, Math.min(y - 8, prefsFlick.contentHeight - prefsFlick.height))
+        })
+    }
     property var    ttsRef: null
     property var    trackerRef: null
     property var    vehicleMgr: null
@@ -3096,6 +3116,7 @@ Rectangle {
         // DEBUG
         // ════════════════════════════════════════════════════════════════
         Rectangle {
+            id: debugHeader
             visible: debugCol.hasContent
             width: parent.width; height: units.gu(6)
             color: pal.bgHeader; radius: units.gu(1)
@@ -3199,6 +3220,62 @@ Rectangle {
                         panel.cfg.simMode = checked
                         if (!checked && panel.cfg.manualPosActive) panel.manualPosCleared()
                         panel.simToggled(panel.cfg.simMode)
+                    }
+                }
+            }
+
+            // ── Sim GPS real (fuente del diseñador, 2.2) ───────────────────
+            PrefListItem {
+                id: itGpsSimReal
+                // Visible con Debug operativo o con la fuente en marcha (patrón
+                // del vecino «Simulación GPS»: si no, al apagar Debug no habría
+                // manera de devolver el control al hardware).
+                visible: panel.cfg && (panel.cfg.debugMode || panel.cfg.gpsSimReal)
+                width: parent.width
+                dividerColor: pal.divider
+                bgIdle: pal.bgCard
+                highlightColor: pal.highlight
+                title.text: i18n.tr("Sim GPS real")
+                title.color: pal.fgPrimary
+                title.font.pixelSize: ts(1.8)
+                subtitle.text: i18n.tr("Fuente GPS del diseñador por canal cifrado · requiere emparejamiento (próximo paso)") + "\n"
+                               + i18n.tr("Al activarla se suelta el GPS del dispositivo; al desactivarla en plena sesión, la sesión termina y el control vuelve al hardware.")
+                subtitle.color: pal.fgSecondary
+                subtitle.font.pixelSize: ts(1.5)
+                subtitle.wrapMode: Text.WordWrap
+                Column {
+                    spacing: 2
+                    Switch {
+                        id: swGpsSimReal
+                        checked: panel.cfg ? panel.cfg.gpsSimReal : false
+                        enabled: !panel.simGpsRealBloqueado
+                        onCheckedChanged: {
+                            if (!panel.cfg) return
+                            panel.cfg.gpsSimReal = checked
+                        }
+                        Connections {
+                            // Escrituras externas del ajuste (orden `source_set`
+                            // por el canal de Debug, hoy; por TLS en 2.6) rompen
+                            // la binding de `checked` al escribirse el valor por
+                            // primera vez: se re-sincroniza por señal. Mismo
+                            // patrón que el resto de controles del panel.
+                            target: panel.cfg
+                            function onGpsSimRealChanged() { swGpsSimReal.checked = panel.cfg.gpsSimReal }
+                        }
+                    }
+                    Label {
+                        visible: panel.cfg && panel.cfg.gpsSimReal
+                        text: panel.simGpsRealBloqueado
+                              ? i18n.tr("Fuente: diseñador · fija por variable de entorno")
+                              : i18n.tr("Fuente: diseñador")
+                        color: pal.fgSecondary
+                        font.pixelSize: ts(1.3)
+                    }
+                    Label {
+                        visible: panel.simGpsRealBloqueado
+                        text: i18n.tr("La variable de entorno fija esta sesión sin simulador")
+                        color: "#E57373"
+                        font.pixelSize: ts(1.3)
                     }
                 }
             }
