@@ -41,6 +41,9 @@ ApplicationWindow {
     // así que GpsSource no distingue una de otra: sólo cambia su target. Sin la
     // opción activa no se crea temporizador ni cola: el objeto sólo existe.
     SimGpsFeed     { id: simFeed }
+    // Canal TLS con el diseñador (2.3). La escucha nace con «Sim GPS real» y
+    // muere al desactivarla (AD-19): sin puerta abierta no hay puerto abierto.
+    SimCanal       { id: canal }
     NavHttp        { id: navHttp  }
     NavProc        { id: navProc  }   // visor Google Maps (Qt6, proceso aparte; ver src/nav_proc.rs)
     NavTts         { id: navTts  }
@@ -206,8 +209,16 @@ ApplicationWindow {
     }
     onSimGpsRealActivoChanged: {
         if (root.simGpsRealActivo) {
+            // Escucha al diseñador: si la puerta no puede abrirse (puerto ocupado,
+            // OpenSSL ausente), el error se imprime y la fuente simulada queda
+            // inerte — mejor eso que un GPS falso de origen desconocido.
+            const err = canal.activar()
+            if (err.length > 0) console.warn("[canal] " + err)
             satModel.stop_updates()
         } else {
+            // Corte inmediato: el diseñador pierde el canal en el mismo instante
+            // en que el dispositivo recupera el hardware (AC4/AD-19).
+            canal.desactivar()
             // Parar la fuente planada SIEMPRE antes de reanimar el hardware;
             // ambos emiten position_changed al parar (clear_data del hardware,
             // invalidación del feed) y hay que soltarlos con la fuente nueva ya
@@ -8933,6 +8944,7 @@ ApplicationWindow {
         googleMapsAvailable: root._gmapsAvailable
         anchors.fill: parent; visible: false; z: 300
         cfg:             appSettings
+        canalRef:        canal
         simGpsRealBloqueado: root.simGpsRealBloqueado
         simGpsRealActivo: root.simGpsRealActivo
         onSolicitarFuenteGpsSimReal: (activar) => {
@@ -10433,6 +10445,9 @@ ApplicationWindow {
                  // Testigo del feed para el humo (D7): plano de control, no de
                  // navegación. Barato: el ack ya solo corre con debugMode.
                  + " feed=" + simFeed.estado()
+                 // PIN vigente solo mientras hay escucha abierta y ventana
+                 // abierta (2.3): fuera de Debug no se escribe jamás.
+                 + (canal.escuchando ? " pin=" + canal.pin_vigente_texto() : "")
                  + "\n  mode=" + appSettings.bearingMode + "/" + appSettings.mapMode
                  + " pitch=" + Math.round(mapView.pitch)
                  + " bear=" + Math.round(mapView.bearing)
@@ -10636,6 +10651,17 @@ ApplicationWindow {
             // Sesión bloqueada por entorno «sin simulador»: no se aplica; el
             // ack lleva la fuente actual (`src=`), que sigue siendo la del
             // dispositivo (`aplicarFuenteGpsSimReal` sale sin tocar nada).
+        }
+        else if (cmd.substring(0, 4).toLowerCase() === "pair") {
+            // Plano de control del canal (2.3, D12): el PIN se abre y se lee
+            // por el canal de ficheros de Debug —que ya exige debugMode— para
+            // poder probar el emparejamiento sin toques. NO viaja nunca por el
+            // canal de datos ni por el log.
+            var _presto = (cmd.substring(4) || "").trim().toLowerCase()
+            if (_presto === "on")            canal.emparejar()
+            else if (_presto === "off")      canal.cancelar_emparejamiento()
+            else if (_presto === "revocar")  canal.revocar_todos()
+            // Cualquier otro argumento se ignora (el ack dice el estado real).
         }
         else if (cmd.indexOf("azsecs") === 0) {
             var azVal = parseInt(cmd.substring(6))

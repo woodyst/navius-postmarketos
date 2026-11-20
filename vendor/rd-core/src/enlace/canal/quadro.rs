@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 /// Tope de payload del contrato (§3). Un cuadro más largo es error de
 /// protocolo y corta la conexión: quien anuncia 4 GB no habla este idioma.
 pub const MAX_CARGA: u32 = 65_536;
-pub const MAGIC: [u8; 2] = [b'N', b'V'];
+pub const MAGIC: [u8; 2] = *b"NV";
 /// Versión del cuadro (el byte `version_canal`); coincide con la cadena
 /// `"1.0"` que declara `hello`.
 pub const VERSION_CUADRO: u8 = 1;

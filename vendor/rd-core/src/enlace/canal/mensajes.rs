@@ -10,6 +10,9 @@ use super::quadro::TipoCtl;
 
 /// Códigos de error cerrados del contrato (§4). `version_no_soportada` se
 /// emite y avisa, nunca se negocia (FR-17).
+// Los nombres son los literales del cable (CONTRATO-CANAL §4) y se serializan
+// tal cual: renombrarlos a PascalCase cambiaría el protocolo.
+#[allow(non_camel_case_types)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CodigoError {
     busy,
@@ -34,6 +37,11 @@ pub struct Hello {
     pub dispositivo_id: String,
     /// Epoch ms del emisor; informativo (el offset formal llega en 2.4).
     pub ts: i64,
+    /// D14.4: huella ed25519 del diseñador. En claro no autentifica nada; sirve
+    /// para que el dispositivo sepa a quién retar sin abrir PIN (§2.4). Vacío
+    /// en el primer contacto, antes de emparejar.
+    #[serde(default)]
+    pub huella_disenador: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,12 +51,19 @@ pub struct PairBegin {
     pub huella_pub: String,
     /// PIN de 6 dígitos introducido en el diseñador (D4.3).
     pub pin: String,
+    /// Clave pública ed25519 del diseñador (32 bytes, base64). Con ella el
+    /// dispositivo puede verificar el reto en conexiones futuras; `huella_pub`
+    /// tiene que ser `sha256` de esta clave (D14.2).
+    pub clave_pub: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PairOk {
     pub huella_dispositivo: String,
     pub nombre_dispositivo: String,
+    /// Clave pública ed25519 del dispositivo (32 bytes, base64), para que el
+    /// diseñador verifique su firma en cada reto (D14.3).
+    pub clave_pub: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,6 +76,12 @@ pub struct PairRechazado {
 pub struct AuthChallenge {
     /// 32 bytes aleatorios del dispositivo, base64 estándar (D4.4).
     pub nonce: String,
+    /// Huella del dispositivo que reta (entra en el canónico firmado).
+    pub huella_dispositivo: String,
+    /// Firma ed25519 del dispositivo sobre `canon_autenticacion(huella_dispositivo,
+    /// huella_del_diseñador_esperada, nonce)`: autentica al dispositivo ANTES de
+    /// que el diseñador firme nada (D14.3).
+    pub firma_dispositivo: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -166,21 +187,28 @@ mod pruebas {
                 version: "1.0.17".into(),
                 dispositivo_id: "epo2".into(),
                 ts: 1_795_000_000_000,
+                huella_disenador: "b".repeat(64),
             }),
             Mensaje::PairBegin(PairBegin {
                 nombre: "despacho".into(),
                 huella_pub: "a".repeat(64),
+                clave_pub: "A".repeat(44),
                 pin: "004213".into(),
             }),
             Mensaje::PairOk(PairOk {
                 huella_dispositivo: "b".repeat(64),
                 nombre_dispositivo: "epo2".into(),
+                clave_pub: "D".repeat(44),
             }),
             Mensaje::PairRechazado(PairRechazado {
                 codigo: CodigoError::pin_malo,
                 mensaje: "el PIN no coincide".into(),
             }),
-            Mensaje::AuthChallenge(AuthChallenge { nonce: "AABb/+0=".into() }),
+            Mensaje::AuthChallenge(AuthChallenge {
+                nonce: "AABb/+0=".into(),
+                huella_dispositivo: "b".repeat(64),
+                firma_dispositivo: "E".repeat(88),
+            }),
             Mensaje::AuthResponde(AuthResponde {
                 huella: "c".repeat(64),
                 firma: "ZmlybWE=".into(),

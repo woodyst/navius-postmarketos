@@ -15,6 +15,11 @@ pub struct Par {
     /// Huella canónica (sha256 de la clave pública, hex). La SPKI DER se
     /// reconstruye de la clave; aquí basta la huella para la comparación.
     pub huella: String,
+    /// Clave pública en base64 (D14.2). Sin ella no se puede verificar ninguna
+    /// firma, así que un par guardado por una versión anterior no autentica: se
+    /// queda en vacío y obliga a emparejar de nuevo.
+    #[serde(default)]
+    pub clave_pub: String,
     /// Epoch s.
     pub creado: i64,
     pub ultimo_uso: i64,
@@ -63,7 +68,7 @@ impl AlmacenPares {
         }
         let tmp = ruta.with_extension("json.tmp");
         let texto = serde_json::to_string_pretty(self)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+            .map_err(std::io::Error::other)?;
         let mut f = fs::File::create(&tmp)?;
         f.write_all(texto.as_bytes())?;
         f.sync_all()?;
@@ -72,15 +77,19 @@ impl AlmacenPares {
     }
 
     /// Alta (o re-alta: same huella actualiza nombre y último uso).
-    pub fn dar_alta(&mut self, nombre: &str, huella: &str, ahora: i64) {
+    pub fn dar_alta(&mut self, nombre: &str, huella: &str, clave_pub: &str, ahora: i64) {
         if let Some(p) = self.pares.iter_mut().find(|p| p.huella == huella) {
             p.nombre = nombre.to_string();
+            // La clave se reescribe si vuelve a emparejarse: es lo que hace
+            // posible cambiar de semilla sin duplicar el par.
+            p.clave_pub = clave_pub.to_string();
             p.ultimo_uso = ahora;
             return;
         }
         self.pares.push(Par {
             nombre: nombre.to_string(),
             huella: huella.to_string(),
+            clave_pub: clave_pub.to_string(),
             creado: ahora,
             ultimo_uso: ahora,
         });
@@ -128,8 +137,8 @@ mod pruebas {
     fn alta_uso_revocacion_e_persistencia() {
         let ruta = ruta_de_prueba("alta");
         let mut a = AlmacenPares::default();
-        a.dar_alta("despacho", "aa", 100);
-        a.dar_alta("portatil", "bb", 110);
+        a.dar_alta("despacho", "aa", "KAA", 100);
+        a.dar_alta("portatil", "bb", "KBB", 110);
         a.usar("aa", 200);
         a.guardar(&ruta).unwrap();
         match AlmacenPares::cargar(&ruta).unwrap() {
@@ -142,7 +151,7 @@ mod pruebas {
         }
         // re-alta con la misma huella no duplica
         let mut b = AlmacenPares::default();
-        b.dar_alta("otro nombre", "aa", 300);
+        b.dar_alta("otro nombre", "aa", "KAA", 300);
         assert_eq!(b.pares.len(), 1);
         // revocaciones
         let mut c = AlmacenPares::cargar(&ruta).ok().and_then(|x| match x {

@@ -163,6 +163,11 @@ fn main() {
     println!("cargo:rerun-if-env-changed=NAVIUS_VERSION");
     // Rerun build.rs when any C++ header or source changes.
     println!("cargo:rerun-if-changed=src/main.rs");
+    // El C++ de estos dos ficheros va a para el MISMO `cpp_build`; si no se
+    // declaran, cambiar un bloque `cpp!` no re-ejecuta el script y se enlaza el
+    // objeto viejo (lo pagué con `navius_canal_certificado_ec` sin definir).
+    println!("cargo:rerun-if-changed=src/sim_canal.rs");
+    println!("cargo:rerun-if-changed=src/sim_gps_feed.rs");
     println!("cargo:rerun-if-changed=src/nav_tts.rs");
     println!("cargo:rerun-if-changed=src/satellite_source.h");
     println!("cargo:rerun-if-changed=src/nmea_sat_source.h");

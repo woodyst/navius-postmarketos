@@ -19,6 +19,11 @@ pub enum Motivo {
     OrigenNoLocal,
     VersionNoSoportada,
     FirmaInvalida,
+    /// D14.2: la `clave_pub` no cuadra con la huella declarada.
+    HuellaNoCoincide,
+    /// D14.2: par guardado por una versión sin clave pública; hay que volver a
+    /// emparejar (no se puede verificar lo que no se tiene).
+    ParAnticuado,
 }
 
 impl Motivo {
@@ -34,6 +39,8 @@ impl Motivo {
             Motivo::OrigenNoLocal => "origen_no_local",
             Motivo::VersionNoSoportada => "version_no_soportada",
             Motivo::FirmaInvalida => "firma_invalida",
+            Motivo::HuellaNoCoincide => "huella_no_coincide",
+            Motivo::ParAnticuado => "par_anticuado",
         }
     }
 }
@@ -56,7 +63,7 @@ pub fn registrar(
     let datos = datos.map(|d| d.replace(['\n', '\r'], " "));
     let mut linea = format!("{ts_iso} {ip} {}", motivo.clave());
     if let Some(d) = datos {
-        linea.push_str(" ");
+        linea.push(' ');
         linea.push_str(&d);
     }
     linea.push('\n');

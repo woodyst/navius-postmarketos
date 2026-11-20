@@ -20,15 +20,12 @@ use std::net::IpAddr;
 use std::path::PathBuf;
 
 use rd_core::enlace::canal::{
-    canon_autenticacion, descuadrar, encuadrar, huella_de_clave, origen_permitido,
-    Absorcion, AlmacenPares, Canal, CargaAlmacen, CodigoError, ErrorCuadro, Mensaje, Motivo,
-    ParClaves, TipoCtl,
+    descuadrar, encuadrar, origen_permitido,
+    Absorcion, AlmacenPares, Canal, CargaAlmacen, CodigoError, CtxDispositivo, ErrorCuadro,
+    Mensaje, Motivo, ParClaves, RolDispositivo, Salida, Suceso, TipoCtl, VERSION_CANAL,
 };
-use rd_core::enlace::canal::clave::{azar, b64, desde_b64, pin_seis_digitos};
-use rd_core::enlace::canal::mensajes::{
-    AuthChallenge, AuthResponde, ErrorCtl, EstadoDispositivo, Hello, PairBegin, PairOk,
-    PairRechazado, SessionEnd,
-};
+use rd_core::enlace::canal::clave::pin_seis_digitos;
+use rd_core::enlace::canal::mensajes::{ErrorCtl, EstadoDispositivo, Hello};
 use rd_core::enlace::canal::rechazo;
 
 cpp! {{
@@ -45,7 +42,9 @@ cpp! {{
     #include <QtNetwork/QSslSocket>
     #include <QtNetwork/QTcpServer>
     #include <QtNetwork/QTcpSocket>
+    #include <openssl/ec.h>
     #include <openssl/evp.h>
+    #include <openssl/obj_mac.h>
     #include <openssl/pem.h>
     #include <openssl/x509.h>
     #include <openssl/x509v3.h>
@@ -53,41 +52,32 @@ cpp! {{
     #include <cstdio>
     #include <cstring>
 
-    // ---- certificado auto-firmado con la semilla ed25519 (D2) -------------
-    static EVP_PKEY* pkey_ed25519(const unsigned char *material, int len, bool publico) {
-        // DER PKCS#8 v1 / SPKI de ed25519 (RFC 8410) construido a mano: son
-        // 44/48 bytes fijos; nada de tocar la API de construcción de claves.
-        unsigned char buf[64];
-        int off = 0;
-        if (publico) {
-            static const unsigned char pre[] = {0x30,0x2a,0x30,0x05,0x06,0x03,0x55,0x1d,0x62,0x12,0x21,0x00};
-            memcpy(buf, pre, sizeof(pre)); off = (int)sizeof(pre);
-        } else {
-            static const unsigned char pre[] = {0x30,0x2e,0x02,0x01,0x00,0x30,0x05,0x06,0x03,0x55,0x1d,0x62,0x04,0x22,0x04,0x20};
-            memcpy(buf, pre, sizeof(pre)); off = (int)sizeof(pre);
-        }
-        if (off + len > (int)sizeof(buf)) return nullptr;
-        memcpy(buf + off, material, (size_t)len);
-        const unsigned char *p = buf;
-        return publico ? d2i_PUBKEY(nullptr, &p, off + len)
-                       : d2i_PrivateKey(EVP_PKEY_ED25519, nullptr, &p, off + len);
-    }
-
-    // Devuelve "CERT\n---NAVIUS---\nKEY" en un QByteArray nuevo (liberar con
-    // navius_canal_bytes_free). Devuelve nullptr si OpenSSL rechaza algo.
-    // (navius_canal_qba_long/datos: acceso sin moc desde Rust.)
-    extern "C" QByteArray *navius_canal_certificado(const unsigned char *semilla, int semilla_len,
-                                                    const unsigned char *pub, int pub_len) {
-        EVP_PKEY *pk = pkey_ed25519(semilla, semilla_len, false);
-        EVP_PKEY *pu = pkey_ed25519(pub, pub_len, true);
-        if (!pk || !pu) { if (pk) EVP_PKEY_free(pk); if (pu) EVP_PKEY_free(pu); return nullptr; }
+    // ---- certificado auto-firmado del TLS (D14.1) ---------------------------
+    // EC P-256, y no la clave ed25519 del canal: `QSslKey` de Qt 5.15 sólo
+    // conoce RSA/DSA/EC — con ed25519 devolvía una clave nula y el servidor
+    // tampoco arrancaba (comprobado en el host y en el teléfono). No importa:
+    // la identidad del canal son las claves ed25519 de rd-core, que se
+    // verifican en el protocolo (D14.3). Aquí solo hace falta confidencialidad,
+    // y el contrato pide auto-firmado con TLS ≥ 1.2.
+    extern "C" QByteArray *navius_canal_certificado_ec() {
+        // Ruta clásica de generación EC: `EVP_EC_gen` es de OpenSSL 3.x reciente
+        // y en 3.0 no está; esto funciona en todas las variantes que puede traer
+        // el dispositivo.
+        EVP_PKEY *pk = nullptr;
+        EVP_PKEY_CTX *kctx = EVP_PKEY_CTX_new_id(EVP_PKEY_EC, nullptr);
+        if (!kctx) return nullptr;
+        bool ok = EVP_PKEY_keygen_init(kctx) > 0
+            && EVP_PKEY_CTX_set_ec_paramgen_curve_nid(kctx, NID_X9_62_prime256v1) > 0
+            && EVP_PKEY_keygen(kctx, &pk) > 0;
+        EVP_PKEY_CTX_free(kctx);
+        if (!ok || !pk) return nullptr;
         X509 *x = X509_new();
-        if (!x) { EVP_PKEY_free(pk); EVP_PKEY_free(pu); return nullptr; }
+        if (!x) { EVP_PKEY_free(pk); return nullptr; }
         X509_set_version(x, 2);
         ASN1_INTEGER_set(X509_get_serialNumber(x), 1);
         X509_gmtime_adj(X509_getm_notBefore(x), 0);
-        X509_gmtime_adj(X509_getm_notAfter(x), 60L*60L*24L*3650L); // 10 años
-        X509_set_pubkey(x, pu);
+        X509_gmtime_adj(X509_getm_notAfter(x), 60L*60L*24L*365L);
+        X509_set_pubkey(x, pk);
         X509_NAME *name = X509_get_subject_name(x);
         X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC,
                                    (const unsigned char*)"navius-sim-canal", -1, -1, 0);
@@ -97,9 +87,8 @@ cpp! {{
         X509V3_set_ctx(&ctx, x, x, nullptr, nullptr, 0);
         X509_EXTENSION *bc = X509V3_EXT_conf_nid(nullptr, &ctx, NID_basic_constraints, "critical,CA:TRUE");
         if (bc) { X509_add_ext(x, bc, -1); X509_EXTENSION_free(bc); }
-        // Digest nullptr: con ed25519 el «digest» va dentro de la propia firma.
-        if (X509_sign(x, pk, nullptr) <= 0) {
-            X509_free(x); EVP_PKEY_free(pk); EVP_PKEY_free(pu); return nullptr;
+        if (X509_sign(x, pk, EVP_sha256()) <= 0) {
+            X509_free(x); EVP_PKEY_free(pk); return nullptr;
         }
         QByteArray out;
         BIO *bio = BIO_new(BIO_s_mem());
@@ -112,7 +101,7 @@ cpp! {{
         { BUF_MEM *bm = nullptr; BIO_ctrl(bio, BIO_CTRL_INFO, 0, (char*)&bm);
           if (bm) out += QByteArray(bm->data, (int)bm->length); }
         BIO_free(bio);
-        X509_free(x); EVP_PKEY_free(pk); EVP_PKEY_free(pu);
+        X509_free(x); EVP_PKEY_free(pk);
         return new QByteArray(out);
     }
 
@@ -197,9 +186,9 @@ cpp! {{
         if (bomba->servidor) return 0; // ya escuchando: idempotente
         QList<QSslCertificate> cs = QSslCertificate::fromData(QByteArray(cert_pem, cert_len), QSsl::Pem);
         if (cs.isEmpty()) { if (err) snprintf(err, err_len, "certificado ilegible"); return 1; }
-        // Qt 5.15 no nombra ed25519 en QSsl::KeyAlgorithm: OpenSSL detecta el
-        // tipo al leer el PKCS#8; Qt solo transporta la EVP_PKEY.
-        QSslKey k = QSslKey(QByteArray(clave_pem, clave_len), QSsl::Opaque, QSsl::Pem, QSsl::PrivateKey);
+        // El tipo se nombra explícito: con QSsl::Opaque Qt 5.15 no carga
+        // siquiera una EC (lo probé con un par de claves válidas).
+        QSslKey k = QSslKey(QByteArray(clave_pem, clave_len), QSsl::Ec, QSsl::Pem, QSsl::PrivateKey);
         if (k.isNull()) { if (err) snprintf(err, err_len, "clave privada ilegible"); return 2; }
         QSslConfiguration cfg = QSslConfiguration::defaultConfiguration();
         cfg.setLocalCertificate(cs.first());
@@ -235,12 +224,9 @@ cpp! {{
                     bomba->ips.remove(s);
                     s->deleteLater();
                 });
-                QObject::connect(s, &QSslSocket::encrypted, [s, id, ip]() {
+                QObject::connect(s, &QSslSocket::encrypted, [id, ip]() {
                     if (!bomba) return;
-                    QByteArray spki;
-                    QSslCertificate pc = s->peerCertificate();
-                    if (!pc.isNull()) spki = pc.publicKey().toDer();
-                    bomba->emitir(id, 1, spki, ip);
+                    bomba->emitir(id, 1, QByteArray(), ip);
                 });
                 // Qt 5 tiene sslErrors() como método Y señal: hace falta el cast.
                 QObject::connect(s, static_cast<void (QSslSocket::*)(const QList<QSslError> &)>(&QSslSocket::sslErrors), [s, id](const QList<QSslError> &) {
@@ -312,12 +298,7 @@ extern "C" {
         len: *mut i32,
         extra: *mut *const c_char,
     ) -> i32;
-    fn navius_canal_certificado(
-        semilla: *const u8,
-        semilla_len: i32,
-        pub_key: *const u8,
-        pub_len: i32,
-    ) -> *mut c_void;
+    fn navius_canal_certificado_ec() -> *mut c_void;
     fn navius_canal_bytes_free(b: *mut c_void);
     fn navius_canal_qba_long(b: *mut c_void) -> i32;
     fn navius_canal_qba_datos(b: *mut c_void) -> *const u8;
@@ -381,21 +362,6 @@ fn civil_desde_dias(z0: i64) -> (i64, i64, i64) {
     (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
-/// 32 bytes de clave pública contenidos en un SPKI ed25519 (44 B, RFC 8410).
-fn spki_a_clave32(spki: &[u8]) -> Option<[u8; 32]> {
-    if spki.len() != 44 {
-        return None;
-    }
-    let mut k = [0u8; 32];
-    k.copy_from_slice(&spki[12..]);
-    Some(k)
-}
-
-fn hex8_del_nonce(nonce_b64: &str) -> String {
-    let bytes = desde_b64(nonce_b64).unwrap_or_default();
-    rd_core::enlace::canal::sha256_hex(&bytes)[..8].to_string()
-}
-
 unsafe fn qbytearray_to_string(b: *mut c_void) -> String {
     let n = navius_canal_qba_long(b) as usize;
     let p = navius_canal_qba_datos(b);
@@ -409,17 +375,14 @@ unsafe fn qbytearray_to_string(b: *mut c_void) -> String {
 // Estado interno
 // ---------------------------------------------------------------------------
 
+/// Una conexión entrante: la máquina del protocolo (rd-core, D14.5) y el
+/// búfer del codec de cuadros. Nada más: quien necesite saber en qué punto está
+/// la conversación se lo pregunta a `rol`.
 #[derive(Default)]
 struct Conexion {
     ip: String,
-    /// SPKI DER del certificado presentado en el handshake TLS.
-    spki: Vec<u8>,
-    /// Huella declarada/verificada (tras pair o auth).
-    huella: Option<String>,
+    rol: RolDispositivo,
     buffer: Vec<u8>,
-    /// Nonce del reto emitido a esta conexión, pendiente de respuesta.
-    nonce: Option<String>,
-    autenticada: bool,
 }
 
 #[derive(Default)]
@@ -427,8 +390,11 @@ struct Estado {
     conexiones: std::collections::HashMap<u64, Conexion>,
     /// (PIN, segundo de caducidad).
     ventana_pin: Option<(String, i64)>,
-    /// Única sesión admitida: (conexión, id).
-    sesion: Option<(u64, String)>,
+    /// Única sesión admitida: (id de sesión, huella del diseñador). La dueño es
+    /// la máquina de rd-core; aquí se guarda la conexión que la sostiene para
+    /// poder cortarla al revocar (AC4).
+    sesion: Option<(String, String)>,
+    sesion_conexion: Option<u64>,
     pares: AlmacenPares,
     ruta_pares: PathBuf,
     clave: Option<ParClaves>,
@@ -464,21 +430,41 @@ pub struct SimCanalQObj {
     estado: RefCell<Estado>,
     /// El cebo del bombeo C++ ya se armó con este objeto.
     cebo_armado: bool,
+    /// Drenaje de eventos en curso. `drenar` emite `estado_changed`, y Qt
+    /// despacha señales en el acto: una conexión QML podría devolver una llamada
+    /// MUTANTE al propio objeto, con lo que existirían dos `&mut self` vivos
+    /// (UB; es el fallo que ya cazamos en SimGpsFeed, 2.1). Con la bandera, la
+    /// llamada entrante vuelve sin tocar nada y el temporizador la reintenta
+    /// 10 ms después.
+    drenando: bool,
 
     // ── métodos para QML ───────────────────────────────────────────────────
     /// Abre la escucha (genera clave/certificado al primer uso). Devuelve ""
     /// o un error legible en español para la pantalla de Debug.
     pub activar: qt_method!(fn activar(&mut self) -> QString {
+        if self.ocupado() {
+            return QString::from("el canal está atendiendo; reintenta en un instante");
+        }
         QString::from(self.activar_impl())
     }),
 
     /// Cierra la escucha y corta la sesión al instante (AD-19).
     pub desactivar: qt_method!(fn desactivar(&mut self) {
+        if self.ocupado() {
+            return;
+        }
+        // Primero se avisa al diseñador: apagar la puerta corta la sesión al
+        // instante (AC4), no cuando el TCP se aburra.
+        let con = self.estado.borrow().sesion_conexion;
+        if let Some(cid) = con {
+            self.cortar(cid, "desactivada");
+        }
         unsafe { navius_canal_dejar_de_escuchar() };
         self.escuchando = false;
         {
             let mut e = self.estado.borrow_mut();
             e.sesion = None;
+            e.sesion_conexion = None;
             e.ventana_pin = None;
             e.conexiones.clear();
         }
@@ -488,6 +474,9 @@ pub struct SimCanalQObj {
     /// Abre la ventana de emparejamiento (60 s) y devuelve el PIN, que la UI
     /// pinta en grande. Un solo intento: fallar la cierra (D9).
     pub emparejar: qt_method!(fn emparejar(&mut self) -> QString {
+        if self.ocupado() {
+            return QString::from("");
+        }
         self.asegurar_inicializado();
         let pin = pin_seis_digitos();
         self.estado.borrow_mut().ventana_pin = Some((pin.clone(), ahora_s() + VENTANA_PIN_S));
@@ -515,22 +504,24 @@ pub struct SimCanalQObj {
         QString::from(String::from_utf8(carga).unwrap_or_else(|_| "{}".into()))
     }),
 
-    /// `{pin, segundos}` o `{}`: solo Debug y humo (D12). El PIN no sale por
-    /// el plano de datos ni por logs.
-    pub pin_vigente_json: qt_method!(fn pin_vigente_json(&self) -> QString {
+    /// PIN vigente como `PIN:SEGUNDOS` (p. ej. `049317:42`), vacío si no hay
+    /// ventana. Formato plano a propósito: es texto de pantalla de Debug y del
+    /// canal de comandos, y así no depende de un serializador en el móvil. El
+    /// PIN no sale por el plano de datos ni por el log de navegación.
+    pub pin_vigente_texto: qt_method!(fn pin_vigente_texto(&self) -> QString {
         let e = self.estado.borrow();
-        let j = match &e.ventana_pin {
+        let t = match &e.ventana_pin {
             Some((pin, caduca)) => {
                 let s = (*caduca - ahora_s()).max(0);
                 if s == 0 {
-                    "{}".to_string()
+                    String::new()
                 } else {
-                    format!("{{\"pin\":\"{pin}\",\"segundos\":{s}}}")
+                    format!("{pin}:{s}")
                 }
             }
-            None => "{}".to_string(),
+            None => String::new(),
         };
-        QString::from(j)
+        QString::from(t)
     }),
 
     pub pares_json: qt_method!(fn pares_json(&mut self) -> QString {
@@ -556,8 +547,11 @@ pub struct SimCanalQObj {
     /// Revoca por huella (completa o prefijo único ≥ 8 caracteres). Si ese par
     /// tenía la sesión abierta, la corta al instante con `session_end` (AC4).
     pub revocar: qt_method!(fn revocar(&mut self, huella: QString) -> bool {
+        if self.ocupado() {
+            return false;
+        }
         self.asegurar_inicializado();
-        let objetivo = huella.to_string().trim().to_ascii_lowercase().clone();
+        let objetivo = huella.to_string().trim().to_ascii_lowercase();
         let completas: Vec<String> = {
             let e = self.estado.borrow();
             e.pares.pares.iter().map(|p| p.huella.clone()).collect()
@@ -573,48 +567,63 @@ pub struct SimCanalQObj {
             return false;
         }
         let h = candidatos[0].clone();
-        let a_cortar: Option<(u64, String)> = {
+        let conexion_a_cortar = {
             let mut e = self.estado.borrow_mut();
-            let sesion = e.sesion.clone();
-            let con_id = sesion.filter(|(cid, _)| {
-                e.conexiones.get(cid).and_then(|c| c.huella.as_deref()) == Some(h.as_str())
-            });
             e.pares.revocar(&h);
             let ruta = e.ruta_pares.clone();
             let _ = e.pares.guardar(&ruta);
-            if let Some((cid, _)) = &con_id {
-                if e.sesion.as_ref().map(|(s, _)| s) == Some(cid) {
-                    e.sesion = None;
+            match e.sesion_conexion {
+                Some(cid) => {
+                    let es_este = e
+                        .conexiones
+                        .get(&cid)
+                        .map(|c| c.rol.huella() == Some(h.as_str()))
+                        .unwrap_or(false);
+                    if es_este {
+                        Some(cid)
+                    } else {
+                        None
+                    }
                 }
+                None => None,
             }
-            con_id
         };
-        if let Some((id, sid)) = a_cortar {
-            self.enviar(id, &Mensaje::SessionEnd(SessionEnd { sesion_id: sid, motivo: "revocado".into() }));
-            unsafe { navius_canal_cerrar(id) };
+        match conexion_a_cortar {
+            // `cortar` emite el `session_end`, libera la sesión global y repinta.
+            Some(cid) => {
+                self.cortar(cid, "revocado");
+            }
+            None => {
+                self.sincronizar_propiedades();
+                self.estado_changed();
+            }
         }
-        self.sincronizar_propiedades();
-        self.estado_changed();
         true
     }),
 
     /// Revocación total: mismo trato para la sesión en curso. Devuelve cuántos
     /// pares había.
     pub revocar_todos: qt_method!(fn revocar_todos(&mut self) -> i32 {
+        if self.ocupado() {
+            return 0;
+        }
         self.asegurar_inicializado();
-        let (n, sesion) = {
+        let (n, conexion) = {
             let mut e = self.estado.borrow_mut();
             let n = e.pares.revocar_todos() as i32;
             let ruta = e.ruta_pares.clone();
             let _ = e.pares.guardar(&ruta);
-            (n, e.sesion.take())
+            (n, e.sesion_conexion)
         };
-        if let Some((id, sid)) = sesion {
-            self.enviar(id, &Mensaje::SessionEnd(SessionEnd { sesion_id: sid, motivo: "revocado".into() }));
-            unsafe { navius_canal_cerrar(id) };
+        match conexion {
+            Some(cid) => {
+                self.cortar(cid, "revocado");
+            }
+            None => {
+                self.sincronizar_propiedades();
+                self.estado_changed();
+            }
         }
-        self.sincronizar_propiedades();
-        self.estado_changed();
         n
     }),
 
@@ -705,26 +714,21 @@ impl SimCanalQObj {
 
     fn activar_impl(&mut self) -> String {
         self.asegurar_inicializado();
-        let clave = {
-            let e = self.estado.borrow();
-            match &e.clave {
-                Some(k) => k.clone(),
-                None => return "no se pudo cargar la clave del canal".to_string(),
-            }
-        };
-        // El certificado se (re)genera siempre desde la semilla: una firma
-        // ed25519 por encendido y cero riesgos de cert↔clave desparejados. El
-        // PEM se guarda sólo para que un humano lo inspeccione.
-        let sem = clave.semilla();
-        let pubb = clave.publica();
+        if self.estado.borrow().clave.is_none() {
+            return "no se pudo cargar la clave del canal".to_string();
+        }
+        // Certificado TLS auto-firmado EC P-256 (D14.1), efímero: se genera en
+        // cada arranque y no identifica a nadie — la identidad son las claves
+        // ed25519 que verifica rd-core. Se guarda el PEM solo para que un
+        // humano lo inspecte con `openssl x509 -in debug_tls.crt -text`.
         let paquete = unsafe {
-            let qa = navius_canal_certificado(sem.as_ptr(), sem.len() as i32, pubb.as_ptr(), pubb.len() as i32);
+            let qa = navius_canal_certificado_ec();
             if qa.is_null() {
                 return "OpenSSL rechazó firmar el certificado".to_string();
             }
-            let s = qbytearray_to_string(qa);
+            let t = qbytearray_to_string(qa);
             navius_canal_bytes_free(qa);
-            s
+            t
         };
         let (cert_pem, clave_pem) = match paquete.split_once("\n---NAVIUS---\n") {
             Some(t) => (t.0.to_string(), t.1.to_string()),
@@ -771,6 +775,10 @@ impl SimCanalQObj {
     /// Drena la cola de eventos de la bomba C++. Se llama desde el QTimer (10
     /// ms) y también en seco desde el humo.
     fn drenar(&mut self) {
+        if self.drenando {
+            return; // llamada reentrante: ver el campo `drenando`
+        }
+        self.drenando = true;
         let mut guardias = 0usize;
         loop {
             guardias += 1;
@@ -800,6 +808,12 @@ impl SimCanalQObj {
             };
             self.procesar_evento(id, kind, &carga, &extra);
         }
+        self.drenando = false;
+    }
+
+    /// Hay un drenaje en curso: los métodos que MUTAN salen sin tocar nada.
+    fn ocupado(&self) -> bool {
+        self.drenando
     }
 
     fn sincronizar_propiedades(&mut self) {
@@ -825,7 +839,7 @@ impl SimCanalQObj {
             escuchando: self.escuchando,
             pin_vigente_s: pin_s,
             emparejados: e.pares.pares.len(),
-            sesion_id: e.sesion.as_ref().map(|(_, s)| s.clone()),
+            sesion_id: e.sesion.as_ref().map(|(id, _)| id.clone()),
             version_navius: e.version.clone(),
             huella_dispositivo: e.huella_propia.clone(),
         }
@@ -868,7 +882,7 @@ impl SimCanalQObj {
         }
     }
 
-    fn on_tls_listo(&mut self, id: u64, spki: &[u8], ip: &str) {
+    fn on_tls_listo(&mut self, id: u64, _sin_usar: &[u8], ip: &str) {
         // Only-private (D6): aunque el puerto esté abierto, un origen que no
         // es de red local ni link-local no entra ni a saludar.
         let permitido = ip.parse::<IpAddr>().map(|d| origen_permitido(&d)).unwrap_or(false);
@@ -881,8 +895,8 @@ impl SimCanalQObj {
             id,
             Conexion {
                 ip: ip.to_string(),
-                spki: spki.to_vec(),
-                ..Default::default()
+                rol: RolDispositivo::nuevo(),
+                buffer: Vec::new(),
             },
         );
         // El dispositivo abre con su `hello` (contrato §4): versionado antes
@@ -894,11 +908,14 @@ impl SimCanalQObj {
         self.enviar(
             id,
             &Mensaje::Hello(Hello {
-                canal_version: "1.0".into(),
+                canal_version: VERSION_CANAL.into(),
                 producto: "navius".into(),
                 version,
                 dispositivo_id: nombre,
                 ts: ahora_s() * 1000,
+                // El dispositivo no declara huella propia aquí: la lleva el
+                // reto, firmada (D14.3). Este campo es del diseñador.
+                huella_disenador: String::new(),
             }),
         );
     }
@@ -907,12 +924,12 @@ impl SimCanalQObj {
         let era_sesion = {
             let mut e = self.estado.borrow_mut();
             e.conexiones.remove(&id);
-            match &e.sesion {
-                Some((sid, _)) if *sid == id => {
-                    e.sesion = None;
-                    true
-                }
-                _ => false,
+            if e.sesion_conexion == Some(id) {
+                e.sesion = None;
+                e.sesion_conexion = None;
+                true
+            } else {
+                false
             }
         };
         if era_sesion {
@@ -961,6 +978,9 @@ impl SimCanalQObj {
         }
     }
 
+    /// Traduce un cuadro recibido a `Mensaje` y se lo pasa a la máquina de
+    /// rd-core. Aquí no hay ninguna decisión de protocolo: sólo analizar,
+    /// llamar y aplicar lo que salió.
     fn on_mensaje(&mut self, id: u64, tipo: TipoCtl, carga: &[u8]) {
         let ip = self.con_ip(id);
         let msg = match Mensaje::analizar(tipo, carga) {
@@ -980,279 +1000,139 @@ impl SimCanalQObj {
                 return;
             }
         };
-        match msg {
-            Mensaje::Hello(h) => {
-                if h.canal_version != "1.0" {
-                    self.rechazar(&ip, Motivo::VersionNoSoportada, Some(&h.canal_version));
-                    self.enviar(
-                        id,
-                        &Mensaje::Error(ErrorCtl {
-                            code: CodigoError::version_no_soportada,
-                            mensaje: format!(
-                                "el diseñador declara canal {} y este Navius habla 1.0",
-                                h.canal_version
-                            ),
-                            que_hacer: "actualizar el diseñador o Navius".into(),
-                            sesion_en_curso: None,
-                        }),
-                    );
-                    unsafe { navius_canal_cerrar(id) };
+        self.tratar(id, msg);
+    }
+
+    /// Llama a la máquina de esta conexión. La conexión se sale del mapa
+    /// mientras corre: el contexto que necesita (pares, sesión, ventana de
+    /// PIN) vive en el mismo `Estado`, y dejarla dentro obligaría a prestar dos
+    /// veces el mismo `RefCell`.
+    fn tratar(&mut self, id: u64, msg: Mensaje) {
+        let Some(clave) = self.estado.borrow().clave.clone() else {
+            // Sin clave propia no hay nada que verificar: mejor cerrar que
+            // fingir una sesión sin identidad.
+            unsafe { navius_canal_cerrar(id) };
+            return;
+        };
+        let mut con = match self.estado.borrow_mut().conexiones.remove(&id) {
+            Some(c) => c,
+            None => return,
+        };
+        let ip = con.ip.clone();
+        let sal = {
+            let e = &mut *self.estado.borrow_mut();
+            let mut ctx = CtxDispositivo {
+                claves: &clave,
+                pares: &mut e.pares,
+                nombre: &e.nombre_dispositivo,
+                version_navius: &e.version,
+                ahora: ahora_s(),
+                ventana_pin: &mut e.ventana_pin,
+                sesion: &mut e.sesion,
+            };
+            let sal = con.rol.tratar(msg, &mut ctx);
+            // Si ESTE rol es el que se quedó con la sesión global, se apunta,
+            // porque es la conexión que hay que cortar al revocar (AC4).
+            if con.rol.sesion().is_some() {
+                e.sesion_conexion = Some(id);
+            }
+            // (el préstamo de `e` termina aquí: `ctx` ya no se usa)
+            e.conexiones.insert(id, con);
+            sal
+        };
+        self.aplicar(id, &ip, sal);
+    }
+
+    /// Ejecuta lo que decidió la máquina: emitir, anotar rechazos, persistir el
+    /// almacén, cortar y avisar a la interfaz. Nada de esto decide el protocolo.
+    fn aplicar(&mut self, id: u64, ip: &str, sal: Salida) {
+        let mut pinte = false;
+        for m in &sal.mensajes {
+            self.enviar(id, m);
+        }
+        for s in sal.sucesos {
+            match s {
+                Suceso::ParEmparejado { huella, nombre } => {
+                    self.guardar_pares();
+                    println!("[canal] emparejado {nombre} ({huella})");
+                    pinte = true;
                 }
-                // Compatible: se espera pair_begin o la respuesta al reto.
-                // Nada de negociación (AC5): o 1.0, o fuera.
-            }
-            Mensaje::PairBegin(p) => self.on_pair_begin(id, &ip, p),
-            Mensaje::AuthResponde(r) => self.on_auth_responde(id, &ip, r),
-            Mensaje::EstadoReq => {
-                let est = self.estado_completo();
-                self.enviar(id, &Mensaje::Estado(est));
-            }
-            Mensaje::SessionEnd(_) => {
-                let era = {
+                Suceso::SesionAbierta { sesion_id, huella } => {
+                    // `ultimo_uso` cambió en el almacén: se persiste.
+                    self.guardar_pares();
+                    println!("[canal] sesión {sesion_id} abierta con {huella}");
+                    pinte = true;
+                }
+                Suceso::SesionCerrada { motivo } => {
                     let mut e = self.estado.borrow_mut();
-                    match &e.sesion {
-                        Some((cid, _)) if *cid == id => {
-                            e.sesion = None;
-                            true
-                        }
-                        _ => false,
+                    if e.sesion_conexion == Some(id) || e.sesion_conexion.is_none() {
+                        e.sesion = None;
+                        e.sesion_conexion = None;
                     }
-                };
-                if era {
-                    self.sincronizar_propiedades();
-                    self.estado_changed();
+                    println!("[canal] sesión cerrada: {motivo}");
+                    pinte = true;
                 }
-                unsafe { navius_canal_cerrar(id) };
-            }
-            _ => {
-                self.rechazar(&ip, Motivo::Protocolo, Some(&format!("{tipo:?} fuera de estado")));
-                self.enviar(
-                    id,
-                    &Mensaje::Error(ErrorCtl {
-                        code: CodigoError::protocolo,
-                        mensaje: format!("tipo {tipo:?} no esperado aquí"),
-                        que_hacer: "seguir el flujo hello → pair/auth".into(),
-                        sesion_en_curso: None,
-                    }),
-                );
-                unsafe { navius_canal_cerrar(id) };
-            }
-        }
-    }
-
-    fn on_pair_begin(&mut self, id: u64, ip: &str, p: PairBegin) {
-        // Ventana de PIN (D9): sin ventana no hay emparejamiento, y un solo
-        // intento — fallar la cierra. Eso acota el espacio de 10^6 a un
-        // intento por 60 s por ventana abierta por un humano.
-        let veredicto = {
-            let mut e = self.estado.borrow_mut();
-            match e.ventana_pin.take() {
-                None => Veredicto::SinVentana,
-                Some((_, caduca)) if ahora_s() >= caduca => Veredicto::Caducado,
-                Some((pin, _)) => {
-                    if pin == p.pin.trim() {
-                        Veredicto::Ok
-                    } else {
-                        Veredicto::Malo
-                    }
+                Suceso::Reconectado { huella, nombre } => {
+                    println!("[canal] {nombre} reconectado por reto-firma ({huella})");
                 }
-            }
-        };
-        match veredicto {
-            Veredicto::SinVentana => {
-                self.rechazar(ip, Motivo::PinNoVigente, Some(&p.nombre));
-                self.enviar_par_rechazado(id, CodigoError::pin_no_vigente, "no hay ventana de emparejamiento abierta");
-                return;
-            }
-            Veredicto::Caducado => {
-                self.rechazar(ip, Motivo::PinCaducado, Some(&p.nombre));
-                self.enviar_par_rechazado(id, CodigoError::pin_no_vigente, "el PIN caducó; pida uno nuevo");
-                return;
-            }
-            Veredicto::Malo => {
-                self.rechazar(ip, Motivo::PinMalo, Some(&p.nombre));
-                self.enviar_par_rechazado(id, CodigoError::pin_malo, "el PIN no coincide; la ventana quedó cerrada");
-                return;
-            }
-            Veredicto::Ok => {}
-        }
-        // Doble atadura (D3): la huella declarada tiene que ser la clave REAL
-        // de esta sesión TLS. Sin esto el PIN emparejaría con otra clave.
-        let spki_conexion = self.estado.borrow().conexiones.get(&id).map(|c| c.spki.clone());
-        let declarada = p.huella_pub.trim().to_ascii_lowercase();
-        let clave32 = spki_conexion.as_deref().and_then(spki_a_clave32);
-        match clave32 {
-            Some(k) if es_hex64(&declarada) && huella_de_clave(&k) == declarada => {}
-            _ => {
-                self.rechazar(ip, Motivo::SpkiDesconocido, Some("huella_pub no coincide con la clave TLS"));
-                self.enviar_par_rechazado(id, CodigoError::not_paired, "la clave del certificado no es la declarada");
-                return;
+                Suceso::Rechazo { motivo, detalle } => {
+                    self.rechazar(ip, motivo, Some(&detalle));
+                }
+                Suceso::Aviso { texto } => println!("[canal] {texto}"),
             }
         }
-        let ahora = ahora_s();
-        {
-            let mut e = self.estado.borrow_mut();
-            e.pares.dar_alta(&p.nombre, &declarada, ahora);
-            let ruta = e.ruta_pares.clone();
-            if let Err(err) = e.pares.guardar(&ruta) {
-                eprintln!("[canal] no se pudo guardar debug_pairs.json: {err}");
-            }
-            if let Some(c) = e.conexiones.get_mut(&id) {
-                c.huella = Some(declarada);
-            }
+        if sal.cerrar {
+            unsafe { navius_canal_cerrar(id) };
         }
-        let (huella_disp, nombre_disp) = {
-            let e = self.estado.borrow();
-            (e.huella_propia.clone(), e.nombre_dispositivo.clone())
-        };
-        self.enviar(
-            id,
-            &Mensaje::PairOk(PairOk {
-                huella_dispositivo: huella_disp,
-                nombre_dispositivo: nombre_disp,
-            }),
-        );
-        self.sincronizar_propiedades();
-        self.estado_changed();
-        // Y el reto en el mismo vuelo (D4): la primera conexión emparejada se
-        // autentica sin segunda ronda.
-        self.emitir_reto(id);
+        if pinte {
+            self.sincronizar_propiedades();
+            self.estado_changed();
+        }
     }
 
-    fn enviar_par_rechazado(&mut self, id: u64, codigo: CodigoError, mensaje: &str) {
-        self.enviar(
-            id,
-            &Mensaje::PairRechazado(PairRechazado { codigo, mensaje: mensaje.into() }),
-        );
+    fn guardar_pares(&self) {
+        let e = self.estado.borrow();
+        let ruta = e.ruta_pares.clone();
+        if let Err(err) = e.pares.guardar(&ruta) {
+            eprintln!("[canal] no se pudo guardar debug_pairs.json: {err}");
+        }
     }
 
-    fn emitir_reto(&mut self, id: u64) {
-        let mut nonce_bytes = [0u8; 32];
-        azar(&mut nonce_bytes);
-        let nonce = b64(&nonce_bytes);
-        {
-            let mut e = self.estado.borrow_mut();
-            if let Some(c) = e.conexiones.get_mut(&id) {
-                c.nonce = Some(nonce.clone());
-            }
-        }
-        self.enviar(id, &Mensaje::AuthChallenge(AuthChallenge { nonce }));
-    }
-
-    fn on_auth_responde(&mut self, id: u64, ip: &str, r: AuthResponde) {
-        let (nonce, huella_disp, clave32) = {
-            let e = self.estado.borrow();
-            let Some(c) = e.conexiones.get(&id) else { return };
-            (c.nonce.clone(), e.huella_propia.clone(), spki_a_clave32(&c.spki))
+    /// Corta la sesión de una conexión con `session_end` (revocar, apagar la
+    /// puerta): la máquina decide el cuadro y libera la sesión global.
+    fn cortar(&mut self, id: u64, motivo: &str) -> bool {
+        let Some(clave) = self.estado.borrow().clave.clone() else {
+            return false;
         };
-        let Some(nonce) = nonce else {
-            self.rechazar(ip, Motivo::Protocolo, Some("auth_responde sin reto pendiente"));
-            unsafe { navius_canal_cerrar(id) };
-            return;
+        let mut con = match self.estado.borrow_mut().conexiones.remove(&id) {
+            Some(c) => c,
+            None => return false,
         };
-        let Some(clave32) = clave32 else {
-            self.rechazar(ip, Motivo::SpkiDesconocido, Some("SPKI TLS ilegible"));
-            unsafe { navius_canal_cerrar(id) };
-            return;
+        let ip = con.ip.clone();
+        let sal = {
+            let e = &mut *self.estado.borrow_mut();
+            let mut ctx = CtxDispositivo {
+                claves: &clave,
+                pares: &mut e.pares,
+                nombre: &e.nombre_dispositivo,
+                version_navius: &e.version,
+                ahora: ahora_s(),
+                ventana_pin: &mut e.ventana_pin,
+                sesion: &mut e.sesion,
+            };
+            let sal = con.rol.cortar(&mut ctx, motivo);
+            // (el préstamo de `e` termina aquí: `ctx` ya no se usa)
+            e.conexiones.insert(id, con);
+            sal
         };
-        let huella = r.huella.trim().to_ascii_lowercase();
-        // Doble atadura: la huella presentada está en el almacén Y es la clave
-        // real de esta sesión. Un par revocado con el certificado de otro no
-        // pasa, y un par conocido con otra clave tampoco.
-        let verificadora = match ed25519_dalek::VerifyingKey::from_bytes(&clave32) {
-            Ok(vk)
-                if huella_de_clave(&clave32) == huella
-                    && self.estado.borrow().pares.conocer(&huella).is_some() =>
-            {
-                vk
-            }
-            _ => {
-                let conocido = self.estado.borrow().pares.conocer(&huella).is_some();
-                self.rechazar(
-                    ip,
-                    if conocido { Motivo::SpkiDesconocido } else { Motivo::NotPaired },
-                    Some(&huella),
-                );
-                self.enviar(
-                    id,
-                    &Mensaje::Error(ErrorCtl {
-                        code: CodigoError::not_paired,
-                        mensaje: "ese par no está en la lista del dispositivo".into(),
-                        que_hacer: "empareje desde Debug".into(),
-                        sesion_en_curso: None,
-                    }),
-                );
-                unsafe { navius_canal_cerrar(id) };
-                return;
-            }
-        };
-        let Some(firma) = desde_b64(&r.firma) else {
-            self.rechazar(ip, Motivo::FirmaInvalida, Some("firma no base64"));
-            unsafe { navius_canal_cerrar(id) };
-            return;
-        };
-        let Ok(firma) = ed25519_dalek::Signature::try_from(firma.as_slice()) else {
-            self.rechazar(ip, Motivo::FirmaInvalida, Some("longitud de firma inválida"));
-            unsafe { navius_canal_cerrar(id) };
-            return;
-        };
-        let canon = canon_autenticacion(&huella_disp, &huella, &nonce);
-        use ed25519_dalek::Verifier;
-        if verificadora.verify(&canon, &firma).is_err() {
-            self.rechazar(ip, Motivo::FirmaInvalida, Some(&huella));
-            unsafe { navius_canal_cerrar(id) };
-            return;
-        }
-        // Exclusividad (AC3): una sola sesión viva; al segundo se le responde
-        // `busy` con el id en curso y se le cierra.
-        let ocupada = {
-            let e = self.estado.borrow();
-            e.sesion
-                .as_ref()
-                .filter(|(cid, _)| *cid != id)
-                .map(|(_, s)| s.clone())
-        };
-        if let Some(s) = ocupada {
-            self.rechazar(ip, Motivo::Busy, Some(&s));
-            self.enviar(
-                id,
-                &Mensaje::Error(ErrorCtl {
-                    code: CodigoError::busy,
-                    mensaje: "ya hay una sesión del diseñador en curso".into(),
-                    que_hacer: "termine la sesión en curso o use esa conexión".into(),
-                    sesion_en_curso: Some(s),
-                }),
-            );
-            unsafe { navius_canal_cerrar(id) };
-            return;
-        }
-        {
-            let mut e = self.estado.borrow_mut();
-            if let Some(c) = e.conexiones.get_mut(&id) {
-                c.autenticada = true;
-                c.huella = Some(huella.clone());
-                c.nonce = None;
-            }
-            e.pares.usar(&huella, ahora_s());
-            let ruta = e.ruta_pares.clone();
-            let _ = e.pares.guardar(&ruta);
-            e.sesion = Some((id, hex8_del_nonce(&nonce)));
-        }
-        // Prueba de sesión admitida: `estado` (el contrato no define auth_ok).
-        let est = self.estado_completo();
-        self.enviar(id, &Mensaje::Estado(est));
-        self.sincronizar_propiedades();
-        self.estado_changed();
+        let hizo = !sal.mensajes.is_empty() || !sal.sucesos.is_empty();
+        self.aplicar(id, &ip, sal);
+        hizo
     }
 }
 
+/// Hex de 64 dígitos minúsculos (las huellas completas; la UI de Debug acepta
+/// prefijos a partir de 8 para no obligar a transcribir 64 caracteres).
 fn es_hex64(s: &str) -> bool {
     !s.is_empty() && s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit())
-}
-
-enum Veredicto {
-    SinVentana,
-    Caducado,
-    Malo,
-    Ok,
 }

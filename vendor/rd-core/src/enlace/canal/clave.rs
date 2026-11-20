@@ -7,12 +7,17 @@ use std::io::{Read, Write};
 use std::path::Path;
 
 use base64::Engine as _;
-use ed25519_dalek::{SigningKey, VerifyingKey};
+use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use sha2::{Digest, Sha256};
 
-/// Prefixo DER (SPKI) de una clave de 32 bytes ed25519 (RFC 8410).
+/// Prefixo DER (SPKI) de una clave de 32 bytes ed25519 (RFC 8410):
+/// `SPKI ::= SEQUENCE { SEQUENCE { OID 1.3.101.112 }, BIT STRING (32) }`.
+/// El OID es lo que OpenSSL mira para reconocer el tipo de clave: estaba el de
+/// otra familia (2.5.29.98) y `d2i_PUBKEY` devolvía NULL en el teléfono, con lo
+/// que el certificado nunca se firmaba (comprobado con `openssl pkey -pubout
+/// -outform DER`, vector dorado en `spki_der_coincide_con_openssl`).
 const SPKI_PREFIX: [u8; 12] = [
-    0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x55, 0x1d, 0x62, 0x12, 0x21, 0x00,
+    0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00,
 ];
 
 #[derive(Clone)]
@@ -70,6 +75,18 @@ impl ParClaves {
     /// Clave pública de 32 bytes cruda.
     pub fn publica(&self) -> [u8; 32] {
         self.verificacion().to_bytes()
+    }
+
+    /// Firma ed25519 en base64 (D14.3: el mismo `canon_autenticacion` lo firman
+    /// los dos extremos; nada de inventar dos formatos).
+    pub fn firmar(&self, msg: &[u8]) -> String {
+        b64(&self.firma.sign(msg).to_bytes())
+    }
+
+    /// Clave pública en base64: es lo que viaja en `pair_begin`/`pair_ok` para
+    /// que el otro lado pueda verificar firmas futuras (D14.2).
+    pub fn clave_pub_b64(&self) -> String {
+        b64(&self.publica())
     }
 
     /// SPKI DER (lo que necesita OpenSSL para construir el certificado).
@@ -141,6 +158,26 @@ pub fn huella_de_clave(publica: &[u8; 32]) -> String {
 /// Bytes que se firman en el reto-firma (D4.4), sin ambigüedad: campos
 /// separados por NUL y el contexto al principio. `nonce_b64` es el nonce tal
 /// como viajó en `auth_challenge` (no se re-serializa: se firma lo recibido).
+/// Verifica una firma ed25519 en base64 contra `pub32`. Firma malformada, clave
+/// malformada o firma que no corresponde: todo `false` — quien llama solo tiene
+/// que rechazar.
+pub fn verificar(pub32: &[u8; 32], msg: &[u8], firma_b64: &str) -> bool {
+    let Some(fb) = desde_b64(firma_b64) else {
+        return false;
+    };
+    let Ok(fijo) = <[u8; 64]>::try_from(fb.as_slice()) else {
+        return false;
+    };
+    match VerifyingKey::from_bytes(pub32) {
+        // `verify_strict`: rechaza firmas de subgrupo y públicos canónicos no
+        // únicos. En un canal de depuración no queremos la variante tolerante.
+        Ok(vk) => vk
+            .verify_strict(msg, &Signature::from_bytes(&fijo))
+            .is_ok(),
+        Err(_) => false,
+    }
+}
+
 pub fn canon_autenticacion(
     huella_dispositivo: &str,
     huella_disenador: &str,
@@ -237,5 +274,34 @@ mod pruebas {
         assert_eq!(der.len(), 44);
         assert_eq!(&der[12..], &k.publica()[..]);
         assert_eq!(&der[..4], &[0x30, 0x2a, 0x30, 0x05]);
+    }
+
+    /// Vector dorado sacado de OpenSSL (no de este código):
+    ///   openssl genpkey -algorithm ed25519  →  semilla …8537
+    ///   openssl pkey -pubout -outform DER   →  los 44 bytes de abajo
+    /// Si el prefixo se sale del RFC 8410, `d2i_PUBKEY` del shim devuelve NULL y
+    /// el teléfono no firma el certificado — que es justo lo que pasó el
+    /// 2026-11-20 con un OID de otra familia (2.5.29.98).
+    #[test]
+    fn spki_der_coincide_con_openssl() {
+        let semilla: [u8; 32] = [
+            0xf8, 0xb5, 0xf3, 0x62, 0x52, 0xc4, 0xa8, 0x3f, 0x53, 0xf6, 0xa0, 0x22, 0x9c, 0xa1, 0x1e, 0xb3,
+            0x8b, 0x94, 0xd8, 0x8e, 0x13, 0xa7, 0x5c, 0xb9, 0x87, 0x99, 0xb9, 0x80, 0xf3, 0x35, 0x85, 0x37,
+        ];
+        let k = ParClaves::desde_semilla(&semilla);
+        let der = k.spki_der();
+        assert_eq!(
+            der,
+            [
+                [0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00]
+                    .as_slice(),
+                [
+                    0x7b, 0x41, 0xdb, 0xb1, 0xf4, 0xc9, 0x82, 0x61, 0xa9, 0xaa, 0xa5, 0x6d, 0xbf, 0x04, 0xcc, 0xfb,
+                    0x25, 0xee, 0x98, 0x09, 0x4f, 0xd0, 0x83, 0x97, 0xb5, 0xec, 0x1b, 0x48, 0xfc, 0x67, 0x0f, 0x94,
+                ]
+                .as_slice(),
+            ]
+            .concat()
+        );
     }
 }

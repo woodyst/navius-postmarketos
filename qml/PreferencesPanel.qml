@@ -12,6 +12,9 @@ Rectangle {
     property var    cfg
     property bool   simGpsRealBloqueado: false // la variable de entorno fija la sesión (ver Main.qml, spec 2.2 D2)
     property bool   simGpsRealActivo: false    // fuente efectiva de esta sesión (la verdad, no el ajuste crudo)
+    // Canal TLS con el diseñador (2.3). Vive en Main.qml porque su ciclo sigue
+    // a `simGpsRealActivo`; aquí sólo se lee y se maneja.
+    property var    canalRef: null
 
     // Escrituras externas de la fuente (orden `source_set` por el canal de
     // Debug; en 2.6 por TLS): Main.qml conecta y aplica D2 (estado + almacén).
@@ -22,6 +25,49 @@ Rectangle {
     // tocar el almacén (E6 de la revisión): el despliegue es un override de
     // esta sesión que se despeja al cerrar el panel o al tocar la cabecera.
     property bool _smokeDebugAbierto: false
+    // Estado leído del canal para la sección de arriba. Se refresca por
+    // temporizador mientras el panel está abierto: el canal no notifica cada
+    // cambio de PIN/segundo (sería un señal por segundo para toda la UI).
+    property string _canalPin: ""
+    property int    _canalPinSeg: 0
+    property string _canalAviso: ""
+    property string _canalSesion: ""
+    property bool   _canalEscucha: false
+    property var    _canalPares: []
+    function _canalRefrescar() {
+        if (!panel.canalRef) return
+        panel._canalEscucha = panel.canalRef.escuchando
+        // `PIN:SEGUNDOS` plano (ver SimCanal::pin_vigente_texto).
+        const pv = String(panel.canalRef.pin_vigente_texto() || "").split(":")
+        panel._canalPin = pv.length === 2 ? pv[0] : ""
+        panel._canalPinSeg = pv.length === 2 ? (parseInt(pv[1]) || 0) : 0
+        try {
+            const s = JSON.parse(panel.canalRef.estado_json())
+            panel._canalSesion = s.sesion_id || ""
+        } catch (e) { panel._canalSesion = "" }
+        try {
+            panel._canalPares = JSON.parse(panel.canalRef.pares_json())
+        } catch (e) { panel._canalPares = [] }
+    }
+    function _canalEstadoTexto() {
+        if (!panel.canalRef) return i18n.tr("Canal no disponible")
+        if (!panel._canalEscucha) return i18n.tr("Escucha cerrada")
+        const n = panel._canalPares.length
+        const base = n === 0 ? i18n.tr("Sin pares emparejados")
+                             : i18n.tr("%1 par(es) emparejados", n)
+        return panel._canalSesion.length > 0
+               ? base + " · " + i18n.tr("sesión en curso")
+               : base + " · " + i18n.tr("sin sesión")
+    }
+    Timer {
+        id: canalTimer
+        interval: 1000
+        running: panel.visible && panel.canalRef !== null
+                 && (panel.simGpsRealActivo || (panel.cfg && panel.cfg.debugMode))
+        repeat: true
+        onTriggered: panel._canalRefrescar()
+    }
+
     // El override del humo vive solo mientras el panel está abierto.
     onVisibleChanged: if (!visible) panel._smokeDebugAbierto = false
     function abrirSeccionDebug() {
@@ -3315,6 +3361,181 @@ Rectangle {
                         text: i18n.tr("La variable de entorno fija esta sesión sin simulador")
                         color: "#E57373"
                         font.pixelSize: ts(1.3)
+                    }
+                }
+            }
+
+            // ── Canal con el diseñador (2.3) ─────────────────────────────
+            Rectangle {
+                id: itCanal
+                // Mismo patrón que «Sim GPS real»: visible mientras la escucha
+                // puede existir (fuente activa) o mientras Debug esté operativo.
+                visible: panel.cfg && (panel.cfg.debugMode || panel.simGpsRealActivo)
+                width: parent.width
+                height: canalCol.implicitHeight + units.gu(4)
+                color: pal.bgCard
+                Column {
+                    id: canalCol
+                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: units.gu(2) }
+                    spacing: units.gu(1)
+
+                    Row {
+                        width: parent.width
+                        spacing: units.gu(1)
+                        Column {
+                            width: parent.width - swCanal.width - units.gu(1)
+                            spacing: 2
+                            Label {
+                                text: i18n.tr("Canal con el diseñador")
+                                color: pal.fgPrimary
+                                font.pixelSize: ts(1.8)
+                            }
+                            Label {
+                                width: parent.width
+                                wrapMode: Text.WordWrap
+                                color: pal.fgSecondary
+                                font.pixelSize: ts(1.3)
+                                text: i18n.tr("Escucha cifrada en 47654 · solo red local · se apaga con «Sim GPS real»")
+                            }
+                        }
+                        Switch {
+                            id: swCanal
+                            anchors.verticalCenter: parent.verticalCenter
+                            checked: panel.canalRef ? panel.canalRef.escuchando : false
+                            onToggled: {
+                                if (!panel.canalRef) return
+                                if (checked) {
+                                    const e = panel.canalRef.activar()
+                                    if (e.length > 0) { panel._canalAviso = e; checked = false }
+                                } else {
+                                    panel.canalRef.desactivar()
+                                }
+                            }
+                        }
+                    }
+
+                    Label {
+                        width: parent.width
+                        wrapMode: Text.WordWrap
+                        visible: text.length > 0
+                        color: "#E57373"
+                        font.pixelSize: ts(1.3)
+                        text: panel._canalAviso
+                    }
+
+                    Row {
+                        spacing: units.gu(1)
+                        Rectangle {
+                            height: Math.max(units.gu(5), pinEmparejarTxt.implicitHeight + units.gu(2))
+                            width: pinEmparejarTxt.implicitWidth + units.gu(4)
+                            radius: units.gu(0.5)
+                            color: pal.bgBtn
+                            Label {
+                                id: pinEmparejarTxt
+                                anchors.centerIn: parent
+                                text: i18n.tr("Emparejar")
+                                color: pal.fgPrimary
+                                font.pixelSize: ts(1.5)
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                onClicked: {
+                                    if (!panel.canalRef) return
+                                    panel._canalAviso = ""
+                                    panel._canalPin = panel.canalRef.emparejar()
+                                    panel._canalPinSeg = 60
+                                }
+                            }
+                        }
+                        Rectangle {
+                            height: Math.max(units.gu(5), revTotsTxt.implicitHeight + units.gu(2))
+                            width: revTotsTxt.implicitWidth + units.gu(4)
+                            radius: units.gu(0.5)
+                            color: pal.bgBtn
+                            Label {
+                                id: revTotsTxt
+                                anchors.centerIn: parent
+                                text: i18n.tr("Revocar todos")
+                                color: pal.fgPrimary
+                                font.pixelSize: ts(1.5)
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                onClicked: {
+                                    if (!panel.canalRef) return
+                                    panel.canalRef.revocar_todos()
+                                    panel._canalRefrescar()
+                                }
+                            }
+                        }
+                    }
+
+                    // El PIN en grande, legible a un metro (AC1). Se tapa al
+                    // caducar o al emparejar: no debe quedarse pintado.
+                    Rectangle {
+                        visible: panel._canalPin.length === 6
+                        width: parent.width
+                        height: pinGrande.implicitHeight + units.gu(3)
+                        radius: units.gu(1)
+                        color: pal.bgInput
+                        Label {
+                            id: pinGrande
+                            anchors.centerIn: parent
+                            text: panel._canalPin.length === 6
+                                  ? panel._canalPin.slice(0, 3) + " " + panel._canalPin.slice(3)
+                                  : ""
+                            color: pal.fgPrimary
+                            font.pixelSize: ts(4.5)
+                            font.family: "Monospace"
+                        }
+                    }
+                    Label {
+                        width: parent.width
+                        wrapMode: Text.WordWrap
+                        visible: panel._canalPin.length === 6 && panel._canalPinSeg > 0
+                        horizontalAlignment: Text.AlignHCenter
+                        color: pal.fgSecondary
+                        font.pixelSize: ts(1.4)
+                        text: i18n.tr("Vence en %1 s · un solo intento", panel._canalPinSeg)
+                    }
+
+                    Label {
+                        width: parent.width
+                        wrapMode: Text.WordWrap
+                        color: pal.fgSecondary
+                        font.pixelSize: ts(1.4)
+                        text: panel._canalEstadoTexto()
+                    }
+
+                    // Pares emparejados, con revocación individual (AC4).
+                    Repeater {
+                        model: panel._canalPares
+                        Row {
+                            width: parent.width
+                            spacing: units.gu(1)
+                            Label {
+                                width: parent.width - revParTxt.width - units.gu(2)
+                                wrapMode: Text.WordWrap
+                                color: pal.fgPrimary
+                                font.pixelSize: ts(1.4)
+                                text: modelData.nombre + " · " + String(modelData.huella).slice(0, 8)
+                            }
+                            Label {
+                                id: revParTxt
+                                anchors.verticalCenter: parent.verticalCenter
+                                color: "#E57373"
+                                font.pixelSize: ts(1.4)
+                                text: i18n.tr("Revocar")
+                                MouseArea {
+                                    anchors.fill: parent
+                                    onClicked: {
+                                        if (!panel.canalRef) return
+                                        panel.canalRef.revocar(modelData.huella)
+                                        panel._canalRefrescar()
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
