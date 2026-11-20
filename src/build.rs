@@ -229,6 +229,10 @@ fn main() {
     println!("cargo:rustc-link-lib{macos_lib_search}=Qt{lib_framework}Positioning");
     println!("cargo:rustc-link-lib{macos_lib_search}=Qt{lib_framework}Network");
     println!("cargo:rustc-link-lib{macos_lib_search}=Qt{lib_framework}DBus");
+    // 2.3: el shim del canal firma el certificado con OpenSSL C API (Qt 5.15
+    // no puede crear certificados). Qt5Network ya estaba enlazado arriba.
+    println!("cargo:rustc-link-lib=ssl");
+    println!("cargo:rustc-link-lib=crypto");
 
     // dlopen/dlsym viven directamente en libc en musl (a diferencia de
     // glibc, que los separa en libdl.so) — enlazar -ldl explícitamente

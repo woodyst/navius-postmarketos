@@ -1,0 +1,241 @@
+//! Claves del extremo: par Ed25519 primario en Rust (D2) con semilla de
+//! `/dev/urandom`, persistida como 32 bytes crudos (el certificado X.509 lo
+//! firma el shim C++ con la SPKI que sale de aquí, D3).
+
+use std::fs;
+use std::io::{Read, Write};
+use std::path::Path;
+
+use base64::Engine as _;
+use ed25519_dalek::{SigningKey, VerifyingKey};
+use sha2::{Digest, Sha256};
+
+/// Prefixo DER (SPKI) de una clave de 32 bytes ed25519 (RFC 8410).
+const SPKI_PREFIX: [u8; 12] = [
+    0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x55, 0x1d, 0x62, 0x12, 0x21, 0x00,
+];
+
+#[derive(Clone)]
+pub struct ParClaves {
+    pub firma: SigningKey,
+}
+
+/// Llena `b` con aleatoriedad del sistema. `/dev/urandom` está garantizado en
+/// Linux (host y objetivo); sin dependencia `rand` completa (D13).
+pub fn azar(b: &mut [u8]) {
+    fs::File::open("/dev/urandom")
+        .expect("/dev/urandom ilegible")
+        .read_exact(b)
+        .expect("lectura corta de /dev/urandom");
+}
+
+/// PIN de 6 dígitos con muestreo por rechazo (sin sesgo módulo).
+pub fn pin_seis_digitos() -> String {
+    let modulo = 1_000_000u32;
+    let limite = u32::MAX - (u32::MAX % modulo);
+    loop {
+        let mut b = [0u8; 4];
+        azar(&mut b);
+        let v = u32::from_be_bytes(b);
+        if v < limite {
+            return format!("{:06}", v % modulo);
+        }
+    }
+}
+
+impl ParClaves {
+    pub fn generar() -> Self {
+        let mut semilla = [0u8; 32];
+        azar(&mut semilla);
+        ParClaves {
+            firma: SigningKey::from_bytes(&semilla),
+        }
+    }
+
+    /// Semilla cruda de 32 bytes (el formato persistido en disco).
+    pub fn semilla(&self) -> [u8; 32] {
+        self.firma.to_bytes()
+    }
+
+    pub fn desde_semilla(semilla: &[u8; 32]) -> Self {
+        ParClaves {
+            firma: SigningKey::from_bytes(semilla),
+        }
+    }
+
+    pub fn verificacion(&self) -> VerifyingKey {
+        self.firma.verifying_key()
+    }
+
+    /// Clave pública de 32 bytes cruda.
+    pub fn publica(&self) -> [u8; 32] {
+        self.verificacion().to_bytes()
+    }
+
+    /// SPKI DER (lo que necesita OpenSSL para construir el certificado).
+    pub fn spki_der(&self) -> Vec<u8> {
+        let mut v = SPKI_PREFIX.to_vec();
+        v.extend_from_slice(&self.publica());
+        v
+    }
+
+    /// Huella canónica del par (D3): sha256 de la clave pública, hex minúsc.
+    pub fn huella(&self) -> String {
+        huella_de_clave(&self.publica())
+    }
+
+    /// Carga o crea la semilla en `ruta` (`0600`). Archivo corrupto ⇒ se
+    /// regenera y sobreescribe (el arreglo de pares se renombra aparte: aquí
+    /// no hay nada que preservar, una semilla ilegible es inútil).
+    pub fn cargar_o_crear(ruta: &Path) -> std::io::Result<Self> {
+        match fs::read(ruta) {
+            Ok(b) if b.len() == 32 => {
+                let mut s = [0u8; 32];
+                s.copy_from_slice(&b);
+                Ok(Self::desde_semilla(&s))
+            }
+            Ok(_) | Err(_) => {
+                if ruta.exists() {
+                    let corrupto = ruta.with_extension("corrupto");
+                    let _ = fs::rename(ruta, &corrupto);
+                }
+                let nuevo = Self::generar();
+                Self::guardar(ruta, &nuevo)?;
+                Ok(nuevo)
+            }
+        }
+    }
+
+    pub fn guardar(ruta: &Path, par: &Self) -> std::io::Result<()> {
+        if let Some(dir) = ruta.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        // Escrito atómico: temporal + rename, para que un corte de corriente
+        // no deje 12 bytes de semilla a medio escribir.
+        let tmp = ruta.with_extension("tmp");
+        let mut f = fs::File::create(&tmp)?;
+        f.write_all(&par.semilla())?;
+        f.sync_all()?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600))?;
+        }
+        fs::rename(&tmp, ruta)?;
+        Ok(())
+    }
+}
+
+/// Huella canónica: sha256 de los 32 bytes de clave pública, hex minúsculas.
+pub fn huella_de_clave(publica: &[u8; 32]) -> String {
+    let mut h = Sha256::new();
+    h.update(publica);
+    let dig = h.finalize();
+    let mut s = String::with_capacity(64);
+    for byte in dig {
+        s.push_str(&format!("{byte:02x}"));
+    }
+    s
+}
+
+/// Bytes que se firman en el reto-firma (D4.4), sin ambigüedad: campos
+/// separados por NUL y el contexto al principio. `nonce_b64` es el nonce tal
+/// como viajó en `auth_challenge` (no se re-serializa: se firma lo recibido).
+pub fn canon_autenticacion(
+    huella_dispositivo: &str,
+    huella_disenador: &str,
+    nonce_b64: &str,
+) -> Vec<u8> {
+    let mut v = b"navius-auth-v1".to_vec();
+    v.push(0);
+    v.extend_from_slice(huella_dispositivo.as_bytes());
+    v.push(0);
+    v.extend_from_slice(huella_disenador.as_bytes());
+    v.push(0);
+    v.extend_from_slice(nonce_b64.as_bytes());
+    v
+}
+
+/// Base64 estándar con relleno (el único que usan ambos extremos).
+pub fn b64(d: &[u8]) -> String {
+    base64::engine::general_purpose::STANDARD.encode(d)
+}
+
+pub fn desde_b64(s: &str) -> Option<Vec<u8>> {
+    base64::engine::general_purpose::STANDARD
+        .decode(s)
+        .ok()
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn huella_de_vector_conocido() {
+        // Clave pública ed25519 del vector 1 de RFC 8032 (todos los extremos
+        // deben calcular la misma huella: es lo que Edu coteja en la pantalla).
+        let publica: [u8; 32] = [
+            0xd7, 0x5a, 0x98, 0x01, 0x82, 0xb1, 0x0a, 0xb7, 0xd5, 0x4b, 0xfe, 0xd3, 0xc9, 0x64,
+            0x07, 0x3a, 0x0e, 0xe1, 0x72, 0xf3, 0xda, 0xa6, 0x23, 0x25, 0xaf, 0x02, 0x1a, 0x68,
+            0xf7, 0x07, 0x51, 0x1a,
+        ];
+        // Vector golden: sha256 de esa clave publica, comprobado con
+        // `xxd -r -p | sha256sum` aparte. Si alguien cambia la preimagen de la
+        // huella, las pantallas de ambos extremos dejan de coincidir: esto.
+        let h = huella_de_clave(&publica);
+        assert_eq!(h, "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9");
+    }
+
+    #[test]
+    fn firma_y_verifica_el_reto() {
+        let disp = ParClaves::generar();
+        let disenador = ParClaves::generar();
+        let mut nonce = [0u8; 32];
+        azar(&mut nonce);
+        let nonce_b64 = b64(&nonce);
+        let canon = canon_autenticacion(&disp.huella(), &disenador.huella(), &nonce_b64);
+        use ed25519_dalek::Signer;
+        let firma = disenador.firma.sign(&canon);
+        use ed25519_dalek::Verifier;
+        disenador
+            .verificacion()
+            .verify(&canon, &firma)
+            .expect("la firma del disenador debe verificar con su clave");
+        let otra = ParClaves::generar();
+        assert!(otra.verificacion().verify(&canon, &firma).is_err());
+    }
+
+    #[test]
+    fn semilla_idempotente_en_disco() {
+        let dir = std::env::temp_dir().join(format!("rd-claves-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ruta = dir.join("clave.key");
+        let a = ParClaves::cargar_o_crear(&ruta).unwrap();
+        let b = ParClaves::cargar_o_crear(&ruta).unwrap();
+        assert_eq!(a.semilla(), b.semilla(), "la segunda carga no debe regenerar");
+        std::fs::write(&ruta, b"semilla-trunca").unwrap();
+        let c = ParClaves::cargar_o_crear(&ruta).unwrap();
+        assert_ne!(c.semilla(), a.semilla(), "corrupta => nueva");
+        assert!(dir.join("clave.corrupto").exists(), "debe conservar la corrupta");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn pin_tiene_seis_digitos() {
+        for _ in 0..50 {
+            let p = pin_seis_digitos();
+            assert_eq!(p.len(), 6, "{p}");
+            assert!(p.chars().all(|c| c.is_ascii_digit()));
+        }
+    }
+
+    #[test]
+    fn spki_der_lleva_la_clave_al_final() {
+        let k = ParClaves::generar();
+        let der = k.spki_der();
+        assert_eq!(der.len(), 44);
+        assert_eq!(&der[12..], &k.publica()[..]);
+        assert_eq!(&der[..4], &[0x30, 0x2a, 0x30, 0x05]);
+    }
+}

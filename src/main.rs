@@ -41,6 +41,7 @@ mod nav_tts;
 mod qrc;
 mod satellite_model;
 mod sim_gps_feed;
+mod sim_canal;
 
 use i18n_units::{NavI18n, NavUnits};
 use nav_http::NavHttp;
@@ -51,6 +52,7 @@ use nav_tile_cache::NavTileCache;
 use nav_tracker::NavTracker;
 use nav_tts::NavTts;
 use satellite_model::SatelliteModel;
+use sim_canal::SimCanalQObj;
 use sim_gps_feed::SimGpsFeed;
 
 fn main() {
@@ -94,6 +96,13 @@ fn main() {
         cstr!("Navius"),
         1, 0,
         cstr!("SimGpsFeed"),
+    );
+    // Canal TLS de emparejamiento con el diseñador (historia 2.3). Solo se
+    // activa desde la pantalla de Debug con la puerta de 2.2 abierta.
+    qml_register_type::<SimCanalQObj>(
+        cstr!("Navius"),
+        1, 0,
+        cstr!("SimCanal"),
     );
     qml_register_type::<NavHttp>(
         cstr!("Navius"),

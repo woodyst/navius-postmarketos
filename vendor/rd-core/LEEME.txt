@@ -1,0 +1,10 @@
+# Route Designer — núcleo recortado para Navius
+
+Solo vive aqui lo que Navius necesita del crate `rd-core`: el **canal**
+(`src/enlace/canal/`). El resto (generador, exportador, ruta, validador) no
+compila en el teléfono ni debe compilarse: pesa y trae dependencias (ureq).
+
+**ORIGEN**: `route_designer/core` — NUNCA editar este árbol a mano. Sincronizar
+con `./sync-canal.sh` desde la raíz de Navius (el guion copia `src/enlace/` y
+un `lib.rs` mínimo; cualquier diferencia en el codec se ve en `git diff`).
+

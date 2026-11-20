@@ -1,0 +1,70 @@
+//! Filtro de origen de la escucha (D6): el canal vive en red local. La
+//! defensa real es el pin-to-key; esto es profundidad — un chivato que no
+//! puede alcanzar una IP no encaminhable ni recibe.
+
+use std::net::IpAddr;
+
+/// Loopback, privadas y enlace-local (IPv4 y IPv6). Cualquier otra cosa se
+/// registra con motivo `origen_no_local` y se cierra antes del TLS.
+pub fn origen_permitido(ip: &IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            let o = v4.octets();
+            o[0] == 127 // loopback
+                || o[0] == 10 // 10/8
+                || (o[0] == 172 && (16..=31).contains(&o[1])) // 172.16/12
+                || (o[0] == 192 && o[1] == 168) // 192.168/16
+                || (o[0] == 169 && o[1] == 254) // enlace-local
+        }
+        IpAddr::V6(v6) => {
+            let p = v6.to_bits();
+            p == 1 // ::1 loopback
+                || (p >> 112) == 0xfe80 // fe80::/10 enlace-local (en la practica fe80)
+                || (p >> 121) == 0x7e // fc00::/7 unica-local (fc.. y fd..)
+        }
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    fn ip(s: &str) -> IpAddr {
+        s.parse().unwrap()
+    }
+
+    #[test]
+    fn privadas_y_enlace_local_entrantes() {
+        for s in [
+            "127.0.0.1",
+            "127.31.9.9",
+            "10.0.0.1",
+            "10.255.255.255",
+            "172.16.0.1",
+            "172.31.255.255",
+            "192.168.1.23",
+            "169.254.5.5",
+            "::1",
+            "fe80::1",
+            "fd12::34",
+        ] {
+            assert!(origen_permitido(&ip(s)), "{s} deberia entrar");
+        }
+    }
+
+    #[test]
+    fn publicas_y_otras_reservadas_fuera() {
+        for s in [
+            "8.8.8.8",
+            "203.0.113.5",
+            "172.32.0.1", // fuera de 172.16/12
+            "192.169.1.1",
+            "11.0.0.1", // 10/8 no es 11/8
+            "100.64.1.1", // CGNAT: no es red local del contrato
+            "2001:4860::8888",
+            "ff02::1",
+        ] {
+            assert!(!origen_permitido(&ip(s)), "{s} deberia rechazarse");
+        }
+    }
+}
