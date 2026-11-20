@@ -694,13 +694,12 @@ impl RolDisenador {
     /// reto de un dispositivo que no sabemos quién es es entregar la identidad.
     fn on_reto(&mut self, c: AuthChallenge, ctx: &mut CtxDisenador<'_>) -> Salida {
         let huella = c.huella_dispositivo.trim().to_ascii_lowercase();
-        let clave = match ctx.pares.conocer(&huella).map(|p| p.clave_pub.clone()) {
-            Some(cp) if !cp.is_empty() => match clave32_desde_b64(&cp) {
-                Some(k) => Some(k),
-                None => None,
-            },
-            _ => None,
-        };
+        let clave = ctx
+            .pares
+            .conocer(&huella)
+            .map(|p| p.clave_pub.as_str())
+            .filter(|cp| !cp.is_empty())
+            .and_then(clave32_desde_b64);
         let clave = match clave {
             Some(k) => k,
             None => {
@@ -877,7 +876,7 @@ mod pruebas {
         assert!(s.mensajes.is_empty() && !s.cerrar, "saludo sin emparejar no retas");
 
         // pair_begin con PIN: pair_ok (con la clave del teléfono) y reto.
-        let pb = Mensaje::PairBegin(rz.pair_begin(&mut zx, PIN));
+        let pb = Mensaje::PairBegin(rz.pair_begin(&zx, PIN));
         let s = rd.tratar(pb, &mut dx);
         assert!(s
             .sucesos
@@ -940,7 +939,7 @@ mod pruebas {
             ahora: AH,
         };
         rd.tratar(Mensaje::Hello(rz.hello(&zx)), &mut dx);
-        let s = rd.tratar(Mensaje::PairBegin(rz.pair_begin(&mut zx, PIN)), &mut dx);
+        let s = rd.tratar(Mensaje::PairBegin(rz.pair_begin(&zx, PIN)), &mut dx);
         paso_disenador(&mut rz, &mut zx, &s.mensajes);
 
         // Conexión nueva (otra máquina, mismo teléfono y mismo almacén).
@@ -995,7 +994,7 @@ mod pruebas {
             sesion: &mut e.sesion,
         };
         rd.tratar(Mensaje::Hello(rz.hello(&zx)), &mut dx);
-        let s = rd.tratar(Mensaje::PairBegin(rz.pair_begin(&mut zx, PIN)), &mut dx);
+        let s = rd.tratar(Mensaje::PairBegin(rz.pair_begin(&zx, PIN)), &mut dx);
         let r = respuesta(&paso_disenador(&mut rz, &mut zx, &s.mensajes));
         rd.tratar(Mensaje::AuthResponde(r), &mut dx);
         assert!(dx.sesion.is_some(), "el primero tiene la sesión");
@@ -1052,7 +1051,7 @@ mod pruebas {
             ahora: AH,
         };
         rd.tratar(Mensaje::Hello(rz.hello(&zx)), &mut dx);
-        let s = rd.tratar(Mensaje::PairBegin(rz.pair_begin(&mut zx, PIN)), &mut dx);
+        let s = rd.tratar(Mensaje::PairBegin(rz.pair_begin(&zx, PIN)), &mut dx);
         let r = respuesta(&paso_disenador(&mut rz, &mut zx, &s.mensajes));
         rd.tratar(Mensaje::AuthResponde(r), &mut dx);
 
@@ -1094,7 +1093,7 @@ mod pruebas {
         let s = rd.tratar(malo, &mut dx);
         assert_eq!(rechazo_de(&s.mensajes), CodigoError::pin_malo);
         // Segundo intento con el PIN correcto: sin ventana.
-        let bueno = Mensaje::PairBegin(rz.pair_begin(&mut zx, PIN));
+        let bueno = Mensaje::PairBegin(rz.pair_begin(&zx, PIN));
         let s = rd.tratar(bueno, &mut dx);
         assert_eq!(rechazo_de(&s.mensajes), CodigoError::pin_no_vigente);
         assert!(dx.pares.pares.is_empty(), "nada emparejado con el PIN malo");
@@ -1123,7 +1122,7 @@ mod pruebas {
             version: "0.1",
             ahora: AH,
         };
-        let s = rd.tratar(Mensaje::PairBegin(rz.pair_begin(&mut zx, PIN)), &mut dx);
+        let s = rd.tratar(Mensaje::PairBegin(rz.pair_begin(&zx, PIN)), &mut dx);
         assert_eq!(rechazo_de(&s.mensajes), CodigoError::pin_no_vigente);
         assert!(s
             .sucesos
@@ -1182,7 +1181,7 @@ mod pruebas {
             ahora: AH,
         };
         rd.tratar(Mensaje::Hello(rz.hello(&zx)), &mut dx);
-        let s = rd.tratar(Mensaje::PairBegin(rz.pair_begin(&mut zx, PIN)), &mut dx);
+        let s = rd.tratar(Mensaje::PairBegin(rz.pair_begin(&zx, PIN)), &mut dx);
         let ch = desafio(&s.mensajes);
         // La firma la calcula sobre otro nonce (el del reto no).
         let canon = canon_autenticacion(&e.cd.huella(), &e.cz.huella(), "OtroNonce");
@@ -1319,7 +1318,7 @@ mod pruebas {
             ahora: AH,
         };
         rd.tratar(Mensaje::Hello(rz.hello(&zx)), &mut dx);
-        let s = rd.tratar(Mensaje::PairBegin(rz.pair_begin(&mut zx, PIN)), &mut dx);
+        let s = rd.tratar(Mensaje::PairBegin(rz.pair_begin(&zx, PIN)), &mut dx);
         let ch = desafio(&s.mensajes);
         let impostor = ParClaves::generar();
         let canon = canon_autenticacion(&e.cd.huella(), &impostor.huella(), &ch.nonce);
@@ -1382,7 +1381,7 @@ mod pruebas {
             ahora: AH,
         };
         rd.tratar(Mensaje::Hello(rz.hello(&zx)), &mut dx);
-        let s = rd.tratar(Mensaje::PairBegin(rz.pair_begin(&mut zx, PIN)), &mut dx);
+        let s = rd.tratar(Mensaje::PairBegin(rz.pair_begin(&zx, PIN)), &mut dx);
         let r = respuesta(&paso_disenador(&mut rz, &mut zx, &s.mensajes));
         rd.tratar(Mensaje::AuthResponde(r), &mut dx);
         assert!(dx.sesion.is_some());
