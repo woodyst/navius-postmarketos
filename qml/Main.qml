@@ -10388,6 +10388,9 @@ ApplicationWindow {
     //   echo "pos40.32,−3.51"> $D/navius_cmd   → set manual position (lat,lon)
     //   echo "posoff"        > $D/navius_cmd   → release manual position
     //   echo "prefs debug"   > $D/navius_cmd   → abre Ajustes en la sección Debug (humo 2.2)
+    //   echo "carga mirror 8192" > $D/navius_cmd → banco de carga (2.4): encharca
+    //        `mirror` con 8 MB de relleno y late a 10 Hz por `tick`. Requiere la
+    //        puerta abierta y una sesión; `carga off` lo para.
     //   echo "source_set sim" > $D/navius_cmd  → fuente GPS = la del diseñador (2.2)
     //   echo "source_set hardware" > $D/navius_cmd → fuente GPS = hardware del dispositivo
     //   (el dedup es por contenido idéntico: para repetir una orden pon una
@@ -10651,6 +10654,31 @@ ApplicationWindow {
             // Sesión bloqueada por entorno «sin simulador»: no se aplica; el
             // ack lleva la fuente actual (`src=`), que sigue siendo la del
             // dispositivo (`aplicarFuenteGpsSimReal` sale sin tocar nada).
+        }
+        else if (/^carga\s/i.test(cmd) || cmd.toLowerCase() === "carga") {
+            // Banco de carga del canal (spec 2.4): `carga <canal> <kiB>` encharca
+            // la cola de ese canal y arranca el latido sintético a 10 Hz por
+            // `tick`; `carga off` (o `carga <canal> 0`) lo para. Es BANCO, no
+            // función: el objeto del canal exige la puerta abierta y una sesión,
+            // y sin ellas contesta el motivo sin hacer nada. Vive detrás de esta
+            // puerta de Debug, que ya exige debugMode.
+            //
+            // Palabra entera y número entero: «cargar ...» no es el banco, y un
+            // `kiB` con basura («8192abc», que parseInt traga) sería una orden
+            // distinta a la que se escribió en el ack. Y siempre hay ack: un
+            // comando de Debug sin respuesta deja a quien lo tecleó dudando.
+            var partes = cmd.replace(/^carga\s*/i, "").trim().split(/\s+/)
+            var cual = (partes[0] || "").toLowerCase()
+            if (cual === "off") {
+                root._writeAck("carga off → " + canal.banco_carga("off", 0))
+            } else if (cual === "") {
+                root._writeAck("carga: falta el canal (carga <mirror|tel|file> <kiB> | carga off)")
+            } else if (!/^[0-9]+$/.test(partes[1] || "")) {
+                root._writeAck("carga «" + cual + "» necesita kiB entero (carga mirror 8192)")
+            } else {
+                root._writeAck("carga " + cual + " " + partes[1] + " → "
+                               + canal.banco_carga(cual, parseInt(partes[1], 10)))
+            }
         }
         else if (cmd.substring(0, 4).toLowerCase() === "pair") {
             // Plano de control del canal (2.3, D12): el PIN se abre y se lee

@@ -39,6 +39,10 @@ pub enum Canal {
     Mirror = 4,
 }
 
+/// Cuántos canales hay en el registro (§3). Las colas de emisión se indexan
+/// por canal, así que este número y los índices de abajo son contrato interno.
+pub const N_CANALES: usize = 5;
+
 impl Canal {
     fn desde_u16(v: u16) -> Option<Self> {
         Some(match v {
@@ -50,10 +54,55 @@ impl Canal {
             _ => return None,
         })
     }
+
+    /// Índice denso 0..N_CANALES para tablas (colas, métricas). No es el
+    /// número del cable, que es `self as u16`.
+    pub fn indice(self) -> usize {
+        match self {
+            Canal::Tick => 0,
+            Canal::Ctl => 1,
+            Canal::Tel => 2,
+            Canal::File => 3,
+            Canal::Mirror => 4,
+        }
+    }
+
+    pub fn de_indice(i: usize) -> Canal {
+        debug_assert!(i < N_CANALES, "índice de canal fuera del registro");
+        match i {
+            0 => Canal::Tick,
+            1 => Canal::Ctl,
+            2 => Canal::Tel,
+            3 => Canal::File,
+            _ => Canal::Mirror,
+        }
+    }
+
+    /// Nombre del canal para la pantalla y los JSON de estado.
+    pub fn nombre(self) -> &'static str {
+        match self {
+            Canal::Tick => "tick",
+            Canal::Ctl => "ctl",
+            Canal::Tel => "tel",
+            Canal::File => "file",
+            Canal::Mirror => "mirror",
+        }
+    }
+
+    /// Orden de emisión del contrato §3 (mayor→menor prioridad): `tick > ctl >
+    /// tel > file > mirror`. Es LA regla de hierro: `tick` y `ctl` no esperan
+    /// nunca detrás de payload.
+    pub const ORDEN_EMISION: [Canal; N_CANALES] = [
+        Canal::Tick,
+        Canal::Ctl,
+        Canal::Tel,
+        Canal::File,
+        Canal::Mirror,
+    ];
 }
 
-/// Tipos del canal `ctl` congelados en 2.3 (D11 del spec). 2.4 ampliará el
-/// registro con números nuevos; ningún número existente cambia de significado.
+/// Tipos del registro del canal, congelado: 1..10 vienen de 2.3 y su
+/// significado no cambia nunca (spec 2.4: el registro es acumulativo).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum TipoCtl {
@@ -67,6 +116,14 @@ pub enum TipoCtl {
     Error = 8,
     EstadoReq = 9,
     Estado = 10,
+    /// 2.4 (AD-6): `clock_probe {t1}`. Lo manda quien quiere medir.
+    SondaReloj = 11,
+    /// 2.4 (AD-6): `clock_reply {t1,t2,t3}`.
+    RespuestaReloj = 12,
+    /// 2.4: cuadro de relleno del banco de carga. **No es contenido de
+    /// sesión**: existe solo con la puerta de Debug abierta y lo reconoce el
+    /// receptor para no tomarlo por un mensaje del protocolo.
+    Relleno = 13,
 }
 
 impl TipoCtl {
@@ -82,6 +139,9 @@ impl TipoCtl {
             8 => TipoCtl::Error,
             9 => TipoCtl::EstadoReq,
             10 => TipoCtl::Estado,
+            11 => TipoCtl::SondaReloj,
+            12 => TipoCtl::RespuestaReloj,
+            13 => TipoCtl::Relleno,
             _ => return None,
         })
     }
@@ -327,6 +387,53 @@ mod pruebas {
             })
             .collect();
         assert_eq!(sec, vec![2, 3, 4], "el orden no se rompe");
+    }
+
+    /// El registro es acumulativo (spec 2.4): los números 1..10 de 2.3 no
+    /// cambian de significado y los nuevos van por encima, sin reutilizar
+    /// huecos. Si alguien renumerase, dos versiones distintas del canal
+    /// hablarían lenguajes distintos creyendo hablar el mismo.
+    #[test]
+    fn el_registro_crece_sin_tocar_lo_congelado() {
+        let congelados: [(u8, TipoCtl); 10] = [
+            (1, TipoCtl::Hello),
+            (2, TipoCtl::PairBegin),
+            (3, TipoCtl::PairOk),
+            (4, TipoCtl::PairRechazado),
+            (5, TipoCtl::AuthChallenge),
+            (6, TipoCtl::AuthResponde),
+            (7, TipoCtl::SessionEnd),
+            (8, TipoCtl::Error),
+            (9, TipoCtl::EstadoReq),
+            (10, TipoCtl::Estado),
+        ];
+        for (n, t) in congelados {
+            assert_eq!(t as u8, n, "{t:?} dejo de ser el tipo {n}");
+            assert_eq!(TipoCtl::desde_u8(n), Some(t));
+        }
+        assert_eq!(TipoCtl::SondaReloj as u8, 11);
+        assert_eq!(TipoCtl::RespuestaReloj as u8, 12);
+        assert_eq!(TipoCtl::Relleno as u8, 13);
+        // Y lo que no está en el registro sigue siendo error de protocolo.
+        assert_eq!(TipoCtl::desde_u8(14), None);
+    }
+
+    /// Los índices densos de las colas y el orden de emisión son la regla de
+    /// hierro del contrato §3: `tick` primero, `mirror` último.
+    #[test]
+    fn indices_y_orden_de_emision() {
+        for i in 0..N_CANALES {
+            let c = Canal::de_indice(i);
+            assert_eq!(c.indice(), i, "{c:?}");
+        }
+        assert_eq!(
+            Canal::ORDEN_EMISION.map(|c| c.nombre()),
+            ["tick", "ctl", "tel", "file", "mirror"]
+        );
+        // El número del cable no se mueve por tener índice denso.
+        assert_eq!(Canal::Tick as u16, 0);
+        assert_eq!(Canal::Ctl as u16, 1);
+        assert_eq!(Canal::Mirror as u16, 4);
     }
 
     /// Con un cuadro inválido en medio se para e incluye el error: el extremo cierra,

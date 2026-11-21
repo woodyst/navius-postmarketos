@@ -21,12 +21,15 @@ use std::path::PathBuf;
 
 use rd_core::enlace::canal::{
     absorber, encuadrar, huella_para_cotejo, origen_permitido,
-    Absorcion, AlmacenPares, Canal, CargaAlmacen, CodigoError, CtxDispositivo, ErrorCuadro,
-    Mensaje, Motivo, ParClaves, RolDispositivo, Salida, Suceso, TipoCtl, VERSION_CANAL,
+    caducar_espera, Absorcion, AlmacenPares, Canal, CargaAlmacen, CodigoError, ColaEmision,
+    CtxDispositivo,
+    Entrada, ErrorCuadro, ErrorEmision, Mensaje, Motivo, ParClaves, Pendiente,
+    RolDispositivo, Salida, SesionGlobal, Suceso, TipoCtl, TOPE_MIRROR, VERSION_CANAL,
     CUADROS_POR_EVENTO, MAX_BUFER,
 };
 use rd_core::enlace::canal::clave::pin_seis_digitos;
-use rd_core::enlace::canal::mensajes::{ErrorCtl, EstadoDispositivo, Hello};
+use rd_core::enlace::canal::mensajes::{ErrorCtl, EstadoDispositivo, Hello, Relleno};
+use rd_core::enlace::canal::TROZO_MAX;
 use rd_core::enlace::canal::rechazo;
 
 cpp! {{
@@ -152,7 +155,8 @@ cpp! {{
     // ---- bomba de eventos --------------------------------------------------
     // kinds: 1TLS listo (extra=ip, datos=SPKI DER del par o vacío),
     //        2 desconectado (extra=ip), 3 datos (bytes crudos),
-    //        4 error_tls (extra=digest sha256 hex del cert presentado).
+    //        4 error_tls (extra=digest sha256 hex del cert presentado),
+    //        5 hay sitio en el cable (el emisor vacía su cola).
     struct CanalEvt { qint64 id; int kind; QByteArray datos; QByteArray extra; };
 
     struct BombaCanal {
@@ -169,6 +173,9 @@ cpp! {{
         QTimer *reloj = nullptr;
         void *ctx = nullptr;
         void (*cebo)(void *) = nullptr;
+        // Banco de carga: mientras esté encendido, el temporizador despierta al
+        // cebo aunque la cola de eventos esté vacía (es lo que hace latir).
+        bool latido = false;
 
         void emitir(qint64 id, int kind, const QByteArray &d, const QByteArray &x) {
             CanalEvt e; e.id = id; e.kind = kind; e.datos = d; e.extra = x;
@@ -296,6 +303,12 @@ cpp! {{
                 QByteArray d = s->readAll();
                 if (!d.isEmpty()) bomba->emitir(id, 3, d, QByteArray());
             });
+            // Hay sitio otra vez: el cebo vacía la cola de emisión de esta
+            // conexión sin esperar al temporizador.
+            QObject::connect(s, &QAbstractSocket::bytesWritten, [s, id](qint64) {
+                if (!bomba) return;
+                bomba->emitir(id, 5, QByteArray(), QByteArray());
+            });
             s->startServerEncryption();
         }
     };
@@ -310,8 +323,10 @@ cpp! {{
             QObject::connect(bomba->reloj, &QTimer::timeout, []() {
                 if (!bomba) return;
                 if (!bomba->cebo) return;
-                // Drenaje por tanda: el cebo procesa la cola completa.
-                if (!bomba->cola.isEmpty()) { bomba->cebo(bomba->ctx); }
+                // Drenaje por tanda: el cebo procesa la cola completa. Con el
+                // banco de carga encendido se le llama también sin eventos: el
+                // `tick` sintético y el vaciado de las colas van por ahí.
+                if (bomba->latido || !bomba->cola.isEmpty()) { bomba->cebo(bomba->ctx); }
             });
         }
         if (!bomba->reloj->isActive()) bomba->reloj->start();
@@ -387,6 +402,9 @@ extern "C" void navius_canal_dejar_de_escuchar() {
         // objeto QML que ya se destruyó, la siguiente tanda es una llamada a
         // través de memoria ajena.
         if (bomba->reloj) bomba->reloj->stop();
+        // El banco de carga muere con la puerta: nadie deja el temporizador
+        // despertando al cebo sin escucha (sería un latido al vacío).
+        bomba->latido = false;
         bomba->cebo = nullptr;
         bomba->ctx = nullptr;
     }
@@ -400,6 +418,41 @@ extern "C" void navius_canal_dejar_de_escuchar() {
             }
         }
         return -2; // conexión ya caída: el remitente lo tolera
+    }
+
+    // Margen de bytes «en vuelo» por debajo del cual se encola otro cuadro.
+    // 64 KiB: cuatro trozos de 16 KB, que es el máximo que el contrato deja a
+    // `mirror`/`file`, y el búfer FIFO de Qt nunca crece sin control (spec 2.4).
+    static const int MARGEN_ENVIO = 64 * 1024;
+
+    // ¿Cabe otro cuadro en esta conexión? El criterio de QUÉ cuadro sale lo
+    // tiene `rd-core`; aquí sólo se cuenta lo que Qt todavía no ha sacado.
+    extern "C" int navius_canal_hay_sitio(quint64 id) {
+        if (!bomba) return 0;
+        for (QSslSocket *s : bomba->vivos) {
+            if (bomba->ids.value(s, -1) == (qint64)id) {
+                return s->bytesToWrite() < MARGEN_ENVIO ? 1 : 0;
+            }
+        }
+        return 1; // conexión desconocida: que el emisor vacíe y se entere
+    }
+
+    extern "C" int navius_canal_en_vuelo(quint64 id) {
+        if (!bomba) return 0;
+        for (QSslSocket *s : bomba->vivos) {
+            if (bomba->ids.value(s, -1) == (qint64)id) return (int)s->bytesToWrite();
+        }
+        return 0;
+    }
+
+    // Banco de carga (spec 2.4): mientras está activo el temporizador de 10 ms
+    // llama al cebo aunque no haya eventos, que es lo que hace latir el `tick`
+    // sintético a 10 Hz. Sin puerta abierta nadie lo enciende (lo decide Rust:
+    // `banco_carga` exige la escucha y una sesión).
+    extern "C" void navius_canal_latido(int activo) {
+        if (!bomba) return;
+        bomba->latido = activo != 0;
+        if (bomba->reloj && !bomba->reloj->isActive()) bomba->reloj->start();
     }
 
     extern "C" void navius_canal_cerrar(quint64 id) {
@@ -437,6 +490,9 @@ extern "C" {
     fn navius_canal_dejar_de_escuchar();
     fn navius_canal_enviar(id: u64, datos: *const u8, len: i32) -> i32;
     fn navius_canal_cerrar(id: u64);
+    fn navius_canal_hay_sitio(id: u64) -> i32;
+    fn navius_canal_en_vuelo(id: u64) -> i32;
+    fn navius_canal_latido(activo: i32);
 }
 
 // ---------------------------------------------------------------------------
@@ -498,6 +554,14 @@ fn ahora_s() -> i64 {
         .unwrap_or(0)
 }
 
+/// Epoch ms: reloj de las sondas de sesión (AD-6) y de los desfases de cola.
+fn ahora_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
 /// ISO-8601 UTC con milisegundos para el registro de rechazos.
 fn ahora_iso() -> String {
     let ms = std::time::SystemTime::now()
@@ -551,6 +615,26 @@ struct Conexion {
     ip: String,
     rol: RolDispositivo,
     buffer: Vec<u8>,
+    /// Cola de emisión de ESTA conexión (spec 2.4): cinco FIFO con tope y
+    /// prioridad. La regla vive en rd-core; aquí sólo se vacía contra el cable.
+    cola: ColaEmision,
+}
+
+/// Banco de carga de la prueba de saturación (spec 2.4). **Es banco, no
+/// función**: sólo existe con la puerta abierta y con una sesión, y lo enciende
+/// un comando del canal de Debug. 2.5 lo hereda como banco de ritmo.
+struct Banco {
+    /// Canal encharcado (`mirror`, `tel`, `file`…).
+    canal: Canal,
+    /// Contador del latido sintético (va por el canal `tick`).
+    n: u64,
+    /// ms del próximo latido.
+    proximo_ms: i64,
+    /// ms en que se apaga solo (nadie deja un banco encendido para siempre).
+    vence_ms: i64,
+    /// Latidos emitidos y cuadros de relleno encolados.
+    latidos: u64,
+    encolados: u64,
 }
 
 #[derive(Default)]
@@ -558,10 +642,10 @@ struct Estado {
     conexiones: std::collections::HashMap<u64, Conexion>,
     /// (PIN, segundo de caducidad).
     ventana_pin: Option<(String, i64)>,
-    /// Única sesión admitida: (id de sesión, huella del diseñador). La dueño es
-    /// la máquina de rd-core; aquí se guarda la conexión que la sostiene para
-    /// poder cortarla al revocar (AC4).
-    sesion: Option<(String, String)>,
+    /// Única sesión admitida (AC3), con la espera de reconexión de §5. La dueña
+    /// es la máquina de rd-core; aquí se guarda además la conexión que la
+    /// sostiene para poder cortarla al revocar (AC4).
+    sesion: Option<SesionGlobal>,
     sesion_conexion: Option<u64>,
     pares: AlmacenPares,
     ruta_pares: PathBuf,
@@ -572,6 +656,8 @@ struct Estado {
     secuencia: u32,
     /// Carga perezosa del almacén (el derive Default no puede leer disco).
     inicializado: bool,
+    /// Banco de carga de la prueba de saturación (sólo con la puerta abierta).
+    banco: Option<Banco>,
 }
 
 
@@ -627,10 +713,16 @@ pub struct SimCanalQObj {
         if let Some(cid) = con {
             self.cortar(cid, "desactivada");
         }
+        self.parar_banco();
         unsafe { navius_canal_dejar_de_escuchar() };
         self.escuchando = false;
         {
             let mut e = self.estado.borrow_mut();
+            // §5: la espera de 30 s de un par caído se muere aquí, al instante
+            // (como la sesión viva): apagar la puerta no deja reservas vivas.
+            if e.sesion.as_ref().map(|s| s.reservada()).unwrap_or(false) {
+                eprintln!("[canal] sesión reservada soltada al desactivar (contrato §5)");
+            }
             e.sesion = None;
             e.sesion_conexion = None;
             e.ventana_pin = None;
@@ -677,6 +769,12 @@ pub struct SimCanalQObj {
 
     pub estado_json: qt_method!(fn estado_json(&mut self) -> QString {
         self.asegurar_inicializado();
+        // Aquí **no** se toca el estado del protocolo: es un getter al que la
+        // pantalla llama cada segundo, y vencer la reserva desde el pintado
+        // puede reentrar (el `estado_changed` conecta con QML, y QML vuelve a
+        // preguntar con este mismo método). El `caducar_sesion` del bombeo
+        // (cada 10 ms) ya se ocupa, y ése no depende de que haya una pantalla
+        // mirando.
         let est = self.estado_completo();
         let (_, carga) = Mensaje::Estado(est).serializar();
         QString::from(String::from_utf8(carga).unwrap_or_else(|_| "{}".into()))
@@ -700,6 +798,150 @@ pub struct SimCanalQObj {
             None => String::new(),
         };
         QString::from(t)
+    }),
+
+    /// Estado de la cola de emisión (bytes, descartados, desfase, `tel_dropped`)
+    /// de la conexión que tiene la sesión. Es la lectura de la prueba de
+    /// saturación de 2.4: el mismo JSON que enseña el diseñador.
+    pub cola_json: qt_method!(fn cola_json(&self) -> QString {
+        let e = self.estado.borrow();
+        let elegida = e
+            .sesion_conexion
+            .and_then(|id| e.conexiones.get_key_value(&id))
+            .or_else(|| e.conexiones.iter().next());
+        match elegida {
+            Some((id, con)) => {
+                // Lo que Qt aún no ha sacado al cable va dentro del estado, no
+                // pegado a mano: la diferencia entre «pendiente» (aquí no
+                // salió) y «en vuelo» (el cable no lo tragó) es justo lo que en
+                // 2.3 no tenía tope, y las dos pantallas leen el mismo campo.
+                let mut est = con.cola.estado();
+                est.en_vuelo_bytes = unsafe { navius_canal_en_vuelo(*id) }.max(0) as usize;
+                QString::from(est.json())
+            }
+            None => QString::from(
+                "{\"pendiente_bytes\":0,\"en_vuelo_bytes\":0,\"descartados\":0,\"tel_dropped\":0,\"desfase_ms\":0,\"canales\":[]}",
+            ),
+        }
+    }),
+
+    /// Offset y RTT de la sesión (AD-6), medidos con las sondas de esta
+    /// conexión. Lo mismo que enseña el diseñador, del mismo código.
+    pub reloj_json: qt_method!(fn reloj_json(&self) -> QString {
+        let e = self.estado.borrow();
+        let vista = e
+            .sesion_conexion
+            .and_then(|id| e.conexiones.get(&id))
+            .or_else(|| e.conexiones.values().next());
+        match vista {
+            Some(con) => QString::from(con.rol.reloj().json()),
+            None => QString::from("{\"offset_ms\":0,\"rtt_ms\":0,\"muestras\":0,\"completa\":false}"),
+        }
+    }),
+
+    /// ¿La sesión está reservada a un par caído (§5)? Es la respuesta a «¿por
+    /// qué me dice `busy` si no hay nadie conectado?».
+    pub sesion_reservada: qt_method!(fn sesion_reservada(&self) -> bool {
+        self.estado
+            .borrow()
+            .sesion
+            .as_ref()
+            .map(|s| s.reservada())
+            .unwrap_or(false)
+    }),
+
+    /// Estado del banco de carga en texto plano (`""` si no corre). Con la
+    /// puerta cerrada no hay banco y esto es siempre vacío.
+    pub banco_texto: qt_method!(fn banco_texto(&self) -> QString {
+        let e = self.estado.borrow();
+        match e.banco.as_ref() {
+            Some(b) => QString::from(format!(
+                "banco: {} · {} latidos a 10 Hz · {} cuadros de relleno",
+                b.canal.nombre(),
+                b.latidos,
+                b.encolados
+            )),
+            None => QString::from(""),
+        }
+    }),
+
+    /// Banco de carga (spec 2.4, decisión del 21/11): `carga <canal> <kiB>`
+    /// encharca la cola de ese canal y arranca el latido sintético a 10 Hz por
+    /// `tick`, para medir desde el diseñador que un tick no espera detrás de
+    /// megas de payload. **Sólo existe con la puerta abierta y una sesión**: sin
+    /// esas dos cosas devuelve el motivo y no hace nada. `kiB <= 0` lo para.
+    pub banco_carga: qt_method!(fn banco_carga(&mut self, canal: QString, kib: i32) -> QString {
+        if self.ocupado() {
+            return QString::from("el canal está atendiendo; reintenta en un instante");
+        }
+        self.asegurar_inicializado();
+        if kib <= 0 {
+            let habia = self.estado.borrow().banco.is_some();
+            self.parar_banco();
+            return QString::from(if habia { "banco: parado" } else { "banco: no estaba corriendo" });
+        }
+        if !self.escuchando {
+            return QString::from("banco: la puerta del diseñador está cerrada (no existe banco)");
+        }
+        let id = match self.estado.borrow().sesion_conexion {
+            Some(id) => id,
+            None => return QString::from("banco: sin sesión con el diseñador, no hay a quién medir"),
+        };
+        let nombre = canal.to_string().to_lowercase();
+        let c = match nombre.trim() {
+            "mirror" => Canal::Mirror,
+            "tel" => Canal::Tel,
+            "file" => Canal::File,
+            // `ctl` y `tick` no son canales de prueba: el contrato dice que no
+            // se descartan, así que encharcarlos es una orden imposible. Y
+            // llenar `ctl` corta además la conexión (rebosarlo es error de
+            // protocolo), con un rechazo registrado contra el diseñador por algo
+            // que habríamos hecho nosotros.
+            "tick" => {
+                return QString::from(
+                    "banco: «tick» no se puede encharcar (nunca se descarta; el latido de prueba va solo)",
+                )
+            }
+            "ctl" => {
+                return QString::from(
+                    "banco: «ctl» no se puede encharcar (rebosarlo es error de protocolo y cortaría la sesión medida)",
+                )
+            }
+            otro => {
+                return QString::from(format!(
+                    "banco: canal «{otro}» no existe (mirror, tel, file)"
+                ))
+            }
+        };
+        // Techo: el doble del tope del espejo. Pasado eso la cola ya está llena
+        // y descartando, así que seguir encolando sólo congela el hilo del
+        // bombeo sin añadir ninguna medición.
+        const KIB_MAX: i32 = ((2 * TOPE_MIRROR) / 1024) as i32;
+        if kib > KIB_MAX {
+            return QString::from(format!(
+                "banco: {kib} KiB es demasiado (máximo {KIB_MAX} KiB: por encima la cola ya está llena y descartando)"
+            ));
+        }
+        let encolados = self.encolar_relleno(id, c, (kib as usize) * 1024);
+        self.arrancar_banco(id, c);
+        {
+            let mut e = self.estado.borrow_mut();
+            if let Some(b) = e.banco.as_mut() {
+                b.encolados = encolados as u64;
+            }
+        }
+        eprintln!(
+            "[canal] banco: {} KiB en {} ({} cuadros de relleno) + latido 10 Hz 30 s",
+            kib,
+            c.nombre(),
+            encolados
+        );
+        QString::from(format!(
+            "banco: {} KiB en {} ({} cuadros) · latido 10 Hz 30 s",
+            kib,
+            c.nombre(),
+            encolados
+        ))
     }),
 
     pub pares_json: qt_method!(fn pares_json(&mut self) -> QString {
@@ -756,6 +998,15 @@ pub struct SimCanalQObj {
             e.pares.revocar(&h);
             let ruta = e.ruta_pares.clone();
             let _ = e.pares.guardar(&ruta);
+            // §5: si la sesión estaba RESERVADA a este par (sin conexión que la
+            // sostenga), la revocación la suelta aquí mismo. Si no, seguiría
+            // ocupada 30 s por alguien que ya no está emparejado.
+            if e.sesion_conexion.is_none()
+                && e.sesion.as_ref().map(|s| s.huella == h).unwrap_or(false)
+            {
+                eprintln!("[canal] revocación: se suelta la sesión reservada de ese par");
+                e.sesion = None;
+            }
             match e.sesion_conexion {
                 Some(cid) => {
                     let es_este = e
@@ -797,6 +1048,10 @@ pub struct SimCanalQObj {
             let n = e.pares.revocar_todos() as i32;
             let ruta = e.ruta_pares.clone();
             let _ = e.pares.guardar(&ruta);
+            // Sin pares no hay a quién reservarle nada (§5).
+            if e.sesion_conexion.is_none() {
+                e.sesion = None;
+            }
             (n, e.sesion_conexion)
         };
         match conexion {
@@ -982,6 +1237,11 @@ impl SimCanalQObj {
             return; // llamada reentrante: ver el campo `drenando`
         }
         self.drenando = true;
+        // Lo que no viene de un mensaje: la reserva de §5 que vence y el latido
+        // del banco (el temporizador del shim despierta al cebo cuando el banco
+        // está encendido).
+        self.caducar_sesion();
+        self.latir();
         let mut guardias = 0usize;
         loop {
             guardias += 1;
@@ -1019,6 +1279,164 @@ impl SimCanalQObj {
         self.drenando
     }
 
+    /// Suelta la sesión cuyo plazo de 30 s venció. Se llama en el drenaje y en
+    /// cada lectura de estado: la reserva no puede durar más porque nadie se
+    /// conecte (§5).
+    fn caducar_sesion(&mut self) {
+        let ahora = ahora_s();
+        let vencida = {
+            let mut e = self.estado.borrow_mut();
+            caducar_espera(&mut e.sesion, ahora)
+        };
+        if let Some(huella) = vencida {
+            eprintln!("[canal] la reserva de la sesión de {huella} venció (30 s)");
+            {
+                let mut e = self.estado.borrow_mut();
+                e.sesion_conexion = None;
+            }
+            self.sincronizar_propiedades();
+            self.estado_changed();
+        }
+    }
+
+    /// Encharca la cola del canal con cuadros de relleno marcados. Devuelve
+    /// cuántos metió. Los trozos son de 16 KB en `mirror`/`file` y más pequeños
+    /// en el resto: lo que el contrato deja (§3).
+    fn encolar_relleno(&mut self, id: u64, canal: Canal, bytes: usize) -> usize {
+        let trozo = if matches!(canal, Canal::Mirror | Canal::File) {
+            TROZO_MAX - 128
+        } else {
+            4096
+        };
+        let mut metidos = 0usize;
+        let mut total = 0usize;
+        while total < bytes {
+            let carga = Relleno {
+                n: metidos as u64,
+                ts_ms: ahora_ms(),
+                relleno: "x".repeat(trozo),
+            };
+            let (tipo, payload) = Mensaje::Relleno(carga).serializar();
+            let sec = {
+                let mut e = self.estado.borrow_mut();
+                let sec = e.secuencia;
+                e.secuencia = sec.wrapping_add(1);
+                sec
+            };
+            let cuadro = encuadrar(tipo, canal, sec, &payload);
+            let ahora = ahora_ms();
+            let puesto = {
+                let mut e = self.estado.borrow_mut();
+                match e.conexiones.get_mut(&id) {
+                    Some(con) => con
+                        .cola
+                        .encolar(Pendiente::nuevo(canal, sec, cuadro, ahora), ahora),
+                    None => return metidos,
+                }
+            };
+            match puesto {
+                Ok(()) => {
+                    metidos += 1;
+                    total += payload.len();
+                    // El banco se para si la cola no admite más: `ctl` y `tick`
+                    // avisan en vez de descartar y no hay nada que medir ahí.
+                }
+                Err(_) => break,
+            }
+        }
+        metidos
+    }
+
+    fn arrancar_banco(&mut self, id: u64, canal: Canal) {
+        let ahora = ahora_ms();
+        {
+            let mut e = self.estado.borrow_mut();
+            e.banco = Some(Banco {
+                canal,
+                n: 0,
+                proximo_ms: ahora,
+                // 30 s: lo que dura una medición de ritmo sin dejar el banco
+                // encendido para siempre en un teléfono ajeno.
+                vence_ms: ahora + 30_000,
+                latidos: 0,
+                encolados: 0,
+            });
+        }
+        unsafe { navius_canal_latido(1) };
+        self.vaciar(id);
+        self.estado_changed();
+    }
+
+    fn parar_banco(&mut self) {
+        let habia = {
+            let mut e = self.estado.borrow_mut();
+            e.banco.take().is_some()
+        };
+        unsafe { navius_canal_latido(0) };
+        if habia {
+            eprintln!("[canal] banco: parado");
+            self.estado_changed();
+        }
+    }
+
+    /// Latido del banco: un cuadro de `tick` cada 100 ms (10 Hz) mientras dure.
+    fn latir(&mut self) {
+        let ahora = ahora_ms();
+        let (id, vencido) = {
+            let e = self.estado.borrow();
+            match e.banco.as_ref() {
+                Some(b) => (e.sesion_conexion, ahora >= b.vence_ms),
+                None => return,
+            }
+        };
+        if vencido {
+            self.parar_banco();
+            return;
+        }
+        let toca = {
+            let e = self.estado.borrow();
+            match e.banco.as_ref() {
+                Some(b) => ahora >= b.proximo_ms,
+                None => false,
+            }
+        };
+        if !toca {
+            return;
+        }
+        let Some(id) = id else {
+            self.parar_banco();
+            return;
+        };
+        let n = {
+            let mut e = self.estado.borrow_mut();
+            match e.banco.as_mut() {
+                Some(b) => {
+                    // Se avanza de 100 en 100 ms; si el hilo se durmió, se salta
+                    // los latidos atrasados en vez de soltarlos en tromba (el
+                    // banco mide el cable, no el sueño del sistema).
+                    b.proximo_ms = (ahora / 100 + 1) * 100;
+                    // El número va por **ranura debida** (una cada 100 ms desde
+                    // el epoch), no por latido emitido. Numerar sólo lo que sale
+                    // hace que un salto del hilo no deje hueco y que el contador
+                    // de «ticks perdidos» del otro extremo sea 0 por
+                    // construcción: un chequeo incapaz de fallar no demuestra
+                    // que el tick llegue a su ritmo.
+                    b.n = (ahora / 100) as u64;
+                    b.latidos += 1;
+                    b.n
+                }
+                None => return,
+            }
+        };
+        let carga = Relleno {
+            n,
+            ts_ms: ahora,
+            relleno: "latido".into(),
+        };
+        let (tipo, payload) = Mensaje::Relleno(carga).serializar();
+        self.enviar_canal(id, Canal::Tick, tipo, &payload);
+    }
+
     fn sincronizar_propiedades(&mut self) {
         let hay = !self.estado.borrow().pares.pares.is_empty();
         if hay != self.emparejado {
@@ -1042,23 +1460,109 @@ impl SimCanalQObj {
             escuchando: self.escuchando,
             pin_vigente_s: pin_s,
             emparejados: e.pares.pares.len(),
-            sesion_id: e.sesion.as_ref().map(|(id, _)| id.clone()),
+            sesion_id: e.sesion.as_ref().map(|s| s.sesion_id.clone()),
             version_navius: e.version.clone(),
             huella_dispositivo: e.huella_propia.clone(),
         }
     }
 
     fn enviar(&mut self, id: u64, msg: &Mensaje) {
-        let (tipo, carga) = msg.serializar();
+        let sobre = msg.sobre();
+        self.enviar_canal(id, sobre.canal, sobre.tipo, &sobre.carga);
+    }
+
+    /// Encola un cuadro en la conexión y, si el cable tiene sitio, lo saca.
+    /// La prioridad (`tick > ctl > tel > file > mirror`) y los topes son de
+    /// `ColaEmision`: aquí no se decide nada (AD-14).
+    fn enviar_canal(&mut self, id: u64, canal: Canal, tipo: TipoCtl, carga: &[u8]) {
         let sec = {
             let mut e = self.estado.borrow_mut();
             let sec = e.secuencia;
             e.secuencia = sec.wrapping_add(1);
             sec
         };
-        let bytes = encuadrar(tipo, Canal::Ctl, sec, &carga);
-        unsafe {
-            navius_canal_enviar(id, bytes.as_ptr(), bytes.len() as i32);
+        let bytes = encuadrar(tipo, canal, sec, carga);
+        let ahora = ahora_ms();
+        let puesto = {
+            let mut e = self.estado.borrow_mut();
+            match e.conexiones.get_mut(&id) {
+                Some(con) => con
+                    .cola
+                    .encolar(Pendiente::nuevo(canal, sec, bytes, ahora), ahora),
+                // Conexión ya caída: no hay dónde encolar y no hay nada que
+                // decir. `disconnected` trae la noticia.
+                None => return,
+            }
+        };
+        match puesto {
+            Ok(()) => {}
+            Err(ErrorEmision::CtlDesbordado { bytes }) => {
+                // §3: `ctl` no se descarta; pasarse es error de protocolo. La
+                // cola se tira antes de avisar (el aviso también va por `ctl`).
+                eprintln!("[canal] cola de ctl desbordada ({bytes} B): cierre por protocolo");
+                {
+                    let mut e = self.estado.borrow_mut();
+                    if let Some(con) = e.conexiones.get_mut(&id) {
+                        con.cola.limpiar();
+                    }
+                }
+                self.enviar(id, &Mensaje::Error(ErrorCtl {
+                    code: CodigoError::protocolo,
+                    mensaje: "la cola de control del teléfono se desbordó".into(),
+                    que_hacer: "reiniciar el canal".into(),
+                    sesion_en_curso: None,
+                }));
+                let ip = self.con_ip(id);
+                self.rechazar(&ip, Motivo::Protocolo, Some("cola de ctl desbordada"));
+                unsafe { navius_canal_cerrar(id) };
+                return;
+            }
+            Err(ErrorEmision::TickDesbordado { bytes }) => {
+                // El tick no se descarta nunca (SM-C3): si no cabe, el enlace
+                // lleva rato muerto.
+                eprintln!("[canal] cola de tick desbordada ({bytes} B): enlace muerto");
+                let ip = self.con_ip(id);
+                self.rechazar(&ip, Motivo::Protocolo, Some("cola de tick desbordada"));
+                unsafe { navius_canal_cerrar(id) };
+                return;
+            }
+            Err(err @ ErrorEmision::TrozoDemasiado { .. }) => {
+                eprintln!("[canal] cuadro no encolado: {err:?}");
+            }
+        }
+        self.vaciar(id);
+    }
+
+    /// Saca la cola de esta conexión mientras el socket tenga sitio. La regla
+    /// (prioridad, cuándo parar y qué hacer con un cuadro que no salió) vive en
+    /// `ColaEmision::vaciar_con`, en rd-core; aquí sólo se presta el sitio del
+    /// cable y la escritura.
+    fn vaciar(&mut self, id: u64) {
+        // La escritura parcial se decide fuera del préstamo del mapa:
+        // `navius_canal_cerrar` no puede correr con `estado` pedido.
+        let mut parcial = false;
+        {
+            let mut e = self.estado.borrow_mut();
+            if let Some(con) = e.conexiones.get_mut(&id) {
+                con.cola.vaciar_con(
+                    ahora_ms(),
+                    || unsafe { navius_canal_hay_sitio(id) } != 0,
+                    |bytes| {
+                        let rc =
+                            unsafe { navius_canal_enviar(id, bytes.as_ptr(), bytes.len() as i32) };
+                        if rc > 0 {
+                            parcial = true;
+                        }
+                        rc == 0
+                    },
+                );
+            }
+        }
+        if parcial {
+            // Media escritura: el cuadro quedó partido en el cable, y ahí no hay
+            // reanudación posible.
+            eprintln!("[canal] escritura parcial en {id}: se corta");
+            unsafe { navius_canal_cerrar(id) };
         }
     }
 
@@ -1078,6 +1582,8 @@ impl SimCanalQObj {
             1 => self.on_tls_listo(id, datos, extra),
             2 => self.on_desconectado(id),
             3 => self.on_datos(id, datos),
+            // 5: el cable se vació; hay sitio para otro cuadro de la cola.
+            5 => self.vaciar(id),
             // 4: el peer presentó un certificado que no valida por cadena.
             // Era esperado (autofirmado): la identidad se decide en auth con
             // la huella fijada, así que aquí no hay que decidir nada.
@@ -1107,6 +1613,7 @@ impl SimCanalQObj {
                 ip: ip.to_string(),
                 rol: RolDispositivo::nuevo(),
                 buffer: Vec::new(),
+                cola: ColaEmision::nueva(),
             },
         );
         // El dispositivo abre con su `hello` (contrato §4): versionado antes
@@ -1131,30 +1638,28 @@ impl SimCanalQObj {
     }
 
     fn on_desconectado(&mut self, id: u64) {
-        let era_sesion = {
+        let reservada = {
             let mut e = self.estado.borrow_mut();
-            e.conexiones.remove(&id);
-            if e.sesion_conexion == Some(id) {
-                e.sesion = None;
-                e.sesion_conexion = None;
-                true
-            } else {
-                false
-            }
+            caida_de_conexion(&mut e, id, ahora_s(), ahora_ms())
         };
         // Cuesta un `eprintln!` y responde a la pregunta que el humo no
-        // contestaba: si la sesión global se fue porque se fue la conexión que
-        // la sostenía (20/11: `busy` y el corte por revocación fallaban porque
-        // la sesión ya no estaba, y nadie decía cuándo se había ido).
-        eprintln!("[canal] desconexión con {id} (libera la sesión global: {era_sesion})");
-        if era_sesion {
-            self.sincronizar_propiedades();
-            self.estado_changed();
+        // contestaba: qué pasó con la sesión global al caerse una conexión.
+        eprintln!(
+            "[canal] desconexión con {id} (sesión global reservada 30 s: {reservada})"
+        );
+        if self.estado.borrow().banco.is_some() {
+            // El banco vive pegado a la sesión que lo pidió: sin conexión no
+            // hay a quién mandarle latidos.
+            self.parar_banco();
         }
+        self.sincronizar_propiedades();
+        self.estado_changed();
     }
 
     fn on_datos(&mut self, id: u64, bytes: &[u8]) {
-        let mut cuadros: Vec<(TipoCtl, Vec<u8>)> = Vec::new();
+        // El cuadro entero (canal y secuencia incluidos): en 2.3 se tiraban y
+        // el receptor no sabía de qué cola venía cada cuadro (spec 2.4).
+        let mut cuadros: Vec<rd_core::enlace::canal::Cuadro> = Vec::new();
         let mut al_avisar: Option<Option<Mensaje>> = None;
         {
             let mut e = self.estado.borrow_mut();
@@ -1169,7 +1674,7 @@ impl SimCanalQObj {
             } else {
                 for a in absorber(&mut con.buffer, CUADROS_POR_EVENTO) {
                     match a {
-                        Absorcion::Cuadro(c) => cuadros.push((c.tipo, c.carga)),
+                        Absorcion::Cuadro(c) => cuadros.push(*c),
                         Absorcion::Error(err) => {
                             con.buffer.clear();
                             al_avisar = Some(match err {
@@ -1196,18 +1701,27 @@ impl SimCanalQObj {
             unsafe { navius_canal_cerrar(id) };
             return;
         }
-        for (tipo, carga) in cuadros {
-            eprintln!("[canal] con {id} ← {tipo:?} ({} bytes)", carga.len());
-            self.on_mensaje(id, tipo, &carga);
+        for c in cuadros {
+            // El banco de carga manda cientos de cuadros por segundo: contarlos
+            // en la bitácora la haría inservible (y al teléfono, lento).
+            if c.tipo != TipoCtl::Relleno {
+                eprintln!(
+                    "[canal] con {id} ← {:?} por {} ({} bytes)",
+                    c.tipo,
+                    c.canal.nombre(),
+                    c.carga.len()
+                );
+            }
+            self.on_mensaje(id, c);
         }
     }
 
     /// Traduce un cuadro recibido a `Mensaje` y se lo pasa a la máquina de
     /// rd-core. Aquí no hay ninguna decisión de protocolo: sólo analizar,
     /// llamar y aplicar lo que salió.
-    fn on_mensaje(&mut self, id: u64, tipo: TipoCtl, carga: &[u8]) {
+    fn on_mensaje(&mut self, id: u64, cuadro: rd_core::enlace::canal::Cuadro) {
         let ip = self.con_ip(id);
-        let msg = match Mensaje::analizar(tipo, carga) {
+        let msg = match Mensaje::analizar_cuadro(&cuadro) {
             Ok(m) => m,
             Err(razon) => {
                 self.rechazar(&ip, Motivo::Protocolo, Some(&razon));
@@ -1231,7 +1745,7 @@ impl SimCanalQObj {
     /// mientras corre: el contexto que necesita (pares, sesión, ventana de
     /// PIN) vive en el mismo `Estado`, y dejarla dentro obligaría a prestar dos
     /// veces el mismo `RefCell`.
-    fn tratar(&mut self, id: u64, msg: Mensaje) {
+    fn tratar(&mut self, id: u64, entrada: Entrada) {
         let Some(clave) = self.estado.borrow().clave.clone() else {
             // Sin clave propia no hay nada que verificar: mejor cerrar que
             // fingir una sesión sin identidad.
@@ -1247,8 +1761,9 @@ impl SimCanalQObj {
         // bitácora cuenta la historia sola (ver `on_desconectado`).
         eprintln!(
             "[canal] con {id} · sesión global {:?} · conexiones {}",
-            self.estado.borrow().sesion.as_ref().map(|(i, h)| {
-                format!("{}·{}", cortado(i, 8), cortado(h, 12))
+            self.estado.borrow().sesion.as_ref().map(|s| {
+                format!("{}·{}{}", cortado(&s.sesion_id, 8), cortado(&s.huella, 12),
+                        if s.reservada() { " (reservada)" } else { "" })
             }),
             self.estado.borrow().conexiones.len(),
         );
@@ -1260,10 +1775,11 @@ impl SimCanalQObj {
                 nombre: &e.nombre_dispositivo,
                 version_navius: &e.version,
                 ahora: ahora_s(),
+                ahora_ms: ahora_ms(),
                 ventana_pin: &mut e.ventana_pin,
                 sesion: &mut e.sesion,
             };
-            let sal = con.rol.tratar(msg, &mut ctx);
+            let sal = con.rol.tratar(entrada, &mut ctx);
             // Si ESTE rol es el que se quedó con la sesión global, se apunta,
             // porque es la conexión que hay que cortar al revocar (AC4).
             if con.rol.sesion().is_some() {
@@ -1312,6 +1828,38 @@ impl SimCanalQObj {
                     self.rechazar(ip, motivo, Some(&detalle));
                 }
                 Suceso::Aviso { texto } => println!("[canal] {texto}"),
+                Suceso::SesionReanudada { sesion_id, huella } => {
+                    // §5: el mismo par, la misma sesión (sin PIN).
+                    self.guardar_pares();
+                    println!("[canal] sesión {sesion_id} REANUDADA con {huella} (sin PIN)");
+                    pinte = true;
+                }
+                Suceso::EsperaVencida { huella } => {
+                    // La reserva de 30 s venció: la sesión queda libre.
+                    println!("[canal] la reserva de la sesión de {huella} venció (30 s)");
+                    {
+                        let mut e = self.estado.borrow_mut();
+                        e.sesion_conexion = None;
+                    }
+                    pinte = true;
+                }
+                Suceso::RelojMedido {
+                    desfase_ms,
+                    rtt_ms,
+                    muestras,
+                } => {
+                    // AD-6: queda en la sesión (y la pantalla lo lee de aquí).
+                    println!(
+                        "[canal] reloj de sesión: offset {desfase_ms} ms · RTT {rtt_ms} ms ({muestras}/3)"
+                    );
+                    pinte = true;
+                }
+                Suceso::EnlaceReintentando { segundos, .. } => {
+                    println!("[canal] el diseñador reintenta ({segundos} s de plazo)");
+                }
+                Suceso::EnlacePerdido { sesion_id } => {
+                    println!("[canal] el diseñador perdió el enlace (sesión {sesion_id})");
+                }
             }
         }
         if sal.cerrar {
@@ -1351,6 +1899,7 @@ impl SimCanalQObj {
                 nombre: &e.nombre_dispositivo,
                 version_navius: &e.version,
                 ahora: ahora_s(),
+                ahora_ms: ahora_ms(),
                 ventana_pin: &mut e.ventana_pin,
                 sesion: &mut e.sesion,
             };
@@ -1371,9 +1920,108 @@ fn es_hex64(s: &str) -> bool {
     !s.is_empty() && s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit())
 }
 
+/// §5 en el teléfono: se cae una conexión y hay que decidir qué pasa con la
+/// sesión global. Está separado del objeto Qt porque todo lo que toca es dato
+/// plano (`Estado`, `Conexion` y la máquina de rd-core), y porque es la mitad
+/// telefónica de la AC de reconexión: mientras vivió dentro del método, borrar
+/// la llamada a `conexion_cerrada` no rompía ninguna prueba del ordenador y el
+/// síntoma era sutil (el mismo par abría una sesión nueva en vez de reanudar).
+///
+/// Devuelve `true` si la sesión quedó reservada al par que se cayó.
+fn caida_de_conexion(e: &mut Estado, id: u64, ahora: i64, ahora_ms: i64) -> bool {
+    let Some(clave) = e.clave.clone() else {
+        e.conexiones.remove(&id);
+        return false;
+    };
+    let Some(mut con) = e.conexiones.remove(&id) else {
+        // El C++ puede avisar de un socket que la escucha ya tiró por otro
+        // camino. No hay rol al que preguntar, y la reserva de otro id es la
+        // que está en vigor: no se toca.
+        return false;
+    };
+    let mut ctx = CtxDispositivo {
+        claves: &clave,
+        pares: &mut e.pares,
+        nombre: &e.nombre_dispositivo,
+        version_navius: &e.version,
+        ahora,
+        ahora_ms,
+        ventana_pin: &mut e.ventana_pin,
+        sesion: &mut e.sesion,
+    };
+    // Quién decide la reserva es la máquina de rd-core, no este shim.
+    con.rol.conexion_cerrada(&mut ctx);
+    if e.sesion_conexion == Some(id) {
+        e.sesion_conexion = None;
+        e.sesion.as_ref().map(|s| s.reservada()).unwrap_or(false)
+    } else {
+        // Era una conexión sin sesión: no hay nada que reservar.
+        false
+    }
+}
+
 #[cfg(test)]
 mod pruebas {
-    use super::escapa_json;
+    use super::{caida_de_conexion, escapa_json, Conexion, Estado};
+    use rd_core::enlace::canal::{ColaEmision, ParClaves, RolDispositivo, SesionGlobal};
+
+    fn conexion(ip: &str) -> Conexion {
+        Conexion {
+            ip: ip.to_string(),
+            rol: RolDispositivo::nuevo(),
+            buffer: Vec::new(),
+            cola: ColaEmision::nueva(),
+        }
+    }
+
+    /// El teléfono con una sesión en pie sostenida por la conexión 7.
+    fn estado_con_sesion() -> Estado {
+        let mut e = Estado::default();
+        e.clave = Some(ParClaves::desde_semilla(b"prueba-de-canal-2-4-000000000000"));
+        e.sesion = Some(SesionGlobal::nueva("sess-de-prueba", "a".repeat(64)));
+        e.sesion_conexion = Some(7);
+        e.conexiones.insert(7, conexion("127.0.0.1"));
+        e
+    }
+
+    /// Una conexión que no era la de la sesión no puede tocarla: si esto se
+    /// rompe, cualquier cliente que conecte y suelte tira la sesión de otro.
+    #[test]
+    fn la_caida_de_una_conexion_sin_sesion_no_la_toca() {
+        let mut e = estado_con_sesion();
+        e.conexiones.insert(9, conexion("192.168.1.50"));
+        let reservada = caida_de_conexion(&mut e, 9, 1_000, 1_000_000);
+        assert!(!reservada, "no era su sesión, no reserva nada");
+        assert_eq!(e.sesion_conexion, Some(7), "la sesión sigue con su conexión");
+        assert!(e.sesion.as_ref().map(|s| !s.reservada()).unwrap_or(false), "y sigue viva");
+        assert!(!e.conexiones.contains_key(&9), "la conexión caída se borra");
+    }
+
+    /// Un aviso de un socket que ya no está en el mapa no debe borrar la
+    /// reserva en vigor (el C++ puede llegar tarde tras un `cortar`).
+    #[test]
+    fn un_aviso_tarde_no_toca_la_reserva() {
+        let mut e = estado_con_sesion();
+        e.sesion.as_mut().expect("sesión").espera_hasta = Some(1_030);
+        let reservada = caida_de_conexion(&mut e, 42, 1_000, 1_000_000);
+        assert!(!reservada);
+        assert!(e.sesion_conexion.is_some(), "la reserva sigue donde estaba");
+        assert_eq!(e.sesion.as_ref().and_then(|s| s.espera_hasta), Some(1_030));
+    }
+
+    /// Cae la conexión dueña de la sesión: el shim se la queda reservado
+    /// (`sesion_conexion` a `None`, `sesion` viva con `espera_hasta`). Que la
+    /// reserva la fije rd-core está probado allí; lo que se prueba aquí es que
+    /// el teléfono llama y limpia lo suyo.
+    #[test]
+    fn al_cerrar_la_conexion_duenia_el_shim_suelta_el_id() {
+        let mut e = estado_con_sesion();
+        // Sin saludo previo el rol está en `Inicio`, así que rd-core no reserva:
+        // el shim no puede inventar la reserva, pero sí soltar el id.
+        let reservada = caida_de_conexion(&mut e, 7, 1_000, 1_000_000);
+        assert!(!reservada, "sin sesión en el rol no hay reserva que anunciar");
+        assert_eq!(e.sesion_conexion, None, "la conexión que la sostenió ya no existe");
+    }
 
     /// El JSON de la pantalla de Debug se monta a mano, así que el escapado
     /// tiene que ser de verdad. Costó encontrarlo: con la comilla mal escapada

@@ -6,6 +6,7 @@
 
 pub mod quadro;
 pub mod mensajes;
+pub mod emision;
 pub mod pares;
 pub mod rechazo;
 pub mod clave;
@@ -16,7 +17,12 @@ pub use clave::{
     b64, canon_autenticacion, desde_b64, huella_de_clave, huella_para_cotejo, verificar,
     ParClaves,
 };
-pub use mensajes::{CodigoError, Mensaje};
+pub use emision::{
+    ColaEmision, Entregado, ErrorEmision, EstadoCanal, EstadoCola, MuestraReloj, Pendiente,
+    RelojSesion, Ritmo, Sonda, Veredicto, SONDAS, TOPE_CTL, TOPE_FILE, TOPE_MIRROR, TOPE_TEL,
+    TOPE_TICK, TROZO_MAX,
+};
+pub use mensajes::{CodigoError, Entrada, Mensaje, Relleno, RespuestaReloj, Sobre, SondaReloj};
 pub use pares::{AlmacenPares, CargaAlmacen, Par};
 pub use quadro::{
     absorber, descuadrar, encuadrar, Absorcion, Canal, Cuadro, ErrorCuadro, TipoCtl,
@@ -24,7 +30,11 @@ pub use quadro::{
 };
 pub use red_local::origen_permitido;
 pub use rechazo::Motivo;
-pub use rol::{CtxDisenador, CtxDispositivo, RolDisenador, RolDispositivo, Suceso, Salida, VERSION_CANAL};
+pub use rol::{
+    caducar_espera, orden_del_socket, CtxDisenador, CtxDispositivo, Enlace, OrdenSocket,
+    RolDisenador, RolDispositivo, Salida, SesionGlobal, Suceso, CADENCIA_REINTENTO_S,
+    ESPERA_RECONEXION_S, VERSION_CANAL,
+};
 
 /// sha256 hex minúsculas (huellas, id de sesión): una sola implementación para
 /// ambos extremos, que calculen idéntico no es negociable.

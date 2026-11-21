@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: navius.woodyst\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-20 23:49+0100\n"
+"POT-Creation-Date: 2026-11-21 13:28+0100\n"
 "PO-Revision-Date: 2026-05-24 00:00+0000\n"
 "Last-Translator: Claude\n"
 "Language-Team: Français\n"
@@ -104,7 +104,7 @@ msgid "Código fuente"
 msgstr "Code source"
 
 #: qml/AboutDialog.qml:278 qml/LoginPanel.qml:250 qml/Main.qml:8825
-#: qml/Main.qml:9332 qml/Main.qml:11051 qml/ParkingDialog.qml:162
+#: qml/Main.qml:9332 qml/Main.qml:11079 qml/ParkingDialog.qml:162
 #: qml/TourOverlay.qml:352 qml/TripSharePanel.qml:187
 msgid "Cerrar"
 msgstr "Fermer"
@@ -256,14 +256,14 @@ msgid "Al otro lado"
 msgstr "Sens inverse"
 
 #: qml/AlertasOverlay.qml:433 qml/LoginPanel.qml:238 qml/LoginPanel.qml:499
-#: qml/Main.qml:9421 qml/PreferencesPanel.qml:512 qml/PreferencesPanel.qml:1060
-#: qml/PreferencesPanel.qml:2246 qml/SearchPanel.qml:2624
+#: qml/Main.qml:9421 qml/PreferencesPanel.qml:542 qml/PreferencesPanel.qml:1090
+#: qml/PreferencesPanel.qml:2276 qml/SearchPanel.qml:2624
 #: qml/ServerFallbackDialog.qml:143 qml/SharedLocationDialog.qml:163
 #: qml/VehicleSetupDialog.qml:160
 msgid "Cancelar"
 msgstr "Annuler"
 
-#: qml/HelpPanel.qml:24 qml/PreferencesPanel.qml:3082
+#: qml/HelpPanel.qml:24 qml/PreferencesPanel.qml:3112
 msgid "Manual de usuario"
 msgstr "Manuel utilisateur"
 
@@ -507,7 +507,7 @@ msgstr ""
 "Appuyez sur l'icône de corbeille à côté du plan pour le supprimer "
 "définitivement."
 
-#: qml/HelpPanel.qml:114 qml/PreferencesPanel.qml:1452 qml/SearchPanel.qml:906
+#: qml/HelpPanel.qml:114 qml/PreferencesPanel.qml:1482 qml/SearchPanel.qml:906
 msgid "Navegación"
 msgstr "Navigation"
 
@@ -634,7 +634,7 @@ msgstr ""
 "que l'icône de position se déplace en douceur. Configurez-le dans Paramètres "
 "→ Général."
 
-#: qml/HelpPanel.qml:148 qml/PreferencesPanel.qml:1976
+#: qml/HelpPanel.qml:148 qml/PreferencesPanel.qml:2006
 msgid "Velocidad GPS Doppler"
 msgstr "Vitesse GPS Doppler"
 
@@ -835,7 +835,7 @@ msgstr ""
 "détecte automatiquement dans Paramètres → Serveur Valhalla → Détecter le "
 "serveur local."
 
-#: qml/HelpPanel.qml:196 qml/Main.qml:7858 qml/PreferencesPanel.qml:227
+#: qml/HelpPanel.qml:196 qml/Main.qml:7858 qml/PreferencesPanel.qml:257
 #: qml/TourOverlay.qml:117
 msgid "Ajustes"
 msgstr "Paramètres"
@@ -883,7 +883,7 @@ msgstr ""
 "défaut avec le symbole ↺ (par exemple : ↺ 8 m, ↺ 15 s, ↺ act.). Si la valeur "
 "est déjà la valeur par défaut, l'indicateur n'apparaît pas."
 
-#: qml/HelpPanel.qml:204 qml/PreferencesPanel.qml:290
+#: qml/HelpPanel.qml:204 qml/PreferencesPanel.qml:320
 msgid "Restaurar valores por defecto"
 msgstr "Restaurer les valeurs par défaut"
 
@@ -1044,7 +1044,7 @@ msgstr "Créer un compte"
 msgid "Iniciar sesión"
 msgstr "Se connecter"
 
-#: qml/LoginPanel.qml:143 qml/PreferencesPanel.qml:2925
+#: qml/LoginPanel.qml:143 qml/PreferencesPanel.qml:2955
 msgid "Cerrar sesión"
 msgstr "Se déconnecter"
 
@@ -1085,7 +1085,7 @@ msgstr ""
 "Pour vous connecter, vous devez accepter la politique de confidentialité de "
 "Navius."
 
-#: qml/LoginPanel.qml:269 qml/PreferencesPanel.qml:3032
+#: qml/LoginPanel.qml:269 qml/PreferencesPanel.qml:3062
 msgid "Ver política de privacidad"
 msgstr "Voir la politique de confidentialité"
 
@@ -1306,23 +1306,23 @@ msgstr "Erreur du serveur (%1)"
 msgid "A pie"
 msgstr "À pied"
 
-#: qml/Main.qml:2860 qml/PreferencesPanel.qml:484 qml/VehicleSetupDialog.qml:51
+#: qml/Main.qml:2860 qml/PreferencesPanel.qml:514 qml/VehicleSetupDialog.qml:51
 msgid "Coche"
 msgstr "Voiture"
 
-#: qml/Main.qml:2861 qml/PreferencesPanel.qml:485 qml/VehicleSetupDialog.qml:52
+#: qml/Main.qml:2861 qml/PreferencesPanel.qml:515 qml/VehicleSetupDialog.qml:52
 msgid "Moto"
 msgstr "Moto"
 
-#: qml/Main.qml:2862 qml/PreferencesPanel.qml:486 qml/VehicleSetupDialog.qml:53
+#: qml/Main.qml:2862 qml/PreferencesPanel.qml:516 qml/VehicleSetupDialog.qml:53
 msgid "Scooter"
 msgstr "Scooter"
 
-#: qml/Main.qml:2863 qml/PreferencesPanel.qml:487 qml/VehicleSetupDialog.qml:54
+#: qml/Main.qml:2863 qml/PreferencesPanel.qml:517 qml/VehicleSetupDialog.qml:54
 msgid "Camión"
 msgstr "Camion"
 
-#: qml/Main.qml:2864 qml/PreferencesPanel.qml:488 qml/VehicleSetupDialog.qml:55
+#: qml/Main.qml:2864 qml/PreferencesPanel.qml:518 qml/VehicleSetupDialog.qml:55
 msgid "Bicicleta"
 msgstr "Vélo"
 
@@ -1426,19 +1426,19 @@ msgstr "Carte 3D"
 msgid "Mapa"
 msgstr "Carte"
 
-#: qml/Main.qml:6495 qml/PreferencesPanel.qml:102
+#: qml/Main.qml:6495 qml/PreferencesPanel.qml:132
 msgid "Satélite"
 msgstr "Satellite"
 
-#: qml/Main.qml:6496 qml/PreferencesPanel.qml:106
+#: qml/Main.qml:6496 qml/PreferencesPanel.qml:136
 msgid "Claro"
 msgstr "Clair"
 
-#: qml/Main.qml:6497 qml/PreferencesPanel.qml:106
+#: qml/Main.qml:6497 qml/PreferencesPanel.qml:136
 msgid "Vivo"
 msgstr "Vif"
 
-#: qml/Main.qml:6499 qml/PreferencesPanel.qml:107 qml/PreferencesPanel.qml:422
+#: qml/Main.qml:6499 qml/PreferencesPanel.qml:137 qml/PreferencesPanel.qml:452
 msgid "Noche"
 msgstr "Nuit"
 
@@ -1446,7 +1446,7 @@ msgstr "Nuit"
 msgid "Alerta"
 msgstr "Alerte"
 
-#: qml/Main.qml:6821 qml/PreferencesPanel.qml:101 qml/PreferencesPanel.qml:422
+#: qml/Main.qml:6821 qml/PreferencesPanel.qml:131 qml/PreferencesPanel.qml:452
 msgid "Auto"
 msgstr "Auto"
 
@@ -1470,7 +1470,7 @@ msgstr "Silence"
 msgid "Compartiendo"
 msgstr "Partage en cours"
 
-#: qml/Main.qml:7679 qml/PreferencesPanel.qml:2093
+#: qml/Main.qml:7679 qml/PreferencesPanel.qml:2123
 msgid "Grabando"
 msgstr "Enregistrement"
 
@@ -1518,7 +1518,7 @@ msgstr "Connexion"
 msgid "Mensajes"
 msgstr "Messages"
 
-#: qml/Main.qml:7922 qml/PreferencesPanel.qml:3052
+#: qml/Main.qml:7922 qml/PreferencesPanel.qml:3082
 msgid "Ayuda"
 msgstr "Aide"
 
@@ -1530,7 +1530,7 @@ msgstr "Guide"
 msgid "Bloq. Mapa"
 msgstr "Bloq. Carte"
 
-#: qml/Main.qml:7974 qml/PreferencesPanel.qml:3184
+#: qml/Main.qml:7974 qml/PreferencesPanel.qml:3214
 msgid "Debug"
 msgstr "Debug"
 
@@ -1550,7 +1550,7 @@ msgstr "Reprendre"
 msgid "Pausar sim"
 msgstr "Pause sim"
 
-#: qml/Main.qml:8051 qml/PreferencesPanel.qml:1864
+#: qml/Main.qml:8051 qml/PreferencesPanel.qml:1894
 msgid "Suavizado GPS"
 msgstr "Lissage GPS"
 
@@ -1784,64 +1784,64 @@ msgstr "GPS imprécis. Simulation du trajet."
 msgid "Cargando mapa…"
 msgstr "Chargement de la carte…"
 
-#: qml/Main.qml:10915 qml/SharedLocationDialog.qml:61
+#: qml/Main.qml:10943 qml/SharedLocationDialog.qml:61
 msgid "Ubicación compartida"
 msgstr "Lieu partagé"
 
-#: qml/Main.qml:11033
+#: qml/Main.qml:11061
 msgid "Google Maps no disponible: faltan qt6-qtdeclarative y qt6-qtwebengine"
 msgstr ""
 "Google Maps indisponible : qt6-qtdeclarative et qt6-qtwebengine manquent"
 
-#: qml/Main.qml:11048
+#: qml/Main.qml:11076
 msgid "Busca un lugar en el mapa"
 msgstr "Cherchez un lieu sur la carte"
 
-#: qml/Main.qml:11049
+#: qml/Main.qml:11077
 msgid "Detectando coordenadas…"
 msgstr "Détection des coordonnées…"
 
-#: qml/Main.qml:11050
+#: qml/Main.qml:11078
 msgid "Usar este destino"
 msgstr "Utiliser cette destination"
 
-#: qml/Main.qml:11057
+#: qml/Main.qml:11085
 msgid "No se pudo abrir el visor de Google Maps"
 msgstr "Impossible d'ouvrir le visualiseur Google Maps"
 
-#: qml/Main.qml:11169
+#: qml/Main.qml:11197
 msgid "¿Has llegado a"
 msgstr "Êtes-vous arrivé à"
 
-#: qml/Main.qml:11170
+#: qml/Main.qml:11198
 msgid "el destino"
 msgstr "la destination"
 
-#: qml/Main.qml:11179
+#: qml/Main.qml:11207
 msgid "Sí, he llegado"
 msgstr "Oui, je suis arrivé"
 
-#: qml/Main.qml:11190
+#: qml/Main.qml:11218
 msgid "Todavía no"
 msgstr "Pas encore"
 
-#: qml/Main.qml:11222
+#: qml/Main.qml:11250
 msgid "Tareas pendientes"
 msgstr "Tâches en attente"
 
-#: qml/Main.qml:11231
+#: qml/Main.qml:11259
 msgid "Abrir"
 msgstr "Ouvrir"
 
-#: qml/Main.qml:11272
+#: qml/Main.qml:11300
 msgid "🅿 ¿Guardar aparcamiento aquí?"
 msgstr "🅿 Enregistrer le stationnement ici ?"
 
-#: qml/Main.qml:11281 qml/PreferencesPanel.qml:1070 qml/SearchPanel.qml:2635
+#: qml/Main.qml:11309 qml/PreferencesPanel.qml:1100 qml/SearchPanel.qml:2635
 msgid "Guardar"
 msgstr "Enregistrer"
 
-#: qml/Main.qml:11290
+#: qml/Main.qml:11318
 msgid "🅿 Aparcamiento guardado"
 msgstr "🅿 Stationnement enregistré"
 
@@ -2152,388 +2152,392 @@ msgstr "véhicule"
 msgid "Navegar"
 msgstr "Naviguer"
 
-#: qml/PreferencesPanel.qml:53
+#: qml/PreferencesPanel.qml:78
 #, fuzzy
 msgid "Canal no disponible"
 msgstr "non disponible"
 
-#: qml/PreferencesPanel.qml:54
+#: qml/PreferencesPanel.qml:79
 msgid "Escucha cerrada"
 msgstr ""
 
-#: qml/PreferencesPanel.qml:56
+#: qml/PreferencesPanel.qml:81
 msgid "Sin pares emparejados"
 msgstr ""
 
-#: qml/PreferencesPanel.qml:57
+#: qml/PreferencesPanel.qml:82
 msgid "%1 par(es) emparejados"
 msgstr ""
 
-#: qml/PreferencesPanel.qml:59
+#: qml/PreferencesPanel.qml:87
+msgid "sesión reservada a un par caído (30 s)"
+msgstr ""
+
+#: qml/PreferencesPanel.qml:88
 msgid "sesión en curso"
 msgstr ""
 
-#: qml/PreferencesPanel.qml:60
+#: qml/PreferencesPanel.qml:90
 #, fuzzy
 msgid "sin sesión"
 msgstr "Se connecter"
 
-#: qml/PreferencesPanel.qml:107
+#: qml/PreferencesPanel.qml:137
 msgid "Fiord"
 msgstr "Fiord"
 
-#: qml/PreferencesPanel.qml:288
+#: qml/PreferencesPanel.qml:318
 msgid "Restaurado"
 msgstr "Restauré"
 
-#: qml/PreferencesPanel.qml:289 qml/PreferencesPanel.qml:1393
-#: qml/PreferencesPanel.qml:1423 qml/PreferencesPanel.qml:2115
-#: qml/PreferencesPanel.qml:2792
+#: qml/PreferencesPanel.qml:319 qml/PreferencesPanel.qml:1423
+#: qml/PreferencesPanel.qml:1453 qml/PreferencesPanel.qml:2145
+#: qml/PreferencesPanel.qml:2822
 msgid "Toca de nuevo para confirmar"
 msgstr "Touchez à nouveau pour confirmer"
 
-#: qml/PreferencesPanel.qml:367
+#: qml/PreferencesPanel.qml:397
 msgid "Nivel de opciones"
 msgstr "Niveau d'options"
 
-#: qml/PreferencesPanel.qml:370
+#: qml/PreferencesPanel.qml:400
 msgid "Mínimo"
 msgstr "Minimum"
 
-#: qml/PreferencesPanel.qml:370
+#: qml/PreferencesPanel.qml:400
 msgid "Medio"
 msgstr "Moyen"
 
-#: qml/PreferencesPanel.qml:370
+#: qml/PreferencesPanel.qml:400
 msgid "Avanzado"
 msgstr "Avancé"
 
-#: qml/PreferencesPanel.qml:387
+#: qml/PreferencesPanel.qml:417
 msgid "Ajustes rápidos"
 msgstr "Paramètres rapides"
 
-#: qml/PreferencesPanel.qml:417
+#: qml/PreferencesPanel.qml:447
 msgid "Modo de luz"
 msgstr "Mode d'éclairage"
 
-#: qml/PreferencesPanel.qml:422
+#: qml/PreferencesPanel.qml:452
 msgid "Día"
 msgstr "Jour"
 
-#: qml/PreferencesPanel.qml:449
+#: qml/PreferencesPanel.qml:479
 msgid "Estilo de mapa"
 msgstr "Style de carte"
 
-#: qml/PreferencesPanel.qml:499
+#: qml/PreferencesPanel.qml:529
 msgid "Vehículos"
 msgstr "Véhicules"
 
-#: qml/PreferencesPanel.qml:512
+#: qml/PreferencesPanel.qml:542
 msgid "+ Añadir"
 msgstr "+ Ajouter"
 
-#: qml/PreferencesPanel.qml:578 qml/PreferencesPanel.qml:4076
+#: qml/PreferencesPanel.qml:608 qml/PreferencesPanel.qml:4163
 msgid "Borrar"
 msgstr "Supprimer"
 
-#: qml/PreferencesPanel.qml:594
+#: qml/PreferencesPanel.qml:624
 msgid "Sí"
 msgstr "Oui"
 
-#: qml/PreferencesPanel.qml:610 qml/PreferencesPanel.qml:1484
-#: qml/PreferencesPanel.qml:1514
+#: qml/PreferencesPanel.qml:640 qml/PreferencesPanel.qml:1514
+#: qml/PreferencesPanel.qml:1544
 msgid "No"
 msgstr "Non"
 
-#: qml/PreferencesPanel.qml:633 qml/VehicleSetupDialog.qml:93
+#: qml/PreferencesPanel.qml:663 qml/VehicleSetupDialog.qml:93
 msgid "Nombre"
 msgstr "Nom"
 
-#: qml/PreferencesPanel.qml:645 qml/PreferencesPanel.qml:689
+#: qml/PreferencesPanel.qml:675 qml/PreferencesPanel.qml:719
 #: qml/VehicleSetupDialog.qml:149
 msgid "Mi vehículo"
 msgstr "Mon véhicule"
 
-#: qml/PreferencesPanel.qml:650 qml/VehicleSetupDialog.qml:110
+#: qml/PreferencesPanel.qml:680 qml/VehicleSetupDialog.qml:110
 msgid "Tipo"
 msgstr "Type"
 
-#: qml/PreferencesPanel.qml:676
+#: qml/PreferencesPanel.qml:706
 msgid "Crear vehículo"
 msgstr "Créer un véhicule"
 
-#: qml/PreferencesPanel.qml:707
+#: qml/PreferencesPanel.qml:737
 msgid "General"
 msgstr "Général"
 
-#: qml/PreferencesPanel.qml:738
+#: qml/PreferencesPanel.qml:768
 msgid "Tamaño de texto"
 msgstr "Taille du texte"
 
-#: qml/PreferencesPanel.qml:773
+#: qml/PreferencesPanel.qml:803
 msgid "Escala de interfaz"
 msgstr "Échelle de l'interface"
 
-#: qml/PreferencesPanel.qml:790
+#: qml/PreferencesPanel.qml:820
 msgid "Se aplica al reiniciar la aplicación"
 msgstr "Appliqué au redémarrage de l'application"
 
-#: qml/PreferencesPanel.qml:806
+#: qml/PreferencesPanel.qml:836
 msgid "Sistema de medidas"
 msgstr "Système de mesures"
 
-#: qml/PreferencesPanel.qml:809
+#: qml/PreferencesPanel.qml:839
 msgid "Métrico"
 msgstr "Métrique"
 
-#: qml/PreferencesPanel.qml:809
+#: qml/PreferencesPanel.qml:839
 msgid "Imperial"
 msgstr "Impérial"
 
-#: qml/PreferencesPanel.qml:825
+#: qml/PreferencesPanel.qml:855
 msgid "Mostrar novedades al inicio"
 msgstr "Afficher les nouveautés au démarrage"
 
-#: qml/PreferencesPanel.qml:828
+#: qml/PreferencesPanel.qml:858
 msgid "Pantalla de cambios en cada deploy"
 msgstr "Écran des changements à chaque mise à jour"
 
-#: qml/PreferencesPanel.qml:849 qml/PreferencesPanel.qml:892
+#: qml/PreferencesPanel.qml:879 qml/PreferencesPanel.qml:922
 msgid "Servidor de rutas"
 msgstr "Serveur d'itinéraires"
 
-#: qml/PreferencesPanel.qml:906
+#: qml/PreferencesPanel.qml:936
 msgid "Preferir OSM Scout Server si disponible"
 msgstr "Préférer OSM Scout Server si disponible"
 
-#: qml/PreferencesPanel.qml:907
+#: qml/PreferencesPanel.qml:937
 msgid "Enrutamiento offline · se detecta al arrancar"
 msgstr "Routage hors ligne · détecté au démarrage"
 
-#: qml/PreferencesPanel.qml:923
+#: qml/PreferencesPanel.qml:953
 msgid "✓ activo · puerto 8553 · offline"
 msgstr "✓ actif · port 8553 · hors ligne"
 
-#: qml/PreferencesPanel.qml:924
+#: qml/PreferencesPanel.qml:954
 msgid "✗ no detectado · puerto 8553"
 msgstr "✗ non détecté · port 8553"
 
-#: qml/PreferencesPanel.qml:932
+#: qml/PreferencesPanel.qml:962
 msgid "Detectar"
 msgstr "Détecter"
 
-#: qml/PreferencesPanel.qml:950
+#: qml/PreferencesPanel.qml:980
 msgid "Servidor Navius"
 msgstr "Serveur Navius"
 
-#: qml/PreferencesPanel.qml:1015
+#: qml/PreferencesPanel.qml:1045
 msgid "Añadir servidor"
 msgstr "Ajouter serveur"
 
-#: qml/PreferencesPanel.qml:1028
+#: qml/PreferencesPanel.qml:1058
 msgid "Nombre (ej. Mi servidor)"
 msgstr "Nom (ex. Mon serveur)"
 
-#: qml/PreferencesPanel.qml:1105
+#: qml/PreferencesPanel.qml:1135
 msgid "Mapa online"
 msgstr "Carte en ligne"
 
-#: qml/PreferencesPanel.qml:1151
+#: qml/PreferencesPanel.qml:1181
 msgid "Servidor de tiles"
 msgstr "Serveur de tuiles"
 
-#: qml/PreferencesPanel.qml:1197 qml/PreferencesPanel.qml:1287
+#: qml/PreferencesPanel.qml:1227 qml/PreferencesPanel.qml:1317
 msgid "Externo"
 msgstr "Externe"
 
-#: qml/PreferencesPanel.qml:1216
+#: qml/PreferencesPanel.qml:1246
 msgid "Tema de día"
 msgstr "Thème de jour"
 
-#: qml/PreferencesPanel.qml:1241
+#: qml/PreferencesPanel.qml:1271
 msgid "Servidor de POIs y radares"
 msgstr "Serveur de POIs et radars"
 
-#: qml/PreferencesPanel.qml:1306
+#: qml/PreferencesPanel.qml:1336
 msgid "Sin internet"
 msgstr "Sans internet"
 
-#: qml/PreferencesPanel.qml:1325
+#: qml/PreferencesPanel.qml:1355
 msgid "Caché"
 msgstr "Cache"
 
-#: qml/PreferencesPanel.qml:1362
+#: qml/PreferencesPanel.qml:1392
 msgid "Espacio máximo en disco"
 msgstr "Espace disque maximum"
 
-#: qml/PreferencesPanel.qml:1392 qml/PreferencesPanel.qml:1422
-#: qml/PreferencesPanel.qml:2791
+#: qml/PreferencesPanel.qml:1422 qml/PreferencesPanel.qml:1452
+#: qml/PreferencesPanel.qml:2821
 msgid "Caché eliminada"
 msgstr "Cache supprimé"
 
-#: qml/PreferencesPanel.qml:1394
+#: qml/PreferencesPanel.qml:1424
 msgid "Limpiar caché de mapas"
 msgstr "Vider le cache des cartes"
 
-#: qml/PreferencesPanel.qml:1424
+#: qml/PreferencesPanel.qml:1454
 msgid "Limpiar caché Google Maps"
 msgstr "Vider le cache Google Maps"
 
-#: qml/PreferencesPanel.qml:1480
+#: qml/PreferencesPanel.qml:1510
 msgid "Sonido de alertas"
 msgstr "Son des alertes"
 
-#: qml/PreferencesPanel.qml:1484 qml/PreferencesPanel.qml:1514
-#: qml/PreferencesPanel.qml:2356
+#: qml/PreferencesPanel.qml:1514 qml/PreferencesPanel.qml:1544
+#: qml/PreferencesPanel.qml:2386
 msgid "Voz"
 msgstr "Voix"
 
-#: qml/PreferencesPanel.qml:1484 qml/PreferencesPanel.qml:1514
+#: qml/PreferencesPanel.qml:1514 qml/PreferencesPanel.qml:1544
 msgid "Pitido"
 msgstr "Bip"
 
-#: qml/PreferencesPanel.qml:1510
+#: qml/PreferencesPanel.qml:1540
 msgid "Sonido de indicaciones"
 msgstr "Son des instructions"
 
-#: qml/PreferencesPanel.qml:1537
+#: qml/PreferencesPanel.qml:1567
 msgid "Radares fijos"
 msgstr "Radars fixes"
 
-#: qml/PreferencesPanel.qml:1540
+#: qml/PreferencesPanel.qml:1570
 msgid "Iconos y alertas de radares de velocidad fijos"
 msgstr "Icônes et alertes des radars fixes"
 
-#: qml/PreferencesPanel.qml:1557
+#: qml/PreferencesPanel.qml:1587
 msgid "Radares de tramo"
 msgstr "Radars de tronçon"
 
-#: qml/PreferencesPanel.qml:1560
+#: qml/PreferencesPanel.qml:1590
 msgid "Zonas de control de velocidad media + barra de progreso"
 msgstr "Zones de contrôle de vitesse moyenne + barre de progression"
 
-#: qml/PreferencesPanel.qml:1578
+#: qml/PreferencesPanel.qml:1608
 msgid "Aviso de exceso de velocidad"
 msgstr "Alerte excès de vitesse"
 
-#: qml/PreferencesPanel.qml:1581
+#: qml/PreferencesPanel.qml:1611
 msgid "Parpadeo al superar el límite"
 msgstr "Clignotement au dépassement de la limite"
 
-#: qml/PreferencesPanel.qml:1602
+#: qml/PreferencesPanel.qml:1632
 msgid "Margen exceso de velocidad"
 msgstr "Marge excès de vitesse"
 
-#: qml/PreferencesPanel.qml:1606
+#: qml/PreferencesPanel.qml:1636
 msgid "Sin margen"
 msgstr "Sans marge"
 
-#: qml/PreferencesPanel.qml:1626
+#: qml/PreferencesPanel.qml:1656
 msgid "Zoom automático"
 msgstr "Zoom automatique"
 
-#: qml/PreferencesPanel.qml:1629
+#: qml/PreferencesPanel.qml:1659
 msgid "Ajusta el zoom según la velocidad"
 msgstr "Ajuste le zoom selon la vitesse"
 
-#: qml/PreferencesPanel.qml:1653
+#: qml/PreferencesPanel.qml:1683
 msgid "Anticipación zoom automático"
 msgstr "Anticipation zoom automatique"
 
-#: qml/PreferencesPanel.qml:1662
+#: qml/PreferencesPanel.qml:1692
 msgid ""
 "Ajuste de zoom automático para que se vea al menos la distancia a recorrer "
 "en este tiempo"
 msgstr ""
 "Zoom automatique pour afficher au moins la distance à parcourir dans ce délai"
 
-#: qml/PreferencesPanel.qml:1682
+#: qml/PreferencesPanel.qml:1712
 msgid "Ajustar movimiento a ruta"
 msgstr "Adapter le mouvement à l'itinéraire"
 
-#: qml/PreferencesPanel.qml:1685
+#: qml/PreferencesPanel.qml:1715
 msgid "Zoom según velocidades Valhalla de los tramos por delante"
 msgstr "Zoom selon les vitesses Valhalla des tronçons à venir"
 
-#: qml/PreferencesPanel.qml:1709
+#: qml/PreferencesPanel.qml:1739
 msgid "Anticipación giro de ruta"
 msgstr "Anticipation du virage"
 
-#: qml/PreferencesPanel.qml:1718
+#: qml/PreferencesPanel.qml:1748
 msgid "Segundos de ruta por delante para anticipar el giro del mapa"
 msgstr "Secondes d'itinéraire à anticiper pour la rotation de la carte"
 
-#: qml/PreferencesPanel.qml:1744
+#: qml/PreferencesPanel.qml:1774
 msgid "Ángulo máximo de giro predictivo"
 msgstr "Angle maximal de virage prédictif"
 
-#: qml/PreferencesPanel.qml:1753
+#: qml/PreferencesPanel.qml:1783
 msgid "Máximo desvío angular del mapa respecto al heading real en modo giro"
 msgstr ""
 "Écart angulaire maximal de la carte par rapport au cap réel en mode virage"
 
-#: qml/PreferencesPanel.qml:1773
+#: qml/PreferencesPanel.qml:1803
 msgid "Ajuste de posición a la ruta"
 msgstr "Ajustement de position sur l'itinéraire"
 
-#: qml/PreferencesPanel.qml:1776
+#: qml/PreferencesPanel.qml:1806
 msgid "Centrar el vehículo sobre el shape de la ruta"
 msgstr "Centrer le véhicule sur le tracé de l'itinéraire"
 
-#: qml/PreferencesPanel.qml:1800
+#: qml/PreferencesPanel.qml:1830
 msgid "Distancia máxima de ajuste"
 msgstr "Distance maximale d'ajustement"
 
-#: qml/PreferencesPanel.qml:1809
+#: qml/PreferencesPanel.qml:1839
 msgid ""
 "Ajustar posición visual si el GPS está a menos de esta distancia de la ruta"
 msgstr ""
 "Ajuster la position visuelle si le GPS est à moins de cette distance de "
 "l'itinéraire"
 
-#: qml/PreferencesPanel.qml:1835
+#: qml/PreferencesPanel.qml:1865
 msgid "Desvío para recalcular ruta"
 msgstr "Écart pour recalculer l'itinéraire"
 
-#: qml/PreferencesPanel.qml:1844
+#: qml/PreferencesPanel.qml:1874
 msgid "Distancia fuera de la ruta antes de recalcular"
 msgstr "Distance hors itinéraire avant recalcul"
 
-#: qml/PreferencesPanel.qml:1867
+#: qml/PreferencesPanel.qml:1897
 msgid "Suavizar el movimiento del vehículo y el mapa entre ticks GPS"
 msgstr "Lisser le mouvement du véhicule et de la carte entre les ticks GPS"
 
-#: qml/PreferencesPanel.qml:1888
+#: qml/PreferencesPanel.qml:1918
 msgid "Frecuencia de suavizado"
 msgstr "Fréquence de lissage"
 
-#: qml/PreferencesPanel.qml:1913
+#: qml/PreferencesPanel.qml:1943
 msgid "Slider de zoom"
 msgstr "Curseur de zoom"
 
-#: qml/PreferencesPanel.qml:1916
+#: qml/PreferencesPanel.qml:1946
 msgid "Barra lateral para ajustar el zoom"
 msgstr "Barre latérale pour régler le zoom"
 
-#: qml/PreferencesPanel.qml:1934
+#: qml/PreferencesPanel.qml:1964
 msgid "Inhibir suspensión de pantalla"
 msgstr "Empêcher la mise en veille de l'écran"
 
-#: qml/PreferencesPanel.qml:1937
+#: qml/PreferencesPanel.qml:1967
 msgid "Mantiene la pantalla encendida mientras la app está abierta"
 msgstr "Maintient l'écran allumé pendant que l'app est ouverte"
 
-#: qml/PreferencesPanel.qml:1955
+#: qml/PreferencesPanel.qml:1985
 msgid "Mostrar velocidad máxima de la vía"
 msgstr "Afficher la vitesse limite de la voie"
 
-#: qml/PreferencesPanel.qml:1958
+#: qml/PreferencesPanel.qml:1988
 msgid "Fuente no fiable (OSM/Valhalla). Solo activa si hay radar comunitario"
 msgstr ""
 "Source peu fiable (OSM/Valhalla). Activer uniquement s'il y a un radar "
 "communautaire"
 
-#: qml/PreferencesPanel.qml:1979
+#: qml/PreferencesPanel.qml:2009
 msgid ""
 "Usa la velocidad Doppler del chip GPS en vez de calcularla por diferencia de "
 "posiciones. Más precisa a baja velocidad y en aceleraciones. Desactiva si "
@@ -2543,390 +2547,412 @@ msgstr ""
 "de positions. Plus précise à basse vitesse et en accélération. Désactiver si "
 "des vitesses erratiques sont constatées."
 
-#: qml/PreferencesPanel.qml:2001
+#: qml/PreferencesPanel.qml:2031
 msgid "Grabación de rutas"
 msgstr "Enregistrement des itinéraires"
 
-#: qml/PreferencesPanel.qml:2061
+#: qml/PreferencesPanel.qml:2091
 msgid "✓ GPX: %1"
 msgstr "✓ GPX : %1"
 
-#: qml/PreferencesPanel.qml:2062
+#: qml/PreferencesPanel.qml:2092
 msgid "✗ Error al exportar"
 msgstr "✗ Erreur lors de l'export"
 
-#: qml/PreferencesPanel.qml:2089
+#: qml/PreferencesPanel.qml:2119
 msgid "Grabación GPS"
 msgstr "Enregistrement GPS"
 
-#: qml/PreferencesPanel.qml:2094
+#: qml/PreferencesPanel.qml:2124
 msgid "Grabando…"
 msgstr "Enregistrement…"
 
-#: qml/PreferencesPanel.qml:2095
+#: qml/PreferencesPanel.qml:2125
 msgid "Graba posición y velocidad"
 msgstr "Enregistre position et vitesse"
 
-#: qml/PreferencesPanel.qml:2114
+#: qml/PreferencesPanel.qml:2144
 msgid "Rutas eliminadas"
 msgstr "Trajets supprimés"
 
-#: qml/PreferencesPanel.qml:2116
+#: qml/PreferencesPanel.qml:2146
 msgid "Borrar todas las rutas grabadas"
 msgstr "Supprimer tous les trajets enregistrés"
 
-#: qml/PreferencesPanel.qml:2136
+#: qml/PreferencesPanel.qml:2166
 msgid "Rutas grabadas"
 msgstr "Trajets enregistrés"
 
-#: qml/PreferencesPanel.qml:2147
+#: qml/PreferencesPanel.qml:2177
 msgid "Ninguna ruta grabada aún"
 msgstr "Aucun trajet enregistré"
 
-#: qml/PreferencesPanel.qml:2176
+#: qml/PreferencesPanel.qml:2206
 msgid "con ruta"
 msgstr "avec itinéraire"
 
-#: qml/PreferencesPanel.qml:2187
+#: qml/PreferencesPanel.qml:2217
 msgid "Simular"
 msgstr "Simuler"
 
-#: qml/PreferencesPanel.qml:2195
+#: qml/PreferencesPanel.qml:2225
 msgid "GPS crudo"
 msgstr "GPS brut"
 
-#: qml/PreferencesPanel.qml:2251
+#: qml/PreferencesPanel.qml:2281
 msgid "Eliminar"
 msgstr "Supprimer"
 
-#: qml/PreferencesPanel.qml:2285
+#: qml/PreferencesPanel.qml:2315
 msgid "OK"
 msgstr "OK"
 
-#: qml/PreferencesPanel.qml:2443
+#: qml/PreferencesPanel.qml:2473
 msgid "Idioma de voz"
 msgstr "Langue vocale"
 
-#: qml/PreferencesPanel.qml:2448
+#: qml/PreferencesPanel.qml:2478
 msgid "Sistema"
 msgstr "Système"
 
-#: qml/PreferencesPanel.qml:2475
+#: qml/PreferencesPanel.qml:2505
 msgid "Voz Piper"
 msgstr "Voix Piper"
 
-#: qml/PreferencesPanel.qml:2486 qml/PreferencesPanel.qml:2554
-#: qml/PreferencesPanel.qml:2623
+#: qml/PreferencesPanel.qml:2516 qml/PreferencesPanel.qml:2584
+#: qml/PreferencesPanel.qml:2653
 msgid "Automático"
 msgstr "Automatique"
 
-#: qml/PreferencesPanel.qml:2543
+#: qml/PreferencesPanel.qml:2573
 msgid "Voz PicoTTS"
 msgstr "Voix PicoTTS"
 
-#: qml/PreferencesPanel.qml:2612
+#: qml/PreferencesPanel.qml:2642
 msgid "Voz espeak-ng"
 msgstr "Voix espeak-ng"
 
-#: qml/PreferencesPanel.qml:2686
+#: qml/PreferencesPanel.qml:2716
 msgid "Procesando voz…"
 msgstr "Traitement vocal…"
 
-#: qml/PreferencesPanel.qml:2696
+#: qml/PreferencesPanel.qml:2726
 msgid "Motor TTS"
 msgstr "Moteur TTS"
 
-#: qml/PreferencesPanel.qml:2775
+#: qml/PreferencesPanel.qml:2805
 msgid "Gestionar voces TTS"
 msgstr "Gérer les voix TTS"
 
-#: qml/PreferencesPanel.qml:2793
+#: qml/PreferencesPanel.qml:2823
 msgid "Limpiar caché audio en ruta"
 msgstr "Vider le cache audio de l'itinéraire"
 
-#: qml/PreferencesPanel.qml:2820
+#: qml/PreferencesPanel.qml:2850
 msgid "Media"
 msgstr "Moyen"
 
-#: qml/PreferencesPanel.qml:2852
+#: qml/PreferencesPanel.qml:2882
 msgid "Volumen al hablar"
 msgstr "Volume lors des instructions"
 
-#: qml/PreferencesPanel.qml:2879
+#: qml/PreferencesPanel.qml:2909
 msgid "Cuenta Navius"
 msgstr "Compte Navius"
 
-#: qml/PreferencesPanel.qml:2908
+#: qml/PreferencesPanel.qml:2938
 msgid "No identificado"
 msgstr "Non connecté"
 
-#: qml/PreferencesPanel.qml:2925
+#: qml/PreferencesPanel.qml:2955
 msgid "Iniciar sesión / Registro"
 msgstr "Connexion / Inscription"
 
-#: qml/PreferencesPanel.qml:2954
+#: qml/PreferencesPanel.qml:2984
 msgid "Privacidad"
 msgstr "Confidentialité"
 
-#: qml/PreferencesPanel.qml:2984
+#: qml/PreferencesPanel.qml:3014
 msgid "Política de privacidad aceptada"
 msgstr "Politique de confidentialité acceptée"
 
-#: qml/PreferencesPanel.qml:2985
+#: qml/PreferencesPanel.qml:3015
 msgid "Política de privacidad no aceptada"
 msgstr "Politique de confidentialité non acceptée"
 
-#: qml/PreferencesPanel.qml:3003
+#: qml/PreferencesPanel.qml:3033
 msgid "Retirar consentimiento"
 msgstr "Retirer le consentement"
 
-#: qml/PreferencesPanel.qml:3004
+#: qml/PreferencesPanel.qml:3034
 msgid "Aceptar política de privacidad"
 msgstr "Accepter la politique de confidentialité"
 
-#: qml/PreferencesPanel.qml:3105
+#: qml/PreferencesPanel.qml:3135
 msgid "Abrir asistente"
 msgstr "Ouvrir l'assistant"
 
-#: qml/PreferencesPanel.qml:3127
+#: qml/PreferencesPanel.qml:3157
 msgid "Mostrar asistente al inicio"
 msgstr "Afficher l'assistant au démarrage"
 
-#: qml/PreferencesPanel.qml:3160
+#: qml/PreferencesPanel.qml:3190
 msgid "Acerca de…"
 msgstr "À propos…"
 
-#: qml/PreferencesPanel.qml:3218
+#: qml/PreferencesPanel.qml:3248
 msgid "Modo Debug"
 msgstr "Mode Debug"
 
-#: qml/PreferencesPanel.qml:3221
+#: qml/PreferencesPanel.qml:3251
 msgid "Sim GPS, POI"
 msgstr "Sim GPS, POI"
 
-#: qml/PreferencesPanel.qml:3252
+#: qml/PreferencesPanel.qml:3282
 msgid "Activar trazas y TUI"
 msgstr "Activer les traces et TUI"
 
-#: qml/PreferencesPanel.qml:3255
+#: qml/PreferencesPanel.qml:3285
 msgid "net_debug.log · tts_debug.log · piper_limit.log · control remoto"
 msgstr "net_debug.log · tts_debug.log · piper_limit.log · contrôle distant"
 
-#: qml/PreferencesPanel.qml:3276
+#: qml/PreferencesPanel.qml:3306
 msgid "Simulación GPS"
 msgstr "Simulation GPS"
 
-#: qml/PreferencesPanel.qml:3279
+#: qml/PreferencesPanel.qml:3309
 msgid "Muntaner → Gran Via (Barcelona)"
 msgstr "Muntaner → Gran Via (Barcelona)"
 
-#: qml/PreferencesPanel.qml:3279
+#: qml/PreferencesPanel.qml:3309
 msgid "Sustituye al GPS real para pruebas en interior"
 msgstr "Remplace le GPS réel pour les tests en intérieur"
 
-#: qml/PreferencesPanel.qml:3310
+#: qml/PreferencesPanel.qml:3340
 #, fuzzy
 msgid "Sim GPS real"
 msgstr "Sim GPS"
 
-#: qml/PreferencesPanel.qml:3313
+#: qml/PreferencesPanel.qml:3343
 msgid ""
 "Fuente GPS del diseñador por canal cifrado · requiere emparejamiento "
 "(próximo paso)"
 msgstr ""
 
-#: qml/PreferencesPanel.qml:3314
+#: qml/PreferencesPanel.qml:3344
 msgid ""
 "Al activarla se suelta el GPS del dispositivo; al desactivarla en plena "
 "sesión, la sesión termina y el control vuelve al hardware."
 msgstr ""
 
-#: qml/PreferencesPanel.qml:3353
+#: qml/PreferencesPanel.qml:3383
 msgid "Fuente: diseñador"
 msgstr ""
 
-#: qml/PreferencesPanel.qml:3361
+#: qml/PreferencesPanel.qml:3391
 msgid "La variable de entorno fija esta sesión sin simulador"
 msgstr ""
 
-#: qml/PreferencesPanel.qml:3389
+#: qml/PreferencesPanel.qml:3419
 msgid "Canal con el diseñador"
 msgstr ""
 
-#: qml/PreferencesPanel.qml:3398
+#: qml/PreferencesPanel.qml:3428
 msgid "Escucha cifrada en 47654 · solo red local · se apaga con «Sim GPS real»"
 msgstr ""
 
-#: qml/PreferencesPanel.qml:3436
+#: qml/PreferencesPanel.qml:3466
 msgid "Emparejar"
 msgstr ""
 
-#: qml/PreferencesPanel.qml:3458
+#: qml/PreferencesPanel.qml:3488
 #, fuzzy
 msgid "Revocar todos"
 msgstr "Tout supprimer"
 
-#: qml/PreferencesPanel.qml:3499
+#: qml/PreferencesPanel.qml:3529
 msgid "Vence en %1 s · un solo intento"
 msgstr ""
 
-#: qml/PreferencesPanel.qml:3519
+#: qml/PreferencesPanel.qml:3549
+msgid "Reloj de sesión: offset %1 ms · RTT %2 ms (%3 de %4)"
+msgstr ""
+
+#: qml/PreferencesPanel.qml:3564
+msgid ""
+"El panel no pudo leer el estado del canal: las cifras de reloj y cola no son "
+"una medición."
+msgstr ""
+
+#: qml/PreferencesPanel.qml:3576
+msgid "Cola de emisión: %1 B pendientes · %2 descartados · desfase %3 ms"
+msgstr ""
+
+#: qml/PreferencesPanel.qml:3580
+msgid " · %1 B ya en el cable"
+msgstr ""
+
+#: qml/PreferencesPanel.qml:3582
+msgid " · tel_dropped %1"
+msgstr ""
+
+#: qml/PreferencesPanel.qml:3606
 msgid "Tu huella"
 msgstr ""
 
-#: qml/PreferencesPanel.qml:3538
+#: qml/PreferencesPanel.qml:3625
 msgid "le falta la clave: empareja de nuevo"
 msgstr ""
 
-#: qml/PreferencesPanel.qml:3545
+#: qml/PreferencesPanel.qml:3632
 msgid "Revocar"
 msgstr ""
 
-#: qml/PreferencesPanel.qml:3570
+#: qml/PreferencesPanel.qml:3657
 msgid "Ruta de simulación"
 msgstr "Itinéraire de simulation"
 
-#: qml/PreferencesPanel.qml:3589
+#: qml/PreferencesPanel.qml:3676
 msgid "Aplicar ruta"
 msgstr "Appliquer l'itinéraire"
 
-#: qml/PreferencesPanel.qml:3596
+#: qml/PreferencesPanel.qml:3683
 msgid "Grabaciones en sim"
 msgstr "Enregistrements en sim"
 
-#: qml/PreferencesPanel.qml:3645
+#: qml/PreferencesPanel.qml:3732
 msgid "Señal perdida (simulado)"
 msgstr "Signal perdu (simulé)"
 
-#: qml/PreferencesPanel.qml:3645
+#: qml/PreferencesPanel.qml:3732
 msgid "Perder señal GPS"
 msgstr "Perdre le signal GPS"
 
-#: qml/PreferencesPanel.qml:3648
+#: qml/PreferencesPanel.qml:3735
 msgid "El vehículo sigue avanzando internamente"
 msgstr "Le véhicule continue d'avancer en interne"
 
-#: qml/PreferencesPanel.qml:3649
+#: qml/PreferencesPanel.qml:3736
 msgid "Simula túnel o zona sin cobertura"
 msgstr "Simule un tunnel ou zone sans couverture"
 
-#: qml/PreferencesPanel.qml:3667
+#: qml/PreferencesPanel.qml:3754
 msgid "Deslizable posición en ruta sim"
 msgstr "Position glissable sur itinéraire sim"
 
-#: qml/PreferencesPanel.qml:3670
+#: qml/PreferencesPanel.qml:3757
 msgid "Desplegable lateral para mover la posición GPS simulada"
 msgstr "Menu latéral pour déplacer la position GPS simulée"
 
-#: qml/PreferencesPanel.qml:3691
+#: qml/PreferencesPanel.qml:3778
 msgid "Velocidad mínima sim (km/h)"
 msgstr "Vitesse minimale sim (km/h)"
 
-#: qml/PreferencesPanel.qml:3695
+#: qml/PreferencesPanel.qml:3782
 msgid "Off"
 msgstr "Off"
 
-#: qml/PreferencesPanel.qml:3719
+#: qml/PreferencesPanel.qml:3806
 msgid "Posición manual"
 msgstr "Position manuelle"
 
-#: qml/PreferencesPanel.qml:3729
+#: qml/PreferencesPanel.qml:3816
 msgid "Latitud  (ej. 40.322130)"
 msgstr "Latitude  (ex. 40.322130)"
 
-#: qml/PreferencesPanel.qml:3741
+#: qml/PreferencesPanel.qml:3828
 msgid "Longitud  (ej. -3.515801)"
 msgstr "Longitude  (ex. -3.515801)"
 
-#: qml/PreferencesPanel.qml:3755
+#: qml/PreferencesPanel.qml:3842
 msgid "Fijar"
 msgstr "Fixer"
 
-#: qml/PreferencesPanel.qml:3771
+#: qml/PreferencesPanel.qml:3858
 msgid "Liberar GPS"
 msgstr "Libérer GPS"
 
-#: qml/PreferencesPanel.qml:3785
+#: qml/PreferencesPanel.qml:3872
 msgid "Panel debug velocidades (v_sim)"
 msgstr "Panel debug vitesses (v_sim)"
 
-#: qml/PreferencesPanel.qml:3788
+#: qml/PreferencesPanel.qml:3875
 msgid "Muestra vValhalla, límite y velocidad genérica"
 msgstr "Affiche vValhalla, limite et vitesse générique"
 
-#: qml/PreferencesPanel.qml:3806
+#: qml/PreferencesPanel.qml:3893
 msgid "Overlay límites de velocidad"
 msgstr "Overlay limites de vitesse"
 
-#: qml/PreferencesPanel.qml:3809
+#: qml/PreferencesPanel.qml:3896
 msgid "Muestra límite, velocidad Valhalla y fuente por tramo"
 msgstr "Affiche limite, vitesse Valhalla et source par tronçon"
 
-#: qml/PreferencesPanel.qml:3827
+#: qml/PreferencesPanel.qml:3914
 msgid "Mostrar ticks GPS (isReal)"
 msgstr "Afficher ticks GPS (isReal)"
 
-#: qml/PreferencesPanel.qml:3830
+#: qml/PreferencesPanel.qml:3917
 msgid "Puntos cian en el mapa por cada fix real"
 msgstr "Points cyan sur la carte pour chaque fix réel"
 
-#: qml/PreferencesPanel.qml:3861
+#: qml/PreferencesPanel.qml:3948
 msgid "Simulación fallos GPS"
 msgstr "Simulation pannes GPS"
 
-#: qml/PreferencesPanel.qml:3867
+#: qml/PreferencesPanel.qml:3954
 msgid "Probabilidad de fallo (%)"
 msgstr "Probabilité de panne (%)"
 
-#: qml/PreferencesPanel.qml:3871
+#: qml/PreferencesPanel.qml:3958
 msgid "ej. 5.00"
 msgstr "ex. 5.00"
 
-#: qml/PreferencesPanel.qml:3887
+#: qml/PreferencesPanel.qml:3974
 msgid "Distancia de desvío (m)"
 msgstr "Distance de déviation (m)"
 
-#: qml/PreferencesPanel.qml:3891
+#: qml/PreferencesPanel.qml:3978
 msgid "ej. 50"
 msgstr "ex. 50"
 
-#: qml/PreferencesPanel.qml:3907
+#: qml/PreferencesPanel.qml:3994
 msgid "Ticks sin señal (isReal=true)"
 msgstr "Ticks sans signal (isReal=true)"
 
-#: qml/PreferencesPanel.qml:3911
+#: qml/PreferencesPanel.qml:3998
 msgid "ej. 3"
 msgstr "ex. 3"
 
-#: qml/PreferencesPanel.qml:3957
+#: qml/PreferencesPanel.qml:4044
 msgid "Texto para reproducir…"
 msgstr "Texte à lire…"
 
-#: qml/PreferencesPanel.qml:3966
+#: qml/PreferencesPanel.qml:4053
 msgid "Decir"
 msgstr "Dire"
 
-#: qml/PreferencesPanel.qml:3984
+#: qml/PreferencesPanel.qml:4071
 msgid "Ficheros debug"
 msgstr "Fichiers debug"
 
-#: qml/PreferencesPanel.qml:3996
+#: qml/PreferencesPanel.qml:4083
 msgid "Borrar todos los ficheros debug al salir"
 msgstr "Supprimer tous les fichiers debug à la fermeture"
 
-#: qml/PreferencesPanel.qml:4019
+#: qml/PreferencesPanel.qml:4106
 msgid "Todos los ficheros debug"
 msgstr "Tous les fichiers debug"
 
-#: qml/PreferencesPanel.qml:4029
+#: qml/PreferencesPanel.qml:4116
 msgid "Borrados"
 msgstr "Supprimés"
 
-#: qml/PreferencesPanel.qml:4029
+#: qml/PreferencesPanel.qml:4116
 msgid "Borrar todo"
 msgstr "Tout supprimer"
 
-#: qml/PreferencesPanel.qml:4076
+#: qml/PreferencesPanel.qml:4163
 msgid "Borrado"
 msgstr "Supprimé"
 

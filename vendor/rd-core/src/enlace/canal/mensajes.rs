@@ -6,7 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::quadro::TipoCtl;
+use super::quadro::{Canal, Cuadro, TipoCtl};
 
 /// Códigos de error cerrados del contrato (§4). `version_no_soportada` se
 /// emite y avisa, nunca se negocia (FR-17).
@@ -76,6 +76,13 @@ pub struct PairRechazado {
 pub struct AuthChallenge {
     /// 32 bytes aleatorios del dispositivo, base64 estándar (D4.4).
     pub nonce: String,
+    /// 2.4 (§5): id de la sesión que el teléfono le RESERVA a este diseñador
+    /// porque se cayó hace menos de 30 s. Si viene, el diseñador reanuda esa
+    /// misma sesión en vez de inventarse un id nuevo (el suyo sale del nonce,
+    /// que es distinto en cada conexión, y los dos extremos tienen que hablar
+    /// del mismo `sesion_id`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reanudar_sesion: Option<String>,
     /// Huella del dispositivo que reta (entra en el canónico firmado).
     pub huella_dispositivo: String,
     /// Firma ed25519 del dispositivo sobre `canon_autenticacion(huella_dispositivo,
@@ -120,6 +127,38 @@ pub struct EstadoDispositivo {
     pub huella_dispositivo: String,
 }
 
+/// 2.4 (AD-6, contrato §4): `clock_probe {t1}`. `t1` es el reloj del que
+/// pregunta, en ms. La respuesta devuelve el mismo `t1` y así cada intercambio
+/// se reconoce por suyo: el que llega tarde a otro ya no encaja.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SondaReloj {
+    pub t1: i64,
+}
+
+/// 2.4 (AD-6, contrato §4): `clock_reply {t1, t2, t3}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RespuestaReloj {
+    /// Copia del `t1` de la sonda (es la clave de este intercambio).
+    pub t1: i64,
+    /// Cuándo llegó la sonda, en el reloj de quien responde.
+    pub t2: i64,
+    /// Cuándo sale esta respuesta, en el reloj de quien responde.
+    pub t3: i64,
+}
+
+/// 2.4: cuadro del banco de carga. **No es contenido de sesión**: rellena una
+/// cola para medir la prioridad y el ritmo. El campo `relleno` va marcado para
+/// que nadie confunda este cuadro con datos de verdad.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Relleno {
+    /// Contador del productor: los huecos delatan cuadros perdidos.
+    pub n: u64,
+    /// ms del emisor al encolarlo (de aquí sale el desfase declarado).
+    pub ts_ms: i64,
+    /// Relleno marcado: ni se interpreta ni se pinta.
+    pub relleno: String,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Mensaje {
     Hello(Hello),
@@ -132,11 +171,65 @@ pub enum Mensaje {
     Error(ErrorCtl),
     EstadoReq,
     Estado(EstadoDispositivo),
+    SondaReloj(SondaReloj),
+    RespuestaReloj(RespuestaReloj),
+    /// Relleno del banco de carga (2.4): no es un mensaje de la sesión.
+    Relleno(Relleno),
+}
+
+/// Un cuadro listo para emitir: tipo, canal y carga. La `secuencia` la pone el
+/// emisor al encuadrar (es suya y monótona), así que no viaja aquí.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sobre {
+    pub tipo: TipoCtl,
+    pub canal: Canal,
+    pub carga: Vec<u8>,
+}
+
+/// Un cuadro recibido, ya con lo que la cabecera decía y el mensaje dentro:
+/// el receptor necesita el canal (de qué cola venía) y la secuencia (para
+/// ordenar y para reconocer lo que llega tarde). En 2.3 esto se perdía en el
+/// camino: `analizar` sólo devolvía el mensaje.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Entrada {
+    pub mensaje: Mensaje,
+    pub canal: Canal,
+    pub secuencia: u32,
+}
+
+impl From<Mensaje> for Entrada {
+    /// Un mensaje suelto se supone del canal de control y sin secuencia: es la
+    /// forma cómoda para las pruebas y para quien no tenga cuadro (nunca el
+    /// transporte de verdad: allí siempre hay cabecera).
+    fn from(mensaje: Mensaje) -> Self {
+        Entrada {
+            mensaje,
+            canal: Canal::Ctl,
+            secuencia: 0,
+        }
+    }
 }
 
 impl Mensaje {
-    /// Tipo de cabecera + carga JSON para emitir.
-    pub fn serializar(&self) -> (TipoCtl, Vec<u8>) {
+    /// Canal **por defecto** de este mensaje. El registro está cerrado: todo lo
+    /// que es protocolo va por `ctl` (contrato §3-§4), y los ticks de verdad
+    /// llegan en 2.5. El banco de carga no usa esto: pasa su canal al encolar
+    /// (`enviar_canal` del shim), porque lo que encharca es justo `mirror`,
+    /// `tel` o `file`.
+    ///
+    /// Por eso `Relleno` responde `mirror` y no `ctl`: si alguien emitiera un
+    /// relleno por este camino, lo suyo es caer en el canal de menor prioridad.
+    /// Ir por `ctl` sería peor que tarde —rebosar `ctl` es error de protocolo y
+    /// corta la sesión.
+    pub fn canal(&self) -> Canal {
+        match self {
+            Mensaje::Relleno(_) => Canal::Mirror,
+            _ => Canal::Ctl,
+        }
+    }
+
+    /// Tipo de cabecera + canal + carga JSON para emitir.
+    pub fn sobre(&self) -> Sobre {
         use Mensaje::*;
         let (t, j): (TipoCtl, String) = match self {
             Hello(m) => (TipoCtl::Hello, serde_json::to_string(m).unwrap()),
@@ -149,8 +242,41 @@ impl Mensaje {
             Error(m) => (TipoCtl::Error, serde_json::to_string(m).unwrap()),
             EstadoReq => (TipoCtl::EstadoReq, "{}".into()),
             Estado(m) => (TipoCtl::Estado, serde_json::to_string(m).unwrap()),
+            SondaReloj(m) => (TipoCtl::SondaReloj, serde_json::to_string(m).unwrap()),
+            RespuestaReloj(m) => (TipoCtl::RespuestaReloj, serde_json::to_string(m).unwrap()),
+            Relleno(m) => (TipoCtl::Relleno, serde_json::to_string(m).unwrap()),
         };
-        (t, j.into_bytes())
+        Sobre {
+            tipo: t,
+            canal: self.canal(),
+            carga: j.into_bytes(),
+        }
+    }
+
+    /// Tipo de cabecera + carga JSON (compatibilidad con 2.3). Quien tenga que
+    /// saber el canal usa [`Mensaje::sobre`].
+    pub fn serializar(&self) -> (TipoCtl, Vec<u8>) {
+        let s = self.sobre();
+        (s.tipo, s.carga)
+    }
+
+    /// Analiza un cuadro entero: comprueba que tipo y canal encajan y devuelve
+    /// el mensaje con su procedencia. Un cuadro con un tipo de control por un
+    /// canal de datos es error de protocolo (el registro está cerrado: sólo el
+    /// relleno del banco puede ir fuera de `ctl`).
+    pub fn analizar_cuadro(c: &Cuadro) -> Result<Entrada, String> {
+        if c.canal != Canal::Ctl && c.tipo != TipoCtl::Relleno {
+            return Err(format!(
+                "{:?} por el canal {}",
+                c.tipo,
+                c.canal.nombre()
+            ));
+        }
+        Ok(Entrada {
+            mensaje: Mensaje::analizar(c.tipo, &c.carga)?,
+            canal: c.canal,
+            secuencia: c.secuencia,
+        })
     }
 
     /// Analiza la carga de un cuadro cuyo tipo ya validó el codec. Un JSON
@@ -170,6 +296,9 @@ impl Mensaje {
             TipoCtl::Error => Error(serde_json::from_str(s).map_err(*decidir)?),
             TipoCtl::EstadoReq => EstadoReq,
             TipoCtl::Estado => Estado(serde_json::from_str(s).map_err(*decidir)?),
+            TipoCtl::SondaReloj => SondaReloj(serde_json::from_str(s).map_err(*decidir)?),
+            TipoCtl::RespuestaReloj => RespuestaReloj(serde_json::from_str(s).map_err(*decidir)?),
+            TipoCtl::Relleno => Relleno(serde_json::from_str(s).map_err(*decidir)?),
         })
     }
 }
@@ -206,6 +335,7 @@ mod pruebas {
             }),
             Mensaje::AuthChallenge(AuthChallenge {
                 nonce: "AABb/+0=".into(),
+                reanudar_sesion: Some("1234abcd".into()),
                 huella_dispositivo: "b".repeat(64),
                 firma_dispositivo: "E".repeat(88),
             }),
@@ -231,6 +361,17 @@ mod pruebas {
                 sesion_id: None,
                 version_navius: "1.0.17".into(),
                 huella_dispositivo: "d".repeat(64),
+            }),
+            Mensaje::SondaReloj(SondaReloj { t1: 1_795_000_000_123 }),
+            Mensaje::RespuestaReloj(RespuestaReloj {
+                t1: 1_795_000_000_123,
+                t2: 1_795_000_000_140,
+                t3: 1_795_000_000_141,
+            }),
+            Mensaje::Relleno(Relleno {
+                n: 7,
+                ts_ms: 1_795_000_000_500,
+                relleno: "x".repeat(64),
             }),
         ];
         for m in casos {
@@ -258,5 +399,49 @@ mod pruebas {
     fn json_roto_devuelve_protocolo_legible() {
         let e = Mensaje::analizar(TipoCtl::Hello, b"{no json").unwrap_err();
         assert!(e.contains("json"), "{e}");
+    }
+
+    /// Las claves del cable son las del contrato §4 (`t1`, y `t2`/`t3` en la
+    /// respuesta): el otro extremo es otro programa y no adivina nombres.
+    #[test]
+    fn la_sonda_de_reloj_usa_las_claves_del_contrato() {
+        let (tipo, carga) = Mensaje::SondaReloj(SondaReloj { t1: 42 }).serializar();
+        assert_eq!(tipo, TipoCtl::SondaReloj);
+        assert_eq!(String::from_utf8(carga).unwrap(), r#"{"t1":42}"#);
+        let (tipo, carga) = Mensaje::RespuestaReloj(RespuestaReloj { t1: 1, t2: 2, t3: 3 }).serializar();
+        assert_eq!(tipo, TipoCtl::RespuestaReloj);
+        assert_eq!(String::from_utf8(carga).unwrap(), r#"{"t1":1,"t2":2,"t3":3}"#);
+    }
+
+    /// El canal y la secuencia viajan de punta a punta (spec 2.4): sin ellos el
+    /// receptor no sabe de qué cola venía el cuadro ni cuál llegó tarde.
+    #[test]
+    fn canal_y_secuencia_llegan_al_receptor() {
+        use super::super::quadro::encuadrar;
+        let bytes = encuadrar(TipoCtl::Relleno, Canal::Mirror, 77, br#"{"n":1,"ts_ms":2,"relleno":"x"}"#);
+        let c = match super::super::quadro::descuadrar(&mut bytes.clone()) {
+            super::super::quadro::Absorcion::Cuadro(c) => c,
+            otro => panic!("se esperaba cuadro, llego {otro:?}"),
+        };
+        let e = Mensaje::analizar_cuadro(&c).expect("el relleno es del registro");
+        assert_eq!(e.canal, Canal::Mirror);
+        assert_eq!(e.secuencia, 77);
+        assert!(matches!(e.mensaje, Mensaje::Relleno(_)));
+    }
+
+    /// Registro cerrado (matriz 2.4): un tipo de control por un canal de datos
+    /// es `error{protocolo}` y cierre, no un mensaje a medias.
+    #[test]
+    fn un_tipo_de_control_por_otro_canal_es_protocolo() {
+        use super::super::quadro::Cuadro;
+        let c = Cuadro {
+            version: 1,
+            tipo: TipoCtl::Hello,
+            canal: Canal::Tick,
+            secuencia: 1,
+            carga: br#"{"canal_version":"1.0"}"#.to_vec(),
+        };
+        let e = Mensaje::analizar_cuadro(&c).unwrap_err();
+        assert!(e.contains("tick"), "{e}");
     }
 }

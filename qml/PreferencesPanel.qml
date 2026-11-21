@@ -34,6 +34,14 @@ Rectangle {
     property string _canalSesion: ""
     property bool   _canalEscucha: false
     property var    _canalPares: []
+    property var    _canalReloj: ({ "offset_ms": 0, "rtt_ms": 0, "muestras": 0, "completa": false })
+    property var    _canalCola: ({ "pendiente_bytes": 0, "en_vuelo_bytes": 0, "descartados": 0, "tel_dropped": 0, "desfase_ms": 0, "canales": [] })
+    // Un JSON que no parsea se sustituye por ceros para no romper el panel, pero
+    // los ceros pintados como si fueran reales son peor que un aviso: esta banda
+    // dice que lo que se ve no es una medición.
+    property bool   _canalLecturaRota: false
+    property string _canalBanco: ""
+    property bool   _canalReservada: false
     function _canalRefrescar() {
         if (!panel.canalRef) return
         panel._canalEscucha = panel.canalRef.escuchando
@@ -48,6 +56,23 @@ Rectangle {
         try {
             panel._canalPares = JSON.parse(panel.canalRef.pares_json())
         } catch (e) { panel._canalPares = [] }
+        // Reloj de sesión (AD-6) y cola de emisión (spec 2.4): lo que el
+        // diseñador enseña y lo que aquí se mide, del mismo código de rd-core.
+        panel._canalLecturaRota = false
+        try { panel._canalReloj = JSON.parse(panel.canalRef.reloj_json()) }
+        catch (e) {
+            panel._canalReloj = { "offset_ms": 0, "rtt_ms": 0, "muestras": 0, "sondas": 3, "completa": false }
+            panel._canalLecturaRota = true
+        }
+        try { panel._canalCola = JSON.parse(panel.canalRef.cola_json()) }
+        catch (e) {
+            panel._canalCola = { "pendiente_bytes": 0, "en_vuelo_bytes": 0, "descartados": 0, "tel_dropped": 0, "desfase_ms": 0, "canales": [] }
+            panel._canalLecturaRota = true
+        }
+        try { panel._canalBanco = panel.canalRef.banco_texto() }
+        catch (e) { panel._canalBanco = "" }
+        try { panel._canalReservada = panel.canalRef.sesion_reservada() }
+        catch (e) { panel._canalReservada = false }
     }
     function _canalEstadoTexto() {
         if (!panel.canalRef) return i18n.tr("Canal no disponible")
@@ -55,9 +80,14 @@ Rectangle {
         const n = panel._canalPares.length
         const base = n === 0 ? i18n.tr("Sin pares emparejados")
                              : i18n.tr("%1 par(es) emparejados", n)
-        return panel._canalSesion.length > 0
-               ? base + " · " + i18n.tr("sesión en curso")
-               : base + " · " + i18n.tr("sin sesión")
+        if (panel._canalSesion.length > 0) {
+            // Un par caído retiene la sesión medio minuto (§5): decirlo evita
+            // que el `busy` de otro par parezca un fallo.
+            return base + " · " + (panel._canalReservada
+                                   ? i18n.tr("sesión reservada a un par caído (30 s)")
+                                   : i18n.tr("sesión en curso"))
+        }
+        return base + " · " + i18n.tr("sin sesión")
     }
     Timer {
         id: canalTimer
@@ -3505,6 +3535,63 @@ Rectangle {
                         color: pal.fgSecondary
                         font.pixelSize: ts(1.4)
                         text: panel._canalEstadoTexto()
+                    }
+
+                    // Reloj de sesión (AD-6): offset y RTT de las 3 sondas. Se
+                    // ven aquí y en el diseñador, y son la prueba de que la
+                    // medición se hizo (la del menor RTT es la de la sesión).
+                    Label {
+                        width: parent.width
+                        wrapMode: Text.WordWrap
+                        color: pal.fgSecondary
+                        font.pixelSize: ts(1.3)
+                        visible: panel._canalReloj.muestras > 0
+                        text: i18n.tr("Reloj de sesión: offset %1 ms · RTT %2 ms (%3 de %4)",
+                                      panel._canalReloj.offset_ms,
+                                      panel._canalReloj.rtt_ms,
+                                      panel._canalReloj.muestras,
+                                      panel._canalReloj.sondas || 3)
+                    }
+
+                    // Si el JSON del canal no parsea, los números de abajo son
+                    // ceros de relleno, no mediciones. Que lo diga la pantalla.
+                    Label {
+                        width: parent.width
+                        wrapMode: Text.WordWrap
+                        color: "#FF8A65"
+                        font.pixelSize: ts(1.3)
+                        visible: panel._canalLecturaRota
+                        text: i18n.tr("El panel no pudo leer el estado del canal: las cifras de reloj y cola no son una medición.")
+                    }
+
+                    // Cola de emisión (§3): lo que aún no ha salido, lo que se
+                    // descartó y con qué desfase. Si un tick esperase aquí detrás
+                    // de payload, este número lo delataría.
+                    Label {
+                        width: parent.width
+                        wrapMode: Text.WordWrap
+                        color: pal.fgSecondary
+                        font.pixelSize: ts(1.3)
+                        visible: panel._canalSesion.length > 0
+                        text: i18n.tr("Cola de emisión: %1 B pendientes · %2 descartados · desfase %3 ms")
+                                  .arg(panel._canalCola.pendiente_bytes || 0)
+                                  .arg(panel._canalCola.descartados || 0)
+                                  .arg(panel._canalCola.desfase_ms || 0)
+                              + i18n.tr(" · %1 B ya en el cable", panel._canalCola.en_vuelo_bytes || 0)
+                              + ((panel._canalCola.tel_dropped || 0) > 0
+                                 ? i18n.tr(" · tel_dropped %1", panel._canalCola.tel_dropped)
+                                 : "")
+                    }
+
+                    // Banco de carga (sólo existe con la puerta abierta y una
+                    // sesión; lo enciende el comando de Debug `carga`).
+                    Label {
+                        width: parent.width
+                        wrapMode: Text.WordWrap
+                        color: "#FFB74D"
+                        font.pixelSize: ts(1.3)
+                        visible: panel._canalBanco.length > 0
+                        text: panel._canalBanco
                     }
 
                     // Huella de este teléfono, en el mismo formato con que el

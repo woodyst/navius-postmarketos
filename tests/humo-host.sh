@@ -14,7 +14,9 @@
 #      (aceptar con `nextPendingConnection()` cerraba el descriptor). Se
 #      comprueban las dos formas, y que la mala NO aprieta, para que nadie la
 #      dé por buena mirando sólo el `listen() == ok`.
-# Las pruebas de la máquina del protocolo viven en rd-core (`canal::rol`).
+# Las pruebas de la máquina del protocolo y de la cola de emisión (2.4: prioridad
+# por canal, topes con descarte declarado, sondas de reloj) viven en rd-core
+# (`canal::rol`, `canal::emision`). Aquí sólo se prueba lo que necesita Qt.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 CRTEXE=/tmp/navius-humo-cert
@@ -69,5 +71,10 @@ RD=${RD:-../route_designer}
 if [ -d "$RD" ]; then
     ( cd "$RD" && cargo test -p rd-core --lib enlace::canal 2>&1 | tail -3 )
 else
-    echo "   (sin $RD: nada de qué quejarse)"
+    # Alto y claro: sin el repositorio del diseñador aquí al lado NO se ha
+    # ejecutado ni una prueba de la máquina del canal (reserva de §5, cola,
+    # reloj). Un verde en este guion no las cubre.
+    echo "   ⚠ SIN $RD: las pruebas de la máquina del canal NO se han ejecutado."
+    echo "     Este humo queda incompleto; pon el diseñador junto al teléfono o"
+    echo "     pasa RD=/ruta/al/route_designer."
 fi
