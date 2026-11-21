@@ -188,6 +188,11 @@ struct ColaTicks {
     // Lo que faltaba para el plazo en curso cuando se pausó (puede ser negativo
     // si al pausar el tick ya estaba vencido: entonces sale de inmediato).
     remanente_ms: i64,
+    // Ticks entregados desde que el plan actual arrancó. Es el contador plano
+    // de control que 2.5 devuelve al canal (`session_progress.entregados`): el
+    // feed es el único que sabe qué salió de verdad por el puerto. Se pone a
+    // cero al cargar un plan y al iniciarlo, que es cuando el receptor re-ancla.
+    entregados: usize,
 }
 
 impl ColaTicks {
@@ -212,6 +217,8 @@ impl ColaTicks {
         self.ticks = ticks;
         self.cursor = 0;
         self.remanente_ms = 0;
+        // Plan nuevo = cuenta nueva (el receptor cuenta desde cero también).
+        self.entregados = 0;
         if self.activo {
             // Contenido nuevo: su reloj arranca ahora.
             self.t_ancla_ms = ahora;
@@ -233,6 +240,9 @@ impl ColaTicks {
         self.pausado = false;
         self.remanente_ms = 0;
         self.t_ancla_ms = ahora;
+        // El ancla cambia: lo entregado antes de este instante no cuenta en el
+        // plan nuevo (y el receptor re-ancla su propio contador a la vez).
+        self.entregados = 0;
     }
 
     fn pausar(&mut self, ahora: i64) {
@@ -261,6 +271,7 @@ impl ColaTicks {
         self.ticks.clear();
         self.cursor = 0;
         self.remanente_ms = 0;
+        self.entregados = 0;
     }
 
     /// Entrega (devuelve) los ticks cuyo plazo ya venció, en orden y de uno en
@@ -279,6 +290,7 @@ impl ColaTicks {
             }
             salida.push(self.ticks[self.cursor]);
             self.cursor += 1;
+            self.entregados += 1;
         }
         salida
     }
@@ -307,6 +319,13 @@ pub struct SimGpsFeed {
 
     // ── Estado del feed (plano de control, nunca de navegación) ────────────
     pub pausado_por_cola: qt_property!(bool; NOTIFY estado_changed),
+    /// Ticks entregados por el puerto desde que arrancó el plan actual. Es un
+    /// contador de control, no una magnitud de navegación: 2.5 lo devuelve al
+    /// canal (`Main.qml` lo sondea una vez por segundo y lo escribe en
+    /// `SimCanal.entregados_feed`; no se enlaza con `Binding` porque la escritura
+    /// caería dentro de `Canal::drenar`) para que el diseñador sepa lo entregado
+    /// sin adivinar.
+    pub entregados: qt_property!(i32; NOTIFY estado_changed),
     // Cierre de la puerta pedido durante una entrega (ver `detener`/`bombear_con`).
     parar_pendiente: bool,
     estado_changed:       qt_signal!(),
@@ -402,13 +421,14 @@ pub struct SimGpsFeed {
         let siguiente = self.cola.plazo_actual().map(|p| (p - ahora).max(0)).unwrap_or(-1);
         let s = format!(
             "{{\"activo\":{},\"pausado\":{},\"pausado_por_cola\":{},\
-             \"ticks\":{},\"pendientes\":{},\"siguiente_en_ms\":{}}}",
+             \"ticks\":{},\"pendientes\":{},\"siguiente_en_ms\":{},\"entregados\":{}}}",
             self.cola.activo,
             self.cola.pausado,
             self.cola.pausado_por_cola(),
             self.cola.ticks.len(),
             self.cola.pendientes(),
-            siguiente
+            siguiente,
+            self.cola.entregados
         );
         QString::from(s)
     }),
@@ -480,8 +500,20 @@ impl SimGpsFeed {
 
     fn sincronizar_estado(&mut self) {
         let pc = self.cola.pausado_por_cola();
+        let entregados = self.cola.entregados as i32;
+        let mut cambio = false;
         if pc != self.pausado_por_cola {
             self.pausado_por_cola = pc;
+            cambio = true;
+        }
+        // El contador viaja por `estado_changed` (una señal por tick entregado
+        // como mucho): es lo que despierta el enlace de `Main.qml` hacia el
+        // canal, sin el cual el diseñador no sabría qué se entregó.
+        if entregados != self.entregados {
+            self.entregados = entregados;
+            cambio = true;
+        }
+        if cambio {
             self.estado_changed();
         }
     }
@@ -920,6 +952,78 @@ mod pruebas {
         assert!(parsear_ticks("").is_err());                                 // vacía != []
         assert!(parsear_ticks("[[1e19,0,0,0,0,1]]").is_err());               // t_ms desborda
         assert!(parsear_ticks("[[0,40.0,-3.0,-5,5,1]]").is_err());           // kmh negativo
+    }
+
+    /// El contador plano de control (2.5, D5): cuenta lo que el feed entrega de
+    /// verdad —no lo que se encola— y empieza de cero en cada plan, porque el
+    /// receptor re-ancla su propio contador en el mismo instante.
+    #[test]
+    fn el_contador_de_entregados_cuenta_lo_que_sale_por_el_puerto() {
+        let mut c = ColaTicks::default();
+        c.cargar((0..4).map(|i| tick(i * 1000, i as f64)).collect(), 0);
+        c.iniciar(0);
+        assert_eq!(c.entregados, 0, "nada entregado todavía");
+        c.bombear(0);
+        assert_eq!(c.entregados, 1, "sólo el que venció");
+        c.bombear(10_000);
+        assert_eq!(c.entregados, 4, "los cuatro, uno por uno");
+        // Plan nuevo: cuenta nueva (el receptor también re-ancla).
+        c.cargar(vec![tick(0, 9.0)], 20_000);
+        assert_eq!(c.entregados, 0);
+        c.iniciar(20_000);
+        c.bombear(20_000);
+        assert_eq!(c.entregados, 1);
+        // Y `detener` la deja a cero (el puerto se invalida).
+        c.detener();
+        assert_eq!(c.entregados, 0);
+    }
+
+    /// 2.5 (D5): la tanda que prepara el receptor de rd-core tiene que ser
+    /// legible por esta parsera **sin tocar nada**. Es el contrato entre las dos
+    /// mitades del cable —el anclaje y el hueco se deciden en rd-core, el formato
+    /// y el reloj viven aquí— y no lo comprueba ninguna otra prueba.
+    #[test]
+    fn la_tanda_del_receptor_es_legible_por_el_feed() {
+        use rd_core::enlace::canal::streaming::{Entrega, ReceptorTicks, Tick, PRE_BUFFER_MS};
+        let mut r = ReceptorTicks::nuevo();
+        let t0 = Tick::nuevo(0, 1_700_000_000_000, 40.4168, -3.7038, 36.0, 4.0, true);
+        let json = match r.recibir(&t0, 0).expect("tick bueno") {
+            Entrega::Iniciar(j) => j,
+            otro => panic!("el primero tiene que arrancar el plan: {otro:?}"),
+        };
+        let plan = parsear_ticks(&json).expect("el feed lee la tanda del receptor");
+        assert_eq!(plan.len(), 1);
+        assert_eq!(plan[0].t_ms, PRE_BUFFER_MS, "el primero va 2 s por delante");
+        assert!((plan[0].kmh - 36.0).abs() < 1e-9, "el canal va en m/s y el feed en km/h");
+        assert!((plan[0].lat - 40.4168).abs() < 1e-9);
+        assert!(plan[0].has_fix);
+
+        // Y el segundo, con el espaciado del modelo, también: es la tanda que
+        // QML pasa a `encolar_tanda` sin re-anclar.
+        let t1 = Tick::nuevo(1, 1_700_000_001_000, 40.4169, -3.7038, 36.0, 4.0, true);
+        let json = match r.recibir(&t1, 1_000).expect("tick bueno") {
+            Entrega::Anadir(j) => j,
+            otro => panic!("{otro:?}"),
+        };
+        let plan = parsear_ticks(&json).expect("el feed lee la continuación");
+        assert_eq!(plan[0].t_ms, PRE_BUFFER_MS + 1_000);
+
+        // Y de punta a punta: con la tanda cargada e iniciada en 0, el primer
+        // tick no sale antes del pre-buffer y el segundo, un segundo después.
+        // Es la fila «Emisión normal» de la matriz de 2.5 vista desde el feed.
+        let mut c = ColaTicks::default();
+        c.cargar(
+            vec![
+                tick(PRE_BUFFER_MS, 1.0),
+                tick(PRE_BUFFER_MS + 1_000, 2.0),
+            ],
+            0,
+        );
+        c.iniciar(0);
+        assert_eq!(c.bombear(PRE_BUFFER_MS - 1).len(), 0, "antes del pre-buffer no hay nada");
+        assert_eq!(c.bombear(PRE_BUFFER_MS).len(), 1);
+        assert_eq!(c.bombear(PRE_BUFFER_MS + 999).len(), 0);
+        assert_eq!(c.bombear(PRE_BUFFER_MS + 1_000).len(), 1);
     }
 
     #[test]

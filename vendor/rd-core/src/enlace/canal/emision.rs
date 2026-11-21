@@ -483,7 +483,14 @@ impl RelojSesion {
     }
 
     pub fn desfase_ms(&self) -> i64 {
-        self.mejor().map(|m| m.desfase_ms()).unwrap_or(0)
+        self.desfase_medido().unwrap_or(0)
+    }
+
+    /// El desfase distinguiendo «medido 0» de «aún sin muestra»: para quien
+    /// publica un retardo (2.5) la diferencia es la que evita enseñar un número
+    /// que parece medido y no lo está.
+    pub fn desfase_medido(&self) -> Option<i64> {
+        self.mejor().map(|m| m.desfase_ms())
     }
 
     pub fn rtt_ms(&self) -> i64 {

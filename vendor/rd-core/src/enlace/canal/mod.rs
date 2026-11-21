@@ -12,6 +12,7 @@ pub mod rechazo;
 pub mod clave;
 pub mod rol;
 pub mod red_local;
+pub mod streaming;
 
 pub use clave::{
     b64, canon_autenticacion, desde_b64, huella_de_clave, huella_para_cotejo, verificar,
@@ -23,6 +24,12 @@ pub use emision::{
     TOPE_TICK, TROZO_MAX,
 };
 pub use mensajes::{CodigoError, Entrada, Mensaje, Relleno, RespuestaReloj, Sobre, SondaReloj};
+pub use streaming::{
+    EmisionFin, EmisorTicks, Entrega, ProgresoSesion, ReceptorTicks, Tick as TickCanal,
+    INFORMES_QUIETO, MAX_PERDIDOS_LISTA, MAX_PLAN_ENTREGAS, PRE_BUFFER_MS, PROGRESO_CADA_MS,
+    RETARDO_SIN_MEDIR,
+    VENCER_MAX_POR_LATIDO,
+};
 pub use pares::{AlmacenPares, CargaAlmacen, Par};
 pub use quadro::{
     absorber, descuadrar, encuadrar, Absorcion, Canal, Cuadro, ErrorCuadro, TipoCtl,

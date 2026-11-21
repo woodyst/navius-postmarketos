@@ -207,6 +207,58 @@ ApplicationWindow {
                 root.aplicarFuenteGpsSimReal(appSettings.gpsSimReal)
         }
     }
+    // Cable canal → feed (Story 2.5, D5). El canal decide QUÉ ticks llegan y
+    // cuándo los entrega el reloj del dispositivo; aquí sólo se enchufan a
+    // `SimGpsFeed`, que sella con su propio reloj monótono. QML es el único
+    // orquestador: en Rust, ni el canal conoce al feed ni el feed al canal.
+    Connections {
+        target: canal
+        // Plan nuevo (primer tick de una tanda o re-emisión): cargar + iniciar
+        // es lo que fija el ancla del feed y, con ella, el pre-buffer de 2 s.
+        function onEmision_iniciada(tanda) {
+            const err = simFeed.cargar_ticks(tanda)
+            if (err.length > 0)
+                console.warn("canal: el feed rechazó la tanda:", err)
+            simFeed.iniciar()
+        }
+        // Tick que sigue: se añade a la cola sin re-anclar.
+        function onTicks_llegados(tanda) {
+            const err = simFeed.encolar_tanda(tanda)
+            if (err.length > 0)
+                console.warn("canal: el feed rechazó un tick:", err)
+        }
+        // La traza del diseñador llegó al final: NO se toca la cola. Los ticks
+        // ya recibidos salen del puerto uno a uno y al acabarse el feed se queda
+        // con el último fix, solo y sin inventar nada.
+        function onEmision_terminada() {
+        }
+        // Corte (enlace caído, `session_end`, puerta apagada o «Dejar de
+        // emitir»): se VACÍA la cola y se conserva el último fix. Nada de
+        // `detener()`, que invalidaría el puerto: tras un corte, Navius tiene
+        // que reaccionar como ante una pérdida real de señal.
+        function onEmision_cortada() {
+            simFeed.cargar_ticks("[]")
+        }
+    }
+    // Contador plano de control del feed de vuelta al canal (D5): es lo único
+    // que sabe cuántos ticks salieron de verdad por el puerto, y viaja al
+    // diseñador en `session_progress.entregados`.
+    //
+    // Se lee por sondeo, y no con un `Binding`, a propósito: con `Binding` la
+    // escritura de esta propiedad ocurriría DENTRO de `Canal::drenar()` (el
+    // `estado_changed` del feed dispara el enlace justo cuando el canal llama a
+    // `cargar_ticks`), y ahí sigue vivo el `&mut self` del drenado — lo único
+    // que el guardado `drenando` del módulo no puede cazar. El sondeo dispara
+    // desde el bucle de eventos, fuera de cualquier préstamo, y el retardo de
+    // un segundo no importa: el progreso también viaja una vez por segundo.
+    Timer {
+        interval: 1000
+        repeat: true
+        running: root.simGpsRealActivo
+        triggeredOnStart: true
+        onTriggered: canal.entregados_feed = simFeed.entregados
+    }
+
     onSimGpsRealActivoChanged: {
         if (root.simGpsRealActivo) {
             // Escucha al diseñador: si la puerta no puede abrirse (puerto ocupado,

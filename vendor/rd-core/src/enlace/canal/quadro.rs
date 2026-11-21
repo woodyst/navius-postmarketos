@@ -3,8 +3,10 @@
 //! longitud u32`, todo big-endian. Nota (spec 2.3 D11): la suma de los campos
 //! del contrato son **14 bytes**, no los 12 que dice su prosa; se respetan los
 //! campos y el orden congelados, y se anota la corrección en el contrato.
-//! `longitud ≤ 65536`. En 2.3 solo circula `ctl`; los demás canales llegan
-//! con 2.4 usando el mismo cuadro.
+//! `longitud ≤ 65536`. En 2.3 solo circuló `ctl`; 2.4 estrenó los canales de
+//! datos con el mismo cuadro y 2.5 el primer tipo que viaja por uno de ellos
+//! (`Tick`, tipo 14, sólo por `Canal::Tick`): el registro está cerrado **por
+//! canal** y cada tipo sabe por dónde le toca (`TipoCtl::canal_exigido`).
 
 use serde::{Deserialize, Serialize};
 
@@ -124,6 +126,17 @@ pub enum TipoCtl {
     /// sesión**: existe solo con la puerta de Debug abierta y lo reconoce el
     /// receptor para no tomarlo por un mensaje del protocolo.
     Relleno = 13,
+    /// 2.5 (D1): tick de streaming. **Sólo por `Canal::Tick`** — es el único
+    /// tipo de datos del registro, y el canal de control no lo lleva nunca.
+    Tick = 14,
+    /// 2.5 (D1): `session_progress`, del teléfono al diseñador. **Sólo por
+    /// `ctl`**: es estado de la sesión, no contenido que se entregue.
+    ProgresoSesion = 15,
+    /// 2.5: `emision_fin`, del diseñador al teléfono. El registro no tiene forma
+    /// de que el receptor sepa que ya no quedan ticks, y sin aviso se queda
+    /// contando, informando cada segundo y con el temporizador de 10 ms despierto
+    /// sobre un enlace mudo. **Sólo por `ctl`**.
+    EmitioFin = 16,
 }
 
 impl TipoCtl {
@@ -142,8 +155,27 @@ impl TipoCtl {
             11 => TipoCtl::SondaReloj,
             12 => TipoCtl::RespuestaReloj,
             13 => TipoCtl::Relleno,
+            14 => TipoCtl::Tick,
+            15 => TipoCtl::ProgresoSesion,
+            16 => TipoCtl::EmitioFin,
             _ => return None,
         })
+    }
+
+    /// Canal por el que este tipo tiene que viajar (contrato §3: el registro
+    /// está cerrado **por canal**, no se interpreta a medias). `None` = el que
+    /// diga el cuadro: sólo el relleno del banco, que no es contenido de sesión
+    /// y existe para encharcar cualquier cola.
+    ///
+    /// Hasta 2.4 la regla estaba escrita al revés —«todo lo que no sea relleno
+    /// va por `ctl`»— y por eso un `tick` por su canal era `protocolo`. Con
+    /// 2.5 el tick es contenido de verdad y necesita su puerta (D1).
+    pub fn canal_exigido(self) -> Option<Canal> {
+        match self {
+            TipoCtl::Tick => Some(Canal::Tick),
+            TipoCtl::Relleno => None,
+            _ => Some(Canal::Ctl),
+        }
     }
 }
 
@@ -414,8 +446,31 @@ mod pruebas {
         assert_eq!(TipoCtl::SondaReloj as u8, 11);
         assert_eq!(TipoCtl::RespuestaReloj as u8, 12);
         assert_eq!(TipoCtl::Relleno as u8, 13);
+        // 2.5 suma dos más, por encima: el registro es acumulativo.
+        assert_eq!(TipoCtl::Tick as u8, 14);
+        assert_eq!(TipoCtl::ProgresoSesion as u8, 15);
+        assert_eq!(TipoCtl::desde_u8(14), Some(TipoCtl::Tick));
+        assert_eq!(TipoCtl::desde_u8(15), Some(TipoCtl::ProgresoSesion));
+        // 2.5 necesita decir también cuándo la emisión se acabó: sin ese aviso
+        // el receptor no vuelve a reposar.
+        assert_eq!(TipoCtl::EmitioFin as u8, 16);
+        assert_eq!(TipoCtl::desde_u8(16), Some(TipoCtl::EmitioFin));
         // Y lo que no está en el registro sigue siendo error de protocolo.
-        assert_eq!(TipoCtl::desde_u8(14), None);
+        assert_eq!(TipoCtl::desde_u8(17), None);
+        assert_eq!(TipoCtl::desde_u8(0), None);
+    }
+
+    /// Registro cerrado por canal (contrato §3): cada tipo tiene el suyo y el
+    /// relleno es el único que puede ir por donde le manden. Si esto se
+    /// aflojara, un `tick` por `ctl` se colaría como estado de sesión y un
+    /// `hello` por `tick` se entregaría como posición.
+    #[test]
+    fn cada_tipo_tiene_su_canal() {
+        assert_eq!(TipoCtl::Tick.canal_exigido(), Some(Canal::Tick));
+        assert_eq!(TipoCtl::ProgresoSesion.canal_exigido(), Some(Canal::Ctl));
+        assert_eq!(TipoCtl::EmitioFin.canal_exigido(), Some(Canal::Ctl));
+        assert_eq!(TipoCtl::Hello.canal_exigido(), Some(Canal::Ctl));
+        assert_eq!(TipoCtl::Relleno.canal_exigido(), None, "el banco encharca cualquiera");
     }
 
     /// Los índices densos de las colas y el orden de emisión son la regla de

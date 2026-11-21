@@ -29,6 +29,10 @@ use rd_core::enlace::canal::{
 };
 use rd_core::enlace::canal::clave::pin_seis_digitos;
 use rd_core::enlace::canal::mensajes::{ErrorCtl, EstadoDispositivo, Hello, Relleno};
+use rd_core::enlace::canal::streaming::{
+    EmisionFin, Entrega as EntregaFeed, ProgresoSesion, ReceptorTicks, RETARDO_SIN_MEDIR,
+    PROGRESO_CADA_MS,
+};
 use rd_core::enlace::canal::TROZO_MAX;
 use rd_core::enlace::canal::rechazo;
 
@@ -618,6 +622,38 @@ struct Conexion {
     /// Cola de emisión de ESTA conexión (spec 2.4): cinco FIFO con tope y
     /// prioridad. La regla vive en rd-core; aquí sólo se vacía contra el cable.
     cola: ColaEmision,
+    /// Receptor de la tanda en vivo (spec 2.5): decide la base del anclaje,
+    /// cuenta los huecos y re-ancla. También es de rd-core; aquí sólo se le
+    /// pasan los ticks y se enchufa lo que devuelve al feed de QML.
+    receptor: ReceptorTicks,
+    /// ms del último `session_progress` de esta conexión (contrato §4: 1 s).
+    progreso_en_ms: i64,
+    /// Lectura de la última emisión terminada o cortada, en texto. Con el
+    /// receptor parado `emision_texto` volvería vacío y el humano perdería la
+    /// cuenta de qué pasó justo al acabar.
+    resumen_emision: Option<String>,
+}
+
+/// La línea de emisión que lee el humano, en español y en una sola forma. Con
+/// el retardo sin medir se dice tal cual: un `0 ms` en esta pantalla se lee
+/// «el cable es instantáneo» y no es eso lo que significa.
+fn texto_emision(cabecera: &str, p: &ProgresoSesion) -> String {
+    let huecos = if p.perdidos_total == 0 {
+        "sin huecos".to_string()
+    } else {
+        format!("{} ticks perdidos", p.perdidos_total)
+    };
+    let retardo = if p.retardo_emision_ms == RETARDO_SIN_MEDIR {
+        "retardo sin medir".to_string()
+    } else {
+        format!("retardo {} ms", p.retardo_emision_ms)
+    };
+    // Ni una suma ni una comparación de `n` aquí (D4: eso es de rd-core); lo que
+    // se pinta es el contador del feed tal cual.
+    format!(
+        "{cabecera} · {} ticks entregados · {retardo} · {huecos}",
+        p.entregados
+    )
 }
 
 /// Banco de carga de la prueba de saturación (spec 2.4). **Es banco, no
@@ -677,7 +713,27 @@ pub struct SimCanalQObj {
     pub escuchando: qt_property!(bool; NOTIFY estado_changed),
     /// Hay algún par en el almacén.
     pub emparejado: qt_property!(bool; NOTIFY estado_changed),
+    /// Ticks que el feed lleva entregados (contador plano de control, D5). Lo
+    /// enlaza `Main.qml` desde `SimGpsFeed.entregados`; aquí sólo se lee para
+    /// contar en `session_progress` lo que de verdad salió por el puerto, no lo
+    /// que se encoló.
+    pub entregados_feed: qt_property!(i32; NOTIFY estado_changed),
     estado_changed: qt_signal!(),
+
+    // ── Cable con el feed (spec 2.5, D5) ───────────────────────────────────
+    /// Plan nuevo (primer tick o re-emisión): QML llama `cargar_ticks(tanda)` +
+    /// `iniciar()`. El ancla del feed se fija ahí, en SU reloj.
+    pub emision_iniciada: qt_signal!(tanda: QString),
+    /// Siguiente tick: QML lo añade con `encolar_tanda`, que no re-ancla.
+    pub ticks_llegados: qt_signal!(tanda: QString),
+    /// La traza del diseñador llegó al final: la cola del feed se queda como
+    /// está y se reproduce hasta el último tick. No se vacía ni se detiene.
+    pub emision_terminada: qt_signal!(),
+    /// Corte (enlace caído, `session_end`, puerta apagada o «Dejar de emitir»):
+    /// QML vacía la cola del feed con `cargar_ticks("[]")` — **sin**
+    /// `detener()`, que invalidaría el puerto y se llevaría por delante el
+    /// último fix.
+    pub emision_cortada: qt_signal!(),
 
     // ── estado interno (no publicado) ──────────────────────────────────────
     /// Todo el estado del protocolo. Un solo hilo (AD-10): el de QML.
@@ -714,6 +770,20 @@ pub struct SimCanalQObj {
             self.cortar(cid, "desactivada");
         }
         self.parar_banco();
+        // 2.5: apagar la puerta suelta la emisión (AD-19) y avisa a QML para
+        // que vacíe la cola del feed. Se hace ANTES de tirar las conexiones,
+        // que es donde vive el receptor.
+        let con_emision: Vec<u64> = {
+            let e = self.estado.borrow();
+            e.conexiones
+                .iter()
+                .filter(|(_, c)| c.receptor.activo())
+                .map(|(id, _)| *id)
+                .collect()
+        };
+        for cid in con_emision {
+            self.parar_emision(cid);
+        }
         unsafe { navius_canal_dejar_de_escuchar() };
         self.escuchando = false;
         {
@@ -863,6 +933,38 @@ pub struct SimCanalQObj {
             )),
             None => QString::from(""),
         }
+    }),
+
+    /// Estado de la emisión en vivo que llega del diseñador, en texto plano y
+    /// español para la sección de Debug (`""` si no hay emisión). Es la línea
+    /// que el humano mira mientras el diseñador manda ticks.
+    pub emision_texto: qt_method!(fn emision_texto(&self) -> QString {
+        let e = self.estado.borrow();
+        // La conexión con emisión en marcha; si ya terminó, la que guardó la
+        // última lectura (mientras siga siendo su sesión).
+        let con = match e.sesion_conexion {
+            Some(id) => e.conexiones.get(&id),
+            None => e.conexiones.values().find(|c| c.receptor.activo()),
+        };
+        let Some(con) = con else {
+            return QString::from("");
+        };
+        let entregados = self.entregados_feed.max(0) as usize;
+        if !con.receptor.informa_aun() {
+            return QString::from(con.resumen_emision.clone().unwrap_or_default());
+        }
+        let cabecera = if con.receptor.activo() {
+            "emisión en curso"
+        } else {
+            // Aviso recibido y cola por agotarse: se sigue contando.
+            "emisión terminada, entregando la cola"
+        };
+        let p = con.receptor.progreso(
+            con.rol.sesion().unwrap_or(""),
+            entregados,
+            con.rol.reloj().desfase_medido(),
+        );
+        QString::from(texto_emision(cabecera, &p))
     }),
 
     /// Banco de carga (spec 2.4, decisión del 21/11): `carga <canal> <kiB>`
@@ -1237,11 +1339,12 @@ impl SimCanalQObj {
             return; // llamada reentrante: ver el campo `drenando`
         }
         self.drenando = true;
-        // Lo que no viene de un mensaje: la reserva de §5 que vence y el latido
-        // del banco (el temporizador del shim despierta al cebo cuando el banco
-        // está encendido).
+        // Lo que no viene de un mensaje: la reserva de §5 que vence, el latido
+        // del banco y el `session_progress` de la emisión (el temporizador del
+        // shim despierta al cebo cuando hay banco o emisión encendidos).
         self.caducar_sesion();
         self.latir();
+        self.progresar();
         let mut guardias = 0usize;
         loop {
             guardias += 1;
@@ -1362,7 +1465,7 @@ impl SimCanalQObj {
                 encolados: 0,
             });
         }
-        unsafe { navius_canal_latido(1) };
+        self.refrescar_latido();
         self.vaciar(id);
         self.estado_changed();
     }
@@ -1372,7 +1475,7 @@ impl SimCanalQObj {
             let mut e = self.estado.borrow_mut();
             e.banco.take().is_some()
         };
-        unsafe { navius_canal_latido(0) };
+        self.refrescar_latido();
         if habia {
             eprintln!("[canal] banco: parado");
             self.estado_changed();
@@ -1614,6 +1717,9 @@ impl SimCanalQObj {
                 rol: RolDispositivo::nuevo(),
                 buffer: Vec::new(),
                 cola: ColaEmision::nueva(),
+                receptor: ReceptorTicks::nuevo(),
+                progreso_en_ms: 0,
+                resumen_emision: None,
             },
         );
         // El dispositivo abre con su `hello` (contrato §4): versionado antes
@@ -1638,6 +1744,17 @@ impl SimCanalQObj {
     }
 
     fn on_desconectado(&mut self, id: u64) {
+        // 2.5: ¿estaba emitiendo esta conexión? Se mira ANTES de la caída, que
+        // borra la conexión del mapa (y con ella el receptor): si se mirara
+        // después, el feed se quedaría con la tanda a medias y el diseñador sin
+        // el aviso de que aquí ya no entra nada.
+        let emitiendo = {
+            let e = self.estado.borrow();
+            e.conexiones
+                .get(&id)
+                .map(|c| c.receptor.activo())
+                .unwrap_or(false)
+        };
         let reservada = {
             let mut e = self.estado.borrow_mut();
             caida_de_conexion(&mut e, id, ahora_s(), ahora_ms())
@@ -1651,6 +1768,13 @@ impl SimCanalQObj {
             // El banco vive pegado a la sesión que lo pidió: sin conexión no
             // hay a quién mandarle latidos.
             self.parar_banco();
+        }
+        // 2.5: con el enlace caído QML vacía la cola del feed — SIN `detener()`:
+        // el puerto conserva el último fix, que es lo que hace Navius ante una
+        // pérdida real de señal. La conexión (y su receptor) ya no está, así que
+        // se avisa sin buscarla.
+        if emitiendo {
+            self.avisar_fin_emision(true);
         }
         self.sincronizar_propiedades();
         self.estado_changed();
@@ -1702,9 +1826,10 @@ impl SimCanalQObj {
             return;
         }
         for c in cuadros {
-            // El banco de carga manda cientos de cuadros por segundo: contarlos
-            // en la bitácora la haría inservible (y al teléfono, lento).
-            if c.tipo != TipoCtl::Relleno {
+            // El banco de carga manda cientos de cuadros por segundo y una
+            // emisión manda uno por tick: contarlos en la bitácora la haría
+            // inservible (y al teléfono, lento). Son datos, no conversación.
+            if !matches!(c.tipo, TipoCtl::Relleno | TipoCtl::Tick) {
                 eprintln!(
                     "[canal] con {id} ← {:?} por {} ({} bytes)",
                     c.tipo,
@@ -1738,7 +1863,224 @@ impl SimCanalQObj {
                 return;
             }
         };
+        // 2.5: los tipos de datos se resuelven AQUÍ, sin pasar por la máquina de
+        // fases (`RolDispositivo` no sabe de ticks y no tiene por qué). El
+        // código de cuadro ya comprobó que un `tick` venga por su canal.
+        if let Mensaje::Tick(t) = &msg.mensaje {
+            self.on_tick(id, t.clone());
+            return;
+        }
+        if let Mensaje::EmisionFin(fin) = &msg.mensaje {
+            self.on_emision_fin(id, fin.clone());
+            return;
+        }
         self.tratar(id, msg);
+    }
+
+    /// Un tick de streaming del diseñador: al receptor, y de ahí al feed por
+    /// señales (D5). Fuera de una sesión autenticada no entra: sería posición
+    /// inyectada por un canal que aún no ha probado quién es.
+    fn on_tick(&mut self, id: u64, t: rd_core::enlace::canal::streaming::Tick) {
+        let entrega = {
+            let mut e = self.estado.borrow_mut();
+            let Some(con) = e.conexiones.get_mut(&id) else { return };
+            if con.rol.sesion().is_none() {
+                None
+            } else {
+                Some(con.receptor.recibir(&t, ahora_ms()))
+            }
+        };
+        match entrega {
+            None => {
+                // Un tick sin sesión es protocolo: el registro está cerrado y
+                // los datos no se aceptan antes de saber con quién se habla.
+                let ip = self.con_ip(id);
+                self.rechazar(&ip, Motivo::Protocolo, Some("tick sin sesión"));
+                self.enviar(
+                    id,
+                    &Mensaje::Error(ErrorCtl {
+                        code: CodigoError::protocolo,
+                        mensaje: "tick fuera de sesión".into(),
+                        que_hacer: "abrir sesión antes de emitir".into(),
+                        sesion_en_curso: None,
+                    }),
+                );
+                unsafe { navius_canal_cerrar(id) };
+            }
+            Some(Err(razon)) => {
+                // El tick no se puede entregar (coordenada imposible, etc.).
+                // **No se toca el feed**: el plan que hubiera sigue intacto y
+                // el fallo queda en el registro, que es lo que pide la matriz
+                // de 2.5 («JSON inválido: no se toca el feed»).
+                eprintln!("[canal] tick {} descartado sin tocar el feed: {razon}", t.n);
+                let ip = self.con_ip(id);
+                self.rechazar(&ip, Motivo::Protocolo, Some(&format!("tick ilegible: {razon}")));
+            }
+            Some(Ok(EntregaFeed::Iniciar(tanda))) => {
+                // Plan nuevo: QML hace `cargar_ticks` + `iniciar`, y el ancla
+                // del feed queda en SU reloj (con el pre-buffer ya dentro).
+                self.emision_iniciada(QString::from(tanda));
+                self.refrescar_latido();
+                self.estado_changed();
+            }
+            Some(Ok(EntregaFeed::Anadir(tanda))) => self.ticks_llegados(QString::from(tanda)),
+        }
+    }
+
+    /// Un `session_progress` por segundo y conexión con emisión en marcha
+    /// (contrato §4). Lo que el diseñador lee en pantalla sale de aquí, incluido
+    /// el retardo y los huecos: el teléfono es el único que sabe qué llegó.
+    fn progresar(&mut self) {
+        let ahora = ahora_ms();
+        // El contador de entregados es la propiedad que `Main.qml` enlaza desde
+        // `SimGpsFeed.entregados` (D5). Se lee antes de prestar el estado.
+        let entregados = self.entregados_feed.max(0) as usize;
+        let avisos: Vec<(u64, ProgresoSesion)> = {
+            let mut e = self.estado.borrow_mut();
+            let mut fuera = Vec::new();
+            for (id, con) in e.conexiones.iter_mut() {
+                // Con la emisión en marcha, uno por segundo. Acabada, se siguen
+                // mandando hasta ver el contador del feed parado: el pre-buffer
+                // deja ~2 s de ticks por entregar y esa cifra también es del
+                // diseñador (`ReceptorTicks::siguiente_informe`).
+                if !con.receptor.informa_aun() {
+                    continue;
+                }
+                if ahora.saturating_sub(con.progreso_en_ms) < PROGRESO_CADA_MS {
+                    continue;
+                }
+                if !con.receptor.siguiente_informe(entregados as u64) {
+                    continue;
+                }
+                con.progreso_en_ms = ahora;
+                let p = con.receptor.progreso(
+                    con.rol.sesion().unwrap_or(""),
+                    entregados,
+                    con.rol.reloj().desfase_medido(),
+                );
+                if con.receptor.en_cierre() {
+                    // El texto que se va a quedar en el panel cuando el teléfono
+                    // calle: que la última lectura no dependa de que alguien
+                    // pregunte en el segundo exacto.
+                    con.resumen_emision = Some(texto_emision("última emisión", &p));
+                }
+                fuera.push((*id, p));
+            }
+            fuera
+        };
+        for (id, p) in avisos {
+            self.enviar(id, &Mensaje::ProgresoSesion(p));
+        }
+    }
+
+    /// Se acabó la emisión de una conexión (corte, `session_end`, puerta
+    /// apagada): se suelta el plan y se le dice a QML que **vacíe** la cola del
+    /// feed con `cargar_ticks("[]")`. No se llama a `detener()`: el puerto
+    /// conserva el último fix, como ante una pérdida real de señal (matriz de
+    /// 2.5, «Corte a mitad»).
+    fn parar_emision(&mut self, id: u64) {
+        let habia = self.soltar_receptor(id);
+        if habia {
+            self.avisar_fin_emision(true);
+        }
+    }
+
+    /// Fin anunciado por el diseñador (`emision_fin`, tipo 16). Dos finales que
+    /// no se parecen: `terminada` deja la cola del feed reproducirse hasta el
+    /// último tick; `cortada` la vacía, porque lo que venía después ya no
+    /// existe. En los dos el receptor suelta el plan, que es lo que devuelve el
+    /// temporizador de 10 ms a reposo y apaga el `session_progress` de 1 Hz.
+    fn on_emision_fin(&mut self, id: u64, fin: EmisionFin) {
+        // El id de sesión se coteja como con `session_end`: un aviso de otra
+        // sesión (o repetido tras una reconexión) no puede parar una emisión que
+        // no es suya ni vaciar la cola del feed.
+        let (suya, en_curso) = {
+            let e = self.estado.borrow();
+            match e.conexiones.get(&id) {
+                Some(con) => (con.rol.sesion().map(|x| x.to_string()), con.receptor.activo()),
+                None => (None, false),
+            }
+        };
+        let Some(suya) = suya else { return };
+        if !fin.sesion_id.is_empty() && fin.sesion_id != suya {
+            eprintln!(
+                "[canal] emision_fin de otra sesión ({} ≠ {suya}): se ignora",
+                fin.sesion_id
+            );
+            return;
+        }
+        if !en_curso {
+            eprintln!("[canal] emision_fin sin emisión en curso (motivo {})", fin.motivo);
+            return;
+        }
+        eprintln!(
+            "[canal] emisión {}: {} ticks emitidos por el diseñador",
+            fin.motivo, fin.emitidos
+        );
+        if fin.es_terminada() {
+            // La cola del feed NO se toca: los ticks ya recibidos salen del
+            // puerto uno a uno. El receptor entra en cierre y sigue informando
+            // hasta que el contador pare, para que el diseñador vea la cifra
+            // definitiva y no la de dos segundos antes.
+            if let Some(con) = self.estado.borrow_mut().conexiones.get_mut(&id) {
+                con.receptor.finalizar();
+            }
+            self.refrescar_latido();
+            self.estado_changed();
+            return;
+        }
+        self.soltar_receptor(id);
+        self.avisar_fin_emision(true);
+    }
+
+    /// Para el receptor de una conexión y guarda la última lectura para el
+    /// panel. Devuelve si había emisión que acabar.
+    fn soltar_receptor(&mut self, id: u64) -> bool {
+        let mut e = self.estado.borrow_mut();
+        let Some(con) = e.conexiones.get_mut(&id) else {
+            return false;
+        };
+        if !con.receptor.activo() {
+            return false;
+        }
+        let entregados = self.entregados_feed.max(0) as usize;
+        // (en cierre ya no es emisión en curso: un corte posterior no vacía lo
+        // que entró antes del aviso de fin)
+        let p = con.receptor.progreso(
+            con.rol.sesion().unwrap_or(""),
+            entregados,
+            con.rol.reloj().desfase_medido(),
+        );
+        con.resumen_emision = Some(texto_emision("última emisión", &p));
+        con.receptor.parar();
+        true
+    }
+
+    /// El aviso a QML de que el plan se acabó (una sola forma, para que ningún
+    /// camino se deje el `cargar_ticks("[]")` sin hacer). `cortada` vacía la
+    /// cola del feed; `terminada` la deja reproducirse. Se llama ya con el
+    /// receptor parado o con la conexión fuera del mapa.
+    fn avisar_fin_emision(&mut self, cortada: bool) {
+        if cortada {
+            self.emision_cortada();
+        } else {
+            self.emision_terminada();
+        }
+        self.refrescar_latido();
+        self.estado_changed();
+    }
+
+    /// El temporizador de 10 ms sólo despierta al cebo cuando hay eventos o
+    /// alguien lo pide (`latido`). Con una emisión en marcha hace falta el
+    /// latido: sin él, si el diseñador deja de mandar ticks, el teléfono no
+    /// tendría ocasión de contar la pausa. El banco de carga lo necesita por lo
+    /// mismo, así que la decisión es una sola.
+    fn refrescar_latido(&mut self) {
+        let hace_falta = {
+            let e = self.estado.borrow();
+            e.banco.is_some() || e.conexiones.values().any(|c| c.receptor.informa_aun())
+        };
+        unsafe { navius_canal_latido(if hace_falta { 1 } else { 0 }) };
     }
 
     /// Llama a la máquina de esta conexión. La conexión se sale del mapa
@@ -1796,6 +2138,9 @@ impl SimCanalQObj {
     /// almacén, cortar y avisar a la interfaz. Nada de esto decide el protocolo.
     fn aplicar(&mut self, id: u64, ip: &str, sal: Salida) {
         let mut pinte = false;
+        // 2.5 (AD-19): la emisión muere con la sesión. Se apunta aquí y se
+        // ejecuta al final, fuera de los préstamos de `Estado`.
+        let mut cerrar_sesion = false;
         for m in &sal.mensajes {
             self.enviar(id, m);
         }
@@ -1819,6 +2164,7 @@ impl SimCanalQObj {
                         e.sesion_conexion = None;
                     }
                     println!("[canal] sesión cerrada: {motivo}");
+                    cerrar_sesion = true;
                     pinte = true;
                 }
                 Suceso::Reconectado { huella, nombre } => {
@@ -1861,6 +2207,9 @@ impl SimCanalQObj {
                     println!("[canal] el diseñador perdió el enlace (sesión {sesion_id})");
                 }
             }
+        }
+        if cerrar_sesion {
+            self.parar_emision(id);
         }
         if sal.cerrar {
             eprintln!("[canal] con {id}: la máquina manda cerrar");
@@ -1962,7 +2311,8 @@ fn caida_de_conexion(e: &mut Estado, id: u64, ahora: i64, ahora_ms: i64) -> bool
 
 #[cfg(test)]
 mod pruebas {
-    use super::{caida_de_conexion, escapa_json, Conexion, Estado};
+    use super::{caida_de_conexion, escapa_json, texto_emision, Conexion, Estado};
+    use rd_core::enlace::canal::streaming::{ProgresoSesion, ReceptorTicks, RETARDO_SIN_MEDIR};
     use rd_core::enlace::canal::{ColaEmision, ParClaves, RolDispositivo, SesionGlobal};
 
     fn conexion(ip: &str) -> Conexion {
@@ -1971,13 +2321,46 @@ mod pruebas {
             rol: RolDispositivo::nuevo(),
             buffer: Vec::new(),
             cola: ColaEmision::nueva(),
+            receptor: ReceptorTicks::nuevo(),
+            progreso_en_ms: 0,
+            resumen_emision: None,
         }
+    }
+
+    /// La línea que lee el humano en el panel de Debug. Lo importante es el
+    /// «sin medir»: un `0 ms` en esa pantalla se lee «el cable es instantáneo»
+    /// y `-1` no significa eso, significa que las sondas de reloj todavía no
+    /// dieron muestra (o no ha llegado ningún tick sellado).
+    #[test]
+    fn el_texto_de_la_emision_no_inventa_un_retardo() {
+        let p = ProgresoSesion {
+            sesion_id: "s".into(),
+            n_entregado: 3,
+            entregados: 4,
+            retardo_emision_ms: RETARDO_SIN_MEDIR,
+            reloj_offset_ms: 0,
+            ticks_perdidos: vec![],
+            perdidos_total: 0,
+        };
+        let t = texto_emision("emisión en curso", &p);
+        assert!(t.contains("sin medir"), "{t}");
+        assert!(!t.contains("0 ms"), "un cero suelto se toma por una medición: {t}");
+        assert!(t.contains("4 ticks entregados") && t.contains("sin huecos"), "{t}");
+        // Con retardo medido y huecos, el texto los dice los dos.
+        let p2 = ProgresoSesion {
+            retardo_emision_ms: 45,
+            ticks_perdidos: vec![7, 8],
+            perdidos_total: 2,
+            ..p
+        };
+        let t2 = texto_emision("última emisión", &p2);
+        assert!(t2.contains("retardo 45 ms") && t2.contains("2 ticks perdidos"), "{t2}");
     }
 
     /// El teléfono con una sesión en pie sostenida por la conexión 7.
     fn estado_con_sesion() -> Estado {
         let mut e = Estado::default();
-        e.clave = Some(ParClaves::desde_semilla(b"prueba-de-canal-2-4-000000000000"));
+        e.clave = Some(ParClaves::desde_semilla(b"prueba-de-canal-2-5-000000000000"));
         e.sesion = Some(SesionGlobal::nueva("sess-de-prueba", "a".repeat(64)));
         e.sesion_conexion = Some(7);
         e.conexiones.insert(7, conexion("127.0.0.1"));

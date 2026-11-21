@@ -1190,6 +1190,13 @@ impl RolDisenador {
             // Relleno del banco de carga: se cuenta fuera (el medidor de ritmo
             // del shim) y aquí no decide nada.
             Mensaje::Relleno(_) => Salida::new(),
+            // 2.5: `session_progress` lo consume el armazón (la pantalla), igual
+            // que el relleno del banco. No toca las fases ni la sesión: es un
+            // informe periódico, y si se tratara como «mensaje inesperado» una
+            // emisión en curso cortaría el canal cada segundo. Fuera de sesión
+            // se ignora en silencio, como las sondas de reloj de arriba: antes de
+            // saber con quién se habla no se contesta nada.
+            Mensaje::ProgresoSesion(_) => Salida::new(),
             otro => Salida::new()
                 .con(Suceso::Rechazo {
                     motivo: Motivo::Protocolo,

@@ -1,12 +1,14 @@
-//! Mensajes del canal `ctl` (CONTRATO-CANAL §4, subconjunto de 2.3). La
-//! carga del cuadro es JSON UTF-8 con claves snake_case (D11 del spec: el
-//! contrato escribía algunos ejemplos en camelCase; se congela snake_case y
-//! se anota en el contrato). Los números de tipo van en la cabecera, no en el
-//! JSON.
+//! Mensajes del canal (CONTRATO-CANAL §4): los de `ctl` desde 2.3, los de
+//! reloj desde 2.4 y —desde 2.5— el `Tick` (que viaja por `Canal::Tick`) y el
+//! `ProgresoSesion` (por `ctl`). La carga del cuadro es JSON UTF-8 con claves
+//! snake_case (D11 del spec: el contrato escribía algunos ejemplos en
+//! camelCase; se congela snake_case y se anota en el contrato). Los números de
+//! tipo van en la cabecera, no en el JSON.
 
 use serde::{Deserialize, Serialize};
 
 use super::quadro::{Canal, Cuadro, TipoCtl};
+use super::streaming::{EmisionFin, ProgresoSesion, Tick};
 
 /// Códigos de error cerrados del contrato (§4). `version_no_soportada` se
 /// emite y avisa, nunca se negocia (FR-17).
@@ -175,6 +177,16 @@ pub enum Mensaje {
     RespuestaReloj(RespuestaReloj),
     /// Relleno del banco de carga (2.4): no es un mensaje de la sesión.
     Relleno(Relleno),
+    /// 2.5: un tick de streaming. Es el ÚNICO tipo de datos del registro y va
+    /// sólo por `Canal::Tick` (D1).
+    Tick(Tick),
+    /// 2.5 (contrato §4): `session_progress`, del teléfono al diseñador. Va por
+    /// `ctl` porque es estado de la sesión, no contenido entregable.
+    ProgresoSesion(ProgresoSesion),
+    /// 2.5: el diseñador da por terminada (`motivo=terminada`) o corta
+    /// (`motivo=cortada`) su emisión. Sin este aviso el teléfono no sabe que ya
+    /// no llegan ticks y no vuelve a reposar.
+    EmisionFin(EmisionFin),
 }
 
 /// Un cuadro listo para emitir: tipo, canal y carga. La `secuencia` la pone el
@@ -221,9 +233,13 @@ impl Mensaje {
     /// relleno por este camino, lo suyo es caer en el canal de menor prioridad.
     /// Ir por `ctl` sería peor que tarde —rebosar `ctl` es error de protocolo y
     /// corta la sesión.
+    ///
+    /// 2.5: el `Tick` responde `tick` y sólo `tick` (D1). Mandarlo por `ctl`
+    /// sería meter posición en la cola que no se puede descartar ni llenar.
     pub fn canal(&self) -> Canal {
         match self {
             Mensaje::Relleno(_) => Canal::Mirror,
+            Mensaje::Tick(_) => Canal::Tick,
             _ => Canal::Ctl,
         }
     }
@@ -245,6 +261,9 @@ impl Mensaje {
             SondaReloj(m) => (TipoCtl::SondaReloj, serde_json::to_string(m).unwrap()),
             RespuestaReloj(m) => (TipoCtl::RespuestaReloj, serde_json::to_string(m).unwrap()),
             Relleno(m) => (TipoCtl::Relleno, serde_json::to_string(m).unwrap()),
+            Tick(m) => (TipoCtl::Tick, serde_json::to_string(m).unwrap()),
+            ProgresoSesion(m) => (TipoCtl::ProgresoSesion, serde_json::to_string(m).unwrap()),
+            EmisionFin(m) => (TipoCtl::EmitioFin, serde_json::to_string(m).unwrap()),
         };
         Sobre {
             tipo: t,
@@ -261,16 +280,25 @@ impl Mensaje {
     }
 
     /// Analiza un cuadro entero: comprueba que tipo y canal encajan y devuelve
-    /// el mensaje con su procedencia. Un cuadro con un tipo de control por un
-    /// canal de datos es error de protocolo (el registro está cerrado: sólo el
-    /// relleno del banco puede ir fuera de `ctl`).
+    /// el mensaje con su procedencia. Un tipo por un canal que no es el suyo es
+    /// error de protocolo (contrato §3: el registro está cerrado **por canal**,
+    /// no se interpreta a medias).
+    ///
+    /// La regla la dice el propio tipo (`TipoCtl::canal_exigido`, D1 de 2.5):
+    /// el `tick` sólo por `tick`, el progreso y el control por `ctl`, y el
+    /// relleno del banco por donde le manden. Antes estaba escrita al revés
+    /// —«todo lo que no sea relleno va por `ctl`»— y por eso un tick por su
+    /// canal era `protocolo`.
     pub fn analizar_cuadro(c: &Cuadro) -> Result<Entrada, String> {
-        if c.canal != Canal::Ctl && c.tipo != TipoCtl::Relleno {
-            return Err(format!(
-                "{:?} por el canal {}",
-                c.tipo,
-                c.canal.nombre()
-            ));
+        if let Some(exigido) = c.tipo.canal_exigido() {
+            if c.canal != exigido {
+                return Err(format!(
+                    "{:?} por el canal {} (le toca {})",
+                    c.tipo,
+                    c.canal.nombre(),
+                    exigido.nombre()
+                ));
+            }
         }
         Ok(Entrada {
             mensaje: Mensaje::analizar(c.tipo, &c.carga)?,
@@ -299,6 +327,11 @@ impl Mensaje {
             TipoCtl::SondaReloj => SondaReloj(serde_json::from_str(s).map_err(*decidir)?),
             TipoCtl::RespuestaReloj => RespuestaReloj(serde_json::from_str(s).map_err(*decidir)?),
             TipoCtl::Relleno => Relleno(serde_json::from_str(s).map_err(*decidir)?),
+            TipoCtl::Tick => Tick(serde_json::from_str(s).map_err(*decidir)?),
+            TipoCtl::ProgresoSesion => {
+                ProgresoSesion(serde_json::from_str(s).map_err(*decidir)?)
+            }
+            TipoCtl::EmitioFin => EmisionFin(serde_json::from_str(s).map_err(*decidir)?),
         })
     }
 }
@@ -373,6 +406,25 @@ mod pruebas {
                 ts_ms: 1_795_000_000_500,
                 relleno: "x".repeat(64),
             }),
+            Mensaje::Tick(crate::enlace::canal::streaming::Tick {
+                n: 3,
+                t_modelo_ms: 1_795_000_000_000,
+                lat: 40.5,
+                lon: -3.7,
+                spd_ms: 10.0,
+                acc_m: 4.0,
+                ok: true,
+                t_emit_ms: 1_795_000_000_010,
+            }),
+            Mensaje::ProgresoSesion(ProgresoSesion {
+                sesion_id: "deadbeef".into(),
+                n_entregado: 12,
+                entregados: 13,
+                retardo_emision_ms: 41,
+                reloj_offset_ms: 250,
+                ticks_perdidos: vec![5, 6],
+                perdidos_total: 2,
+            }),
         ];
         for m in casos {
             let (t, carga) = m.serializar();
@@ -443,5 +495,59 @@ mod pruebas {
         };
         let e = Mensaje::analizar_cuadro(&c).unwrap_err();
         assert!(e.contains("tick"), "{e}");
+    }
+
+    /// 2.5 (D1): cada tipo tiene su puerta. El tick va por `tick` y el progreso
+    /// por `ctl`; el cruzado es protocolo y no se «interpreta a medias».
+    #[test]
+    fn el_tick_solo_viaja_por_su_canal() {
+        use super::super::quadro::Cuadro;
+        let carga = br#"{"n":0,"t_modelo_ms":1,"lat":40.0,"lon":-3.7,"spd_ms":10.0,"acc_m":4.0,"ok":true}"#;
+        let cuadro = |canal| Cuadro {
+            version: 1,
+            tipo: TipoCtl::Tick,
+            canal,
+            secuencia: 9,
+            carga: carga.to_vec(),
+        };
+        let e = Mensaje::analizar_cuadro(&cuadro(Canal::Tick)).expect("el tick por su canal");
+        assert_eq!(e.canal, Canal::Tick);
+        assert_eq!(e.secuencia, 9);
+        assert!(matches!(e.mensaje, Mensaje::Tick(_)));
+        // Y por `ctl` es protocolo: la cola de control no lleva posición.
+        let e = Mensaje::analizar_cuadro(&cuadro(Canal::Ctl)).unwrap_err();
+        assert!(e.contains("le toca tick"), "{e}");
+
+        let prog = br#"{"sesion_id":"s","n_entregado":-1,"retardo_emision_ms":0,"reloj_offset_ms":0,"ticks_perdidos":[]}"#;
+        let cuadro = |canal| Cuadro {
+            version: 1,
+            tipo: TipoCtl::ProgresoSesion,
+            canal,
+            secuencia: 1,
+            carga: prog.to_vec(),
+        };
+        let e = Mensaje::analizar_cuadro(&cuadro(Canal::Ctl)).expect("el progreso por ctl");
+        assert!(matches!(e.mensaje, Mensaje::ProgresoSesion(_)));
+        assert!(Mensaje::analizar_cuadro(&cuadro(Canal::Tick)).is_err());
+    }
+
+    /// El canal por defecto de cada mensaje nuevo es el del contrato: el tick
+    /// sale por `tick` (prioridad 1, no se descarta) y el progreso por `ctl`.
+    #[test]
+    fn el_canal_por_defecto_del_tick_es_el_suyo() {
+        use super::super::streaming::Tick;
+        let t = Mensaje::Tick(Tick::nuevo(0, 1, 40.0, -3.7, 36.0, 4.0, true));
+        assert_eq!(t.canal(), Canal::Tick);
+        assert_eq!(t.sobre().canal, Canal::Tick, "sobre() no lo manda por ctl");
+        let p = Mensaje::ProgresoSesion(ProgresoSesion {
+            sesion_id: "s".into(),
+            n_entregado: -1,
+            entregados: 0,
+            retardo_emision_ms: 0,
+            reloj_offset_ms: 0,
+            ticks_perdidos: Vec::new(),
+            perdidos_total: 0,
+        });
+        assert_eq!(p.canal(), Canal::Ctl);
     }
 }

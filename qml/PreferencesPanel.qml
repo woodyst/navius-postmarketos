@@ -41,6 +41,7 @@ Rectangle {
     // dice que lo que se ve no es una medición.
     property bool   _canalLecturaRota: false
     property string _canalBanco: ""
+    property string _canalEmision: ""
     property bool   _canalReservada: false
     function _canalRefrescar() {
         if (!panel.canalRef) return
@@ -71,6 +72,10 @@ Rectangle {
         }
         try { panel._canalBanco = panel.canalRef.banco_texto() }
         catch (e) { panel._canalBanco = "" }
+        // Emisión en vivo desde el diseñador (spec 2.5): qué se está entregando
+        // y con qué retardo, o vacío si no hay ninguna.
+        try { panel._canalEmision = panel.canalRef.emision_texto() }
+        catch (e) { panel._canalEmision = "" }
         try { panel._canalReservada = panel.canalRef.sesion_reservada() }
         catch (e) { panel._canalReservada = false }
     }
@@ -3581,6 +3586,19 @@ Rectangle {
                               + ((panel._canalCola.tel_dropped || 0) > 0
                                  ? i18n.tr(" · tel_dropped %1", panel._canalCola.tel_dropped)
                                  : "")
+                    }
+
+                    // Emisión de ticks en vivo (spec 2.5): lo que llega del
+                    // diseñador y lo que el feed ha entregado. Si se corta el
+                    // enlace, este texto desaparece y queda el último fix: no se
+                    // inventan ticks.
+                    Label {
+                        width: parent.width
+                        wrapMode: Text.WordWrap
+                        color: "#81C784"
+                        font.pixelSize: ts(1.3)
+                        visible: panel._canalEmision.length > 0
+                        text: panel._canalEmision
                     }
 
                     // Banco de carga (sólo existe con la puerta abierta y una
