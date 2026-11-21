@@ -20,9 +20,10 @@ use std::net::IpAddr;
 use std::path::PathBuf;
 
 use rd_core::enlace::canal::{
-    descuadrar, encuadrar, origen_permitido,
+    absorber, encuadrar, huella_para_cotejo, origen_permitido,
     Absorcion, AlmacenPares, Canal, CargaAlmacen, CodigoError, CtxDispositivo, ErrorCuadro,
     Mensaje, Motivo, ParClaves, RolDispositivo, Salida, Suceso, TipoCtl, VERSION_CANAL,
+    CUADROS_POR_EVENTO, MAX_BUFER,
 };
 use rd_core::enlace::canal::clave::pin_seis_digitos;
 use rd_core::enlace::canal::mensajes::{ErrorCtl, EstadoDispositivo, Hello};
@@ -48,9 +49,22 @@ cpp! {{
     #include <openssl/pem.h>
     #include <openssl/x509.h>
     #include <openssl/x509v3.h>
+    #include <arpa/inet.h>
+    #include <netinet/in.h>
+    #include <sys/socket.h>
+    #include <unistd.h>
     #include <cstdint>
     #include <cstdio>
     #include <cstring>
+
+    // Qué direcciones son «red local» lo decide rd-core (`origen_permitido`);
+    // el shim pregunta, no copia la regla (D1/D6). Devuelve 1 para entrar.
+    extern "C" int navius_canal_origen_permitido(const char *direccion);
+
+    // Techo de conexiones simultáneas y plazo para el apretón de manos. Son
+    // números a ojo, generosos: el diseñador abre una.
+    static const int MAX_VIVAS = 8;
+    static const int PRAZO_HANDSHAKE_MS = 5000;
 
     // ---- certificado auto-firmado del TLS (D14.1) ---------------------------
     // EC P-256, y no la clave ed25519 del canal: `QSslKey` de Qt 5.15 sólo
@@ -180,6 +194,41 @@ cpp! {{
         QSslConfiguration cfg;
         void incomingConnection(qintptr descriptor) override {
             if (!bomba) return;
+            // El origen se comprueba AQUÍ, sobre el descriptor, antes de montar
+            // nada. Filtrar en `encrypted` (como estaba) deja que cualquier
+            // dirección consiga un socket, su estado TLS y su hueco en la lista
+            // antes de que nadie le diga que no.
+            char txt[INET6_ADDRSTRLEN] = {0};
+            sockaddr_storage dir;
+            socklen_t len = sizeof(dir);
+            if (::getpeername((int)descriptor, (sockaddr *)&dir, &len) != 0) {
+                fprintf(stderr, "[canal] conexión descartada: sin dirección de origen\n");
+                ::close((int)descriptor);
+                return;
+            }
+            if (dir.ss_family == AF_INET) {
+                ::inet_ntop(AF_INET, &((const sockaddr_in *)&dir)->sin_addr, txt, sizeof(txt));
+            } else if (dir.ss_family == AF_INET6) {
+                ::inet_ntop(AF_INET6, &((const sockaddr_in6 *)&dir)->sin6_addr, txt, sizeof(txt));
+            } else {
+                fprintf(stderr, "[canal] conexión descartada: familia %d\n", (int)dir.ss_family);
+                ::close((int)descriptor);
+                return;
+            }
+            if (!navius_canal_origen_permitido(txt)) {
+                fprintf(stderr, "[canal] conexión descartada por origen: %s\n", txt);
+                ::close((int)descriptor);
+                return;
+            }
+            if (bomba->vivos.size() >= MAX_VIVAS) {
+                // Sin tope, quien esté en la red abre sockets a su antojo: un
+                // descriptor y un estado TLS por cada una, y `navius_canal_enviar`
+                // recorriendo la lista en lineal en cada cuadro.
+                fprintf(stderr, "[canal] conexión descartada: ya hay %d abiertas\n",
+                        bomba->vivos.size());
+                ::close((int)descriptor);
+                return;
+            }
             QSslSocket *s = new QSslSocket();
             if (!s->setSocketDescriptor(descriptor)) {
                 fprintf(stderr, "[canal] conexión rechazada al tomar el descriptor\n");
@@ -190,6 +239,25 @@ cpp! {{
             QByteArray ip = s->peerAddress().toString().toUtf8();
             qint64 id = bomba->next_id++;
             fprintf(stderr, "[canal] conexión %lld desde %s\n", (long long)id, ip.constData());
+            // Qt 5 no tiene plazo de apretón de manos: un cliente que conecta y
+            // no manda ClientHello se queda el socket para siempre. El temporizador
+            // es hijo de la socket, así que muere con ella.
+            QTimer *plazo = new QTimer(s);
+            plazo->setSingleShot(true);
+            QObject::connect(plazo, &QTimer::timeout, [s, id, ip]() {
+                if (!bomba) return;
+                fprintf(stderr, "[canal] sin apretón de manos: cierre de %lld\n", (long long)id);
+                // Se limpia a mano y se avisa a Rust: `abort()` no garantiza el
+                // `disconnected`, y dejar la socket fuera de `vivos` sin borrarla
+                // de la lista es justamente el tipo de error que se está evitando.
+                bomba->vivos.removeAll(s);
+                bomba->ids.remove(s);
+                bomba->ips.remove(s);
+                bomba->emitir(id, 2, QByteArray(), ip);
+                s->abort();
+                s->deleteLater();
+            });
+            plazo->start(PRAZO_HANDSHAKE_MS);
             bomba->ids.insert(s, id);
             bomba->ips.insert(s, ip);
             bomba->vivos.append(s);
@@ -201,8 +269,10 @@ cpp! {{
                 bomba->ips.remove(s);
                 s->deleteLater();
             });
-            QObject::connect(s, &QSslSocket::encrypted, [id, ip]() {
+            QObject::connect(s, &QSslSocket::encrypted, [s, id, ip, plazo]() {
                 if (!bomba) return;
+                plazo->stop();
+                (void)s;
                 fprintf(stderr, "[canal] TLS en marcha (%lld)\n", (long long)id);
                 bomba->emitir(id, 1, QByteArray(), ip);
             });
@@ -313,6 +383,12 @@ extern "C" void navius_canal_dejar_de_escuchar() {
         bomba->vivos.clear();
         bomba->ids.clear();
         bomba->ips.clear();
+        // El reloj es de la escucha: si sigue corriendo con `cebo`/`ctx` de un
+        // objeto QML que ya se destruyó, la siguiente tanda es una llamada a
+        // través de memoria ajena.
+        if (bomba->reloj) bomba->reloj->stop();
+        bomba->cebo = nullptr;
+        bomba->ctx = nullptr;
     }
 
     extern "C" int navius_canal_enviar(quint64 id, const unsigned char *datos, int len) {
@@ -369,6 +445,51 @@ extern "C" {
 
 const PUERTO_CANAL: i32 = 47_654;
 const VENTANA_PIN_S: i64 = 60;
+
+/// Preguntado desde el shim C++ antes de montar el TLS: qué direcciones son red
+/// local. Vive en rd-core y se exporta aplanada (texto → 0/1) para que el
+/// teléfono no tenga dos versiones de la misma regla. Falla cerrado: null, UTF-8
+/// inválido o texto que no es una dirección = no entra.
+#[no_mangle]
+pub extern "C" fn navius_canal_origen_permitido(direccion: *const c_char) -> i32 {
+    if direccion.is_null() {
+        return 0;
+    }
+    let Ok(texto) = (unsafe { CStr::from_ptr(direccion) }).to_str() else {
+        return 0;
+    };
+    let texto = texto.split('%').next().unwrap_or("").trim();
+    match texto.parse::<IpAddr>() {
+        Ok(d) if origen_permitido(&d) => 1,
+        _ => 0,
+    }
+}
+
+/// Escapa para JSON un texto que no controlamos (nombres de par, datos de un
+/// rechazo). Hasta ahora se sustituían las comillas por comos simples, lo que
+/// deja un JSON roto con cualquier barra invertida.
+fn escapa_json(s: &str) -> String {
+    let mut fuera = String::with_capacity(s.len() + 8);
+    for c in s.chars() {
+        match c {
+            '"' => fuera.push_str("\\\""),
+            '\\' => fuera.push_str("\\\\"),
+            '\n' => fuera.push_str("\\n"),
+            '\r' => fuera.push_str("\\r"),
+            '\t' => fuera.push_str("\\t"),
+            c if (c as u32) < 0x20 => fuera.push_str(&format!("\\u{:04x}", c as u32)),
+            c => fuera.push(c),
+        }
+    }
+    fuera
+}
+
+/// Primeros `n` caracteres, sin partir un UTF-8 por la mitad. Vale para la
+/// bitácora; un `&s[..n]` con un byte multibyte en medio es un pánico dentro de
+/// un `extern "C"`, o sea, el proceso fuera.
+fn cortado(s: &str, n: usize) -> String {
+    s.chars().take(n).collect()
+}
 
 fn ahora_s() -> i64 {
     std::time::SystemTime::now()
@@ -544,6 +665,16 @@ pub struct SimCanalQObj {
 
     /// El `estado` tal cual viaja por `ctl`: la pantalla y el diseñador leen
     /// lo mismo, sin dobles versiones.
+    /// Huella de *este* teléfono, en el formato común de cotejo (D16). Es la
+    /// mitad que faltaba: el diseñador enseñaba un trozo de la huella del
+    /// teléfono y esta pantalla otro de la del diseñador, o sea que la
+    /// comprobación a ojo contra un hombre en el medio no se podía hacer.
+    pub huella_propia: qt_method!(fn huella_propia(&mut self) -> QString {
+        self.asegurar_inicializado();
+        let e = self.estado.borrow();
+        QString::from(huella_para_cotejo(&e.huella_propia))
+    }),
+
     pub estado_json: qt_method!(fn estado_json(&mut self) -> QString {
         self.asegurar_inicializado();
         let est = self.estado_completo();
@@ -580,9 +711,12 @@ pub struct SimCanalQObj {
             .iter()
             .map(|p| {
                 format!(
-                    "{{\"nombre\":\"{}\",\"huella\":\"{}\",\"creado\":{},\"ultimo_uso\":{},\"clave\":{}}}",
-                    p.nombre.replace('"', "'"),
-                    p.huella,
+                    "{{\"nombre\":\"{}\",\"huella\":\"{}\",\"cotejo\":\"{}\",\"creado\":{},\"ultimo_uso\":{},\"clave\":{}}}",
+                    escapa_json(&p.nombre),
+                    escapa_json(&p.huella),
+                    // Lo que se pinta en la lista: mismo formato que usa el
+                    // diseñador con la huella del teléfono.
+                    escapa_json(&huella_para_cotejo(&p.huella)),
                     p.creado,
                     p.ultimo_uso,
                     // Sin clave pública no se puede verificar el reto: un par
@@ -694,8 +828,11 @@ pub struct SimCanalQObj {
                 let motivo = it.next().unwrap_or("");
                 let datos = it.next().unwrap_or("");
                 format!(
-                    "{{\"ts\":\"{ts}\",\"ip\":\"{ip}\",\"motivo\":\"{motivo}\",\"datos\":\"{}\"}}",
-                    datos.replace('"', "'")
+                    "{{\"ts\":\"{}\",\"ip\":\"{}\",\"motivo\":\"{}\",\"datos\":\"{}\"}}",
+                    escapa_json(ts),
+                    escapa_json(ip),
+                    escapa_json(motivo),
+                    escapa_json(datos)
                 )
             })
             .collect();
@@ -744,7 +881,15 @@ impl SimCanalQObj {
             .unwrap_or_else(|| PathBuf::from("/tmp/navius_tls.key"));
         let clave = ParClaves::cargar_o_crear(&ruta_key).ok();
         let pares = match AlmacenPares::cargar(&ruta_pares) {
-            Ok(CargaAlmacen::Ok(a)) => a,
+            Ok(CargaAlmacen::Ok(a)) => {
+                if a.descartados > 0 {
+                    eprintln!(
+                        "[canal] {} par(es) de debug_pairs.json no cuadran con su huella y se descartaron",
+                        a.descartados
+                    );
+                }
+                a
+            }
             Ok(CargaAlmacen::Corrupto(destino)) => {
                 eprintln!("[canal] debug_pairs.json corrupto, movido a {}", destino.display());
                 AlmacenPares::default()
@@ -1015,23 +1160,31 @@ impl SimCanalQObj {
             let mut e = self.estado.borrow_mut();
             let Some(con) = e.conexiones.get_mut(&id) else { return };
             con.buffer.extend_from_slice(bytes);
-            loop {
-                match descuadrar(&mut con.buffer) {
-                    Absorcion::Incompleto => break,
-                    Absorcion::Cuadro(c) => cuadros.push((c.tipo, c.carga)),
-                    Absorcion::Error(err) => {
-                        con.buffer.clear();
-                        al_avisar = Some(match err {
-                            // Idioma ajeno al contrato: cierre sin respuesta.
-                            ErrorCuadro::Magic | ErrorCuadro::Version(_) => None,
-                            ErrorCuadro::Protocolo => Some(Mensaje::Error(ErrorCtl {
-                                code: CodigoError::protocolo,
-                                mensaje: "cuadro fuera del contrato".into(),
-                                que_hacer: "revisar la versión del canal".into(),
-                                sesion_en_curso: None,
-                            })),
-                        });
-                        break;
+            // Cuadros incompletos a propósito son memoria creciente en el hilo de
+            // la interfaz: un cuadro entero cabe en 64 KiB, así que 1 MiB sin
+            // completar no es un descuido, es un ataque.
+            if con.buffer.len() > MAX_BUFER {
+                con.buffer.clear();
+                al_avisar = Some(None);
+            } else {
+                for a in absorber(&mut con.buffer, CUADROS_POR_EVENTO) {
+                    match a {
+                        Absorcion::Cuadro(c) => cuadros.push((c.tipo, c.carga)),
+                        Absorcion::Error(err) => {
+                            con.buffer.clear();
+                            al_avisar = Some(match err {
+                                // Idioma ajeno al contrato: cierre sin respuesta.
+                                ErrorCuadro::Magic | ErrorCuadro::Version(_) => None,
+                                ErrorCuadro::Protocolo => Some(Mensaje::Error(ErrorCtl {
+                                    code: CodigoError::protocolo,
+                                    mensaje: "cuadro fuera del contrato".into(),
+                                    que_hacer: "revisar la versión del canal".into(),
+                                    sesion_en_curso: None,
+                                })),
+                            });
+                            break;
+                        }
+                        Absorcion::Incompleto => break,
                     }
                 }
             }
@@ -1094,7 +1247,9 @@ impl SimCanalQObj {
         // bitácora cuenta la historia sola (ver `on_desconectado`).
         eprintln!(
             "[canal] con {id} · sesión global {:?} · conexiones {}",
-            self.estado.borrow().sesion.as_ref().map(|(i, h)| format!("{}·{}", &i[..8], &h[..12])),
+            self.estado.borrow().sesion.as_ref().map(|(i, h)| {
+                format!("{}·{}", cortado(i, 8), cortado(h, 12))
+            }),
             self.estado.borrow().conexiones.len(),
         );
         let sal = {
@@ -1214,4 +1369,26 @@ impl SimCanalQObj {
 /// prefijos a partir de 8 para no obligar a transcribir 64 caracteres).
 fn es_hex64(s: &str) -> bool {
     !s.is_empty() && s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::escapa_json;
+
+    /// El JSON de la pantalla de Debug se monta a mano, así que el escapado
+    /// tiene que ser de verdad. Costó encontrarlo: con la comilla mal escapada
+    /// un nombre de par con comillas rompía el objeto entero y la lista
+    /// desaparecía de la pantalla.
+    #[test]
+    fn escapa_lo_que_romperia_el_json() {
+        assert_eq!(escapa_json("sin nada"), "sin nada");
+        // Comilla -> \"
+        assert_eq!(escapa_json("di\"jo"), "di\\\"jo");
+        // Barra invertida -> \\
+        assert_eq!(escapa_json("a\\b"), "a\\\\b");
+        // Saltos y tabuladores como secuencias, no como bytes crudos.
+        assert_eq!(escapa_json("salto\n\t"), "salto\\n\\t");
+        // Cualquier control, en \uXXXX.
+        assert_eq!(escapa_json("\u{1}"), "\\u0001");
+    }
 }

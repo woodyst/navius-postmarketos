@@ -2,6 +2,7 @@
 //! intento `ts_iso ip motivo [datos]`, acotado con rotación propia.
 
 use std::fs::{self, File, OpenOptions};
+use std::os::unix::fs::OpenOptionsExt;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
@@ -69,7 +70,12 @@ pub fn registrar(
     linea.push('\n');
     // El archivo se reabre en cada intento (es un evento raro: rechazos, no
     // telemetry): sin O_APPEND para poder reescribirlo en la rotacion.
-    let mut f = OpenOptions::new().create(true).append(true).open(ruta)?;
+    // 0600 desde el nacimiento: el log dice qué IPs lo intentaron y por qué.
+    let mut f = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .mode(0o600)
+        .open(ruta)?;
     f.write_all(linea.as_bytes())?;
     f.flush()?;
     drop(f);

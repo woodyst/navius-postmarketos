@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: navius.woodyst\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-20 21:04+0100\n"
+"POT-Creation-Date: 2026-11-20 23:49+0100\n"
 "PO-Revision-Date: 2026-05-24 00:00+0000\n"
 "Last-Translator: Claude\n"
 "Language-Team: 中文（简体）\n"
@@ -2158,7 +2158,7 @@ msgstr "车辆"
 msgid "+ Añadir"
 msgstr "+ 添加"
 
-#: qml/PreferencesPanel.qml:578 qml/PreferencesPanel.qml:4063
+#: qml/PreferencesPanel.qml:578 qml/PreferencesPanel.qml:4076
 msgid "Borrar"
 msgstr "删除"
 
@@ -2689,159 +2689,163 @@ msgstr "全部删除"
 msgid "Vence en %1 s · un solo intento"
 msgstr ""
 
-#: qml/PreferencesPanel.qml:3525
+#: qml/PreferencesPanel.qml:3519
+msgid "Tu huella"
+msgstr ""
+
+#: qml/PreferencesPanel.qml:3538
 msgid "le falta la clave: empareja de nuevo"
 msgstr ""
 
-#: qml/PreferencesPanel.qml:3532
+#: qml/PreferencesPanel.qml:3545
 msgid "Revocar"
 msgstr ""
 
-#: qml/PreferencesPanel.qml:3557
+#: qml/PreferencesPanel.qml:3570
 msgid "Ruta de simulación"
 msgstr "模拟路线"
 
-#: qml/PreferencesPanel.qml:3576
+#: qml/PreferencesPanel.qml:3589
 msgid "Aplicar ruta"
 msgstr "应用路线"
 
-#: qml/PreferencesPanel.qml:3583
+#: qml/PreferencesPanel.qml:3596
 msgid "Grabaciones en sim"
 msgstr "模拟录制"
 
-#: qml/PreferencesPanel.qml:3632
+#: qml/PreferencesPanel.qml:3645
 msgid "Señal perdida (simulado)"
 msgstr "信号丢失（模拟）"
 
-#: qml/PreferencesPanel.qml:3632
+#: qml/PreferencesPanel.qml:3645
 msgid "Perder señal GPS"
 msgstr "丢失GPS信号"
 
-#: qml/PreferencesPanel.qml:3635
+#: qml/PreferencesPanel.qml:3648
 msgid "El vehículo sigue avanzando internamente"
 msgstr "车辆继续内部推算前进"
 
-#: qml/PreferencesPanel.qml:3636
+#: qml/PreferencesPanel.qml:3649
 msgid "Simula túnel o zona sin cobertura"
 msgstr "模拟隧道或无信号区域"
 
-#: qml/PreferencesPanel.qml:3654
+#: qml/PreferencesPanel.qml:3667
 msgid "Deslizable posición en ruta sim"
 msgstr "模拟路线位置滑块"
 
-#: qml/PreferencesPanel.qml:3657
+#: qml/PreferencesPanel.qml:3670
 msgid "Desplegable lateral para mover la posición GPS simulada"
 msgstr "侧边抽屉，用于移动模拟GPS位置"
 
-#: qml/PreferencesPanel.qml:3678
+#: qml/PreferencesPanel.qml:3691
 msgid "Velocidad mínima sim (km/h)"
 msgstr "最低模拟速度(km/h)"
 
-#: qml/PreferencesPanel.qml:3682
+#: qml/PreferencesPanel.qml:3695
 msgid "Off"
 msgstr "关"
 
-#: qml/PreferencesPanel.qml:3706
+#: qml/PreferencesPanel.qml:3719
 msgid "Posición manual"
 msgstr "手动定位"
 
-#: qml/PreferencesPanel.qml:3716
+#: qml/PreferencesPanel.qml:3729
 msgid "Latitud  (ej. 40.322130)"
 msgstr "纬度（例 40.322130）"
 
-#: qml/PreferencesPanel.qml:3728
+#: qml/PreferencesPanel.qml:3741
 msgid "Longitud  (ej. -3.515801)"
 msgstr "经度（例 -3.515801）"
 
-#: qml/PreferencesPanel.qml:3742
+#: qml/PreferencesPanel.qml:3755
 msgid "Fijar"
 msgstr "固定"
 
-#: qml/PreferencesPanel.qml:3758
+#: qml/PreferencesPanel.qml:3771
 msgid "Liberar GPS"
 msgstr "释放GPS"
 
-#: qml/PreferencesPanel.qml:3772
+#: qml/PreferencesPanel.qml:3785
 msgid "Panel debug velocidades (v_sim)"
 msgstr "速度调试面板(v_sim)"
 
-#: qml/PreferencesPanel.qml:3775
+#: qml/PreferencesPanel.qml:3788
 msgid "Muestra vValhalla, límite y velocidad genérica"
 msgstr "显示vValhalla、限速和通用速度"
 
-#: qml/PreferencesPanel.qml:3793
+#: qml/PreferencesPanel.qml:3806
 msgid "Overlay límites de velocidad"
 msgstr "限速叠加层"
 
-#: qml/PreferencesPanel.qml:3796
+#: qml/PreferencesPanel.qml:3809
 msgid "Muestra límite, velocidad Valhalla y fuente por tramo"
 msgstr "按路段显示限速、Valhalla速度和来源"
 
-#: qml/PreferencesPanel.qml:3814
+#: qml/PreferencesPanel.qml:3827
 msgid "Mostrar ticks GPS (isReal)"
 msgstr "显示GPS更新点(isReal)"
 
-#: qml/PreferencesPanel.qml:3817
+#: qml/PreferencesPanel.qml:3830
 msgid "Puntos cian en el mapa por cada fix real"
 msgstr "每次真实定位在地图上显示青色点"
 
-#: qml/PreferencesPanel.qml:3848
+#: qml/PreferencesPanel.qml:3861
 msgid "Simulación fallos GPS"
 msgstr "GPS故障模拟"
 
-#: qml/PreferencesPanel.qml:3854
+#: qml/PreferencesPanel.qml:3867
 msgid "Probabilidad de fallo (%)"
 msgstr "故障概率(%)"
 
-#: qml/PreferencesPanel.qml:3858
+#: qml/PreferencesPanel.qml:3871
 msgid "ej. 5.00"
 msgstr "例 5.00"
 
-#: qml/PreferencesPanel.qml:3874
+#: qml/PreferencesPanel.qml:3887
 msgid "Distancia de desvío (m)"
 msgstr "偏移距离(m)"
 
-#: qml/PreferencesPanel.qml:3878
+#: qml/PreferencesPanel.qml:3891
 msgid "ej. 50"
 msgstr "例 50"
 
-#: qml/PreferencesPanel.qml:3894
+#: qml/PreferencesPanel.qml:3907
 msgid "Ticks sin señal (isReal=true)"
 msgstr "无信号帧数(isReal=true)"
 
-#: qml/PreferencesPanel.qml:3898
+#: qml/PreferencesPanel.qml:3911
 msgid "ej. 3"
 msgstr "例 3"
 
-#: qml/PreferencesPanel.qml:3944
+#: qml/PreferencesPanel.qml:3957
 msgid "Texto para reproducir…"
 msgstr "要播放的文字…"
 
-#: qml/PreferencesPanel.qml:3953
+#: qml/PreferencesPanel.qml:3966
 msgid "Decir"
 msgstr "播放"
 
-#: qml/PreferencesPanel.qml:3971
+#: qml/PreferencesPanel.qml:3984
 msgid "Ficheros debug"
 msgstr "调试文件"
 
-#: qml/PreferencesPanel.qml:3983
+#: qml/PreferencesPanel.qml:3996
 msgid "Borrar todos los ficheros debug al salir"
 msgstr "退出时删除所有调试文件"
 
-#: qml/PreferencesPanel.qml:4006
+#: qml/PreferencesPanel.qml:4019
 msgid "Todos los ficheros debug"
 msgstr "所有调试文件"
 
-#: qml/PreferencesPanel.qml:4016
+#: qml/PreferencesPanel.qml:4029
 msgid "Borrados"
 msgstr "已删除"
 
-#: qml/PreferencesPanel.qml:4016
+#: qml/PreferencesPanel.qml:4029
 msgid "Borrar todo"
 msgstr "全部删除"
 
-#: qml/PreferencesPanel.qml:4063
+#: qml/PreferencesPanel.qml:4076
 msgid "Borrado"
 msgstr "已删除"
 

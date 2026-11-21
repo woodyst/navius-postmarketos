@@ -3507,6 +3507,19 @@ Rectangle {
                         text: panel._canalEstadoTexto()
                     }
 
+                    // Huella de este teléfono, en el mismo formato con que el
+                    // diseñador enseña la suya (D16): las dos en pantalla, o el
+                    // coteje a ojo contra un intermediario no se puede hacer.
+                    Label {
+                        width: parent.width
+                        wrapMode: Text.WordWrap
+                        color: pal.fgSecondary
+                        font.pixelSize: ts(1.3)
+                        visible: !!panel.canalRef
+                        text: i18n.tr("Tu huella") + ": "
+                              + (panel.canalRef ? panel.canalRef.huella_propia() : "")
+                    }
+
                     // Pares emparejados, con revocación individual (AC4).
                     Repeater {
                         model: panel._canalPares
@@ -3519,7 +3532,7 @@ Rectangle {
                                 color: pal.fgPrimary
                                 font.pixelSize: ts(1.4)
                                 text: modelData.nombre
-                                      + " · " + String(modelData.huella).slice(0, 8)
+                                      + " · " + modelData.cotejo
                                       + (modelData.clave
                                          ? ""
                                          : " · " + i18n.tr("le falta la clave: empareja de nuevo"))

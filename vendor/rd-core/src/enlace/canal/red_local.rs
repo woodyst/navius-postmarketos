@@ -28,7 +28,11 @@ pub fn origen_permitido(ip: &IpAddr) -> bool {
             }
             let p = v6.to_bits();
             p == 1 // ::1 loopback
-                || (p >> 112) == 0xfe80 // fe80::/10 enlace-local (en la practica fe80)
+                // fe80::/10 de verdad: los 10 bits altos 1111_1110_10, o sea
+                // fe80:: a febf::. Con la máscara de 16 bits solo entraba
+                // fe80::, que es lo que reparte la pila, pero el comentario y
+                // el rango no cuadraban.
+                || (p >> 118) == 0x3fa
                 || (p >> 121) == 0x7e // fc00::/7 unica-local (fc.. y fd..)
         }
     }
@@ -55,6 +59,7 @@ mod pruebas {
             "169.254.5.5",
             "::1",
             "fe80::1",
+            "febf::1", // cierre de fe80::/10
             "fd12::34",
         ] {
             assert!(origen_permitido(&ip(s)), "{s} deberia entrar");
@@ -84,6 +89,14 @@ mod pruebas {
             "100.64.1.1", // CGNAT: no es red local del contrato
             "2001:4860::8888",
             "ff02::1",
+            // Los prefijos que encapsulan una IPv4 dentro de una IPv6: la
+            // dirección de origen puede esconder un origen público, y ninguno
+            // de estos sale de la red local del contrato.
+            "2002:7f00:0001::", // 6to4 (metaría una 127.0.0.1 si miráramos dentro)
+            "2001::1",          // Teredo
+            "64:ff9b::7f00:1",  // NAT64
+            "::7f00:1",         // IPv4-compatible, deprecada: no es ::ffff/96
+            "fec0::1",          // site-local (fuera de fe80::/10)
         ] {
             assert!(!origen_permitido(&ip(s)), "{s} deberia rechazarse");
         }

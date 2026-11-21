@@ -9,7 +9,7 @@
 //! congelar el tiempo y poner un almacén en memoria.
 
 use super::clave::{
-    azar, b64, canon_autenticacion, desde_b64, huella_de_clave, ParClaves,
+    azar, b64, canon_autenticacion, clave32_desde_b64, huella_de_clave, ParClaves,
 };
 use super::mensajes::{
     AuthChallenge, AuthResponde, ErrorCtl, EstadoDispositivo, Hello, PairBegin, PairOk,
@@ -72,18 +72,6 @@ fn error_protocolo(razon: &str) -> Mensaje {
         que_hacer: "revisar la versión del canal".into(),
         sesion_en_curso: None,
     })
-}
-
-/// 32 bytes crudos desde base64, con el tamaño comprobado (D14.2: un `clave_pub`
-/// de otro tamaño no es una clave, es basura).
-fn clave32_desde_b64(s: &str) -> Option<[u8; 32]> {
-    let v = desde_b64(s)?;
-    if v.len() != 32 {
-        return None;
-    }
-    let mut k = [0u8; 32];
-    k.copy_from_slice(&v);
-    Some(k)
 }
 
 fn id_sesion(nonce: &str, huella: &str, ahora: i64) -> String {
@@ -193,11 +181,14 @@ impl RolDispositivo {
         }
     }
 
-    /// Construye el `estado` que pide el diseñador.
-    pub fn estado(&self, ctx: &CtxDispositivo<'_>) -> EstadoDispositivo {
+    /// Construye el `estado` que pide el diseñador. Con `autenticado` false se
+    /// retienen los campos que delatan el momento en que el humano está
+    /// emparejando (`pin_vigente_s`): la forma del mensaje no cambia, los
+    /// valores se quedan en reposo.
+    pub fn estado(&self, ctx: &CtxDispositivo<'_>, autenticado: bool) -> EstadoDispositivo {
         let pin_s = match &ctx.ventana_pin {
-            Some((_, caduca)) => (*caduca - ctx.ahora).max(0) as u32,
-            None => 0,
+            Some((_, caduca)) if autenticado => (*caduca - ctx.ahora).max(0) as u32,
+            _ => 0,
         };
         EstadoDispositivo {
             escuchando: true,
@@ -216,7 +207,12 @@ impl RolDispositivo {
             Mensaje::PairBegin(p) => self.on_pair_begin(p, ctx),
             Mensaje::AuthResponde(r) => self.on_auth_responde(r, ctx),
             Mensaje::EstadoReq => {
-                let est = self.estado(ctx);
+                // Lo que se contesta depende de si QUIEN pregunta está
+                // autentificado: `pin_vigente_s` le diría a cualquiera que hay
+                // una ventana de emparejamiento abierta ahora mismo y cuántos
+                // segundos le quedan, que es justo la señal que necesita quien
+                // quiera aprovecharla. Ver D16.
+                let est = self.estado(ctx, self.sesion().is_some());
                 Salida::new().msg(Mensaje::Estado(est))
             }
             Mensaje::SessionEnd(f) => {
@@ -263,6 +259,12 @@ impl RolDispositivo {
     }
 
     fn on_hello(&mut self, h: Hello, ctx: &mut CtxDispositivo<'_>) -> Salida {
+        // Un `hello` por conexión. Repetirlo lanza un reto nuevo, y cada reto
+        // cuesta un `urandom`, una firma ed25519 y un cuadro: sin esta guarda,
+        // cualquiera de la LAN hace firmar a este teléfono a su antojo.
+        if !matches!(self.fase, Fase::Inicio | Fase::Saludado) {
+            return Salida::new();
+        }
         if h.canal_version != VERSION_CANAL {
             return Salida::new()
                 .con(Suceso::Rechazo {
@@ -313,6 +315,30 @@ impl RolDispositivo {
     }
 
     fn on_pair_begin(&mut self, p: PairBegin, ctx: &mut CtxDispositivo<'_>) -> Salida {
+        // Antes de tocar la ventana: un cuadro que no trae una clave pública
+        // descifrable y coherente con la huella que declara no puede emparejar
+        // a nadie, así que no debe costarle al humano el único intento de la
+        // ventana (D9). Sin esta comprobación primero, un anónimo de la LAN
+        // quemaba la ventana del emparejamiento legítimo con un solo cuadro.
+        let declarada = p.huella_pub.trim().to_ascii_lowercase();
+        match clave32_desde_b64(&p.clave_pub) {
+            Some(k) if huella_de_clave(&k) == declarada => {}
+            _ => {
+                return Salida::new()
+                    .con(Suceso::Rechazo {
+                        motivo: Motivo::Protocolo,
+                        detalle: if declarada.is_empty() {
+                            "pair_begin sin huella pública".to_string()
+                        } else {
+                            "la clave pública no corresponde a la huella declarada".to_string()
+                        },
+                    })
+                    .msg(error_protocolo(
+                        "pair_begin: la clave pública no corresponde a la huella",
+                    ))
+                    .cerrar();
+            }
+        };
         // D9: la ventana se consume con el intento, acierte o falle.
         let veredicto = match ctx.ventana_pin.take() {
             None => VeredictoPin::SinVentana,
@@ -330,56 +356,47 @@ impl RolDispositivo {
             VeredictoPin::Caducado => (Motivo::PinCaducado, CodigoError::pin_no_vigente, "el PIN caducó; pida uno nuevo"),
             VeredictoPin::Malo => (Motivo::PinMalo, CodigoError::pin_malo, "el PIN no coincide; la ventana quedó cerrada"),
             VeredictoPin::Ok => {
-                // El PIN abrió la puerta; la clave se fija ahora (D14.2).
-                let declarada = p.huella_pub.trim().to_ascii_lowercase();
-                match clave32_desde_b64(&p.clave_pub) {
-                    Some(k) if huella_de_clave(&k) == declarada => {
-                        let ahora = ctx.ahora;
-                        ctx.pares
-                            .dar_alta(&p.nombre, &declarada, &p.clave_pub, ahora);
-                        if let Some((id, _)) = ctx.sesion.as_ref() {
-                            let id = id.clone();
-                            // Ocupado: el par nuevo queda emparejado, pero la
-                            // sesión la tiene otro (AC3).
-                            return Salida::new()
-                                .con(Suceso::ParEmparejado {
-                                    huella: declarada,
-                                    nombre: p.nombre.clone(),
-                                })
-                                .msg(Mensaje::PairOk(PairOk {
-                                    huella_dispositivo: ctx.claves.huella(),
-                                    nombre_dispositivo: ctx.nombre.to_string(),
-                                    clave_pub: ctx.claves.clave_pub_b64(),
-                                }))
-                                .msg(Mensaje::Error(ErrorCtl {
-                                    code: CodigoError::busy,
-                                    mensaje: "ya hay una sesión abierta".into(),
-                                    que_hacer: "esperar a que termine".into(),
-                                    sesion_en_curso: Some(id),
-                                }))
-                                .cerrar();
-                        }
-                        let mut s = Salida::new()
-                            .con(Suceso::ParEmparejado {
-                                huella: declarada.clone(),
-                                nombre: p.nombre.clone(),
-                            })
-                            .msg(Mensaje::PairOk(PairOk {
-                                huella_dispositivo: ctx.claves.huella(),
-                                nombre_dispositivo: ctx.nombre.to_string(),
-                                clave_pub: ctx.claves.clave_pub_b64(),
-                            }));
-                        let r = self.emitir_reto(ctx, &declarada);
-                        s.mensajes.extend(r.mensajes);
-                        s.sucesos.extend(r.sucesos);
-                        return s;
-                    }
-                    _ => (
-                        Motivo::HuellaNoCoincide,
-                        CodigoError::not_paired,
-                        "la clave pública no corresponde con la huella declarada",
-                    ),
+                // El PIN abrió la puerta; la clave se fija ahora (D14.2) — ya
+                // comprobada arriba contra la huella declarada.
+                let ahora = ctx.ahora;
+                ctx.pares
+                    .dar_alta(&p.nombre, &declarada, &p.clave_pub, ahora);
+                if let Some((id, _)) = ctx.sesion.as_ref() {
+                    let id = id.clone();
+                    // Ocupado: el par nuevo queda emparejado, pero la
+                    // sesión la tiene otro (AC3).
+                    return Salida::new()
+                        .con(Suceso::ParEmparejado {
+                            huella: declarada,
+                            nombre: p.nombre.clone(),
+                        })
+                        .msg(Mensaje::PairOk(PairOk {
+                            huella_dispositivo: ctx.claves.huella(),
+                            nombre_dispositivo: ctx.nombre.to_string(),
+                            clave_pub: ctx.claves.clave_pub_b64(),
+                        }))
+                        .msg(Mensaje::Error(ErrorCtl {
+                            code: CodigoError::busy,
+                            mensaje: "ya hay una sesión abierta".into(),
+                            que_hacer: "esperar a que termine".into(),
+                            sesion_en_curso: Some(id),
+                        }))
+                        .cerrar();
                 }
+                let mut s = Salida::new()
+                    .con(Suceso::ParEmparejado {
+                        huella: declarada.clone(),
+                        nombre: p.nombre.clone(),
+                    })
+                    .msg(Mensaje::PairOk(PairOk {
+                        huella_dispositivo: ctx.claves.huella(),
+                        nombre_dispositivo: ctx.nombre.to_string(),
+                        clave_pub: ctx.claves.clave_pub_b64(),
+                    }));
+                let r = self.emitir_reto(ctx, &declarada);
+                s.mensajes.extend(r.mensajes);
+                s.sucesos.extend(r.sucesos);
+                return s;
             }
         };
         Salida::new()
@@ -454,16 +471,18 @@ impl RolDispositivo {
                 }))
                 .cerrar();
         }
-        // Autenticado. AC3: una sola sesión a la vez.
-        if let Some((id_en_curso, dueno)) = ctx.sesion.as_ref() {
-            if *dueno != reclamada {
-                return Salida::new().msg(Mensaje::Error(ErrorCtl {
-                    code: CodigoError::busy,
-                    mensaje: "ya hay otra sesión abierta".into(),
-                    que_hacer: "esperar a que termine".into(),
-                    sesion_en_curso: Some(id_en_curso.clone()),
-                }));
-            }
+        // Autenticado. AC3: una sola sesión a la vez — para cualquier segunda
+        // conexión, aunque sea el mismo diseñador con la misma clave. Permitir
+        // la segunda dejaría dos `Fase::Sesion` vivas y una sola
+        // `sesion_conexion` en el shim: la revocación cortaría una y la otra
+        // se quedaría abierta creyéndose la dueña.
+        if let Some((id_en_curso, _dueno)) = ctx.sesion.as_ref() {
+            return Salida::new().msg(Mensaje::Error(ErrorCtl {
+                code: CodigoError::busy,
+                mensaje: "ya hay otra sesión abierta".into(),
+                que_hacer: "esperar a que termine".into(),
+                sesion_en_curso: Some(id_en_curso.clone()),
+            }));
         }
         let id = id_sesion(&nonce, &reclamada, ahora);
         *ctx.sesion = Some((id.clone(), reclamada.clone()));
@@ -907,7 +926,7 @@ mod pruebas {
             otros => panic!("sucesos inesperados: {otros:?}"),
         };
         assert_eq!(*dx.sesion, Some((id.clone(), e.cz.huella())));
-        let est = rd.estado(&dx);
+        let est = rd.estado(&dx, rd.sesion().is_some());
         assert_eq!(est.sesion_id.as_deref(), Some(id.as_str()));
         assert_eq!(est.emparejados, 1);
         assert_eq!(dx.pares.conocer(&e.cz.huella()).unwrap().clave_pub, e.cz.clave_pub_b64());
@@ -1081,7 +1100,7 @@ mod pruebas {
             ventana_pin: &mut e.ventana,
             sesion: &mut e.sesion,
         };
-        let mut zx = CtxDisenador {
+        let zx = CtxDisenador {
             claves: &e.cz,
             pares: &mut e.pz,
             nombre: "despacho",
@@ -1089,7 +1108,7 @@ mod pruebas {
             ahora: AH,
         };
         rd.tratar(Mensaje::Hello(rz.hello(&zx)), &mut dx);
-        let malo = Mensaje::PairBegin(rz.pair_begin(&mut zx, "999999"));
+        let malo = Mensaje::PairBegin(rz.pair_begin(&zx, "999999"));
         let s = rd.tratar(malo, &mut dx);
         assert_eq!(rechazo_de(&s.mensajes), CodigoError::pin_malo);
         // Segundo intento con el PIN correcto: sin ventana.
@@ -1115,7 +1134,7 @@ mod pruebas {
             ventana_pin: &mut e.ventana,
             sesion: &mut e.sesion,
         };
-        let mut zx = CtxDisenador {
+        let zx = CtxDisenador {
             claves: &e.cz,
             pares: &mut e.pz,
             nombre: "despacho",
@@ -1153,8 +1172,17 @@ mod pruebas {
             sesion: &mut e.sesion,
         };
         let s = rd.tratar(Mensaje::PairBegin(pb), &mut dx);
-        assert_eq!(rechazo_de(&s.mensajes), CodigoError::not_paired);
-        assert!(dx.pares.pares.is_empty());
+        // D16: esto se comprueba antes de gastar la ventana. No es un rechazo de
+        // emparejamiento (que presupone un intento serio): es un cuadro que no
+        // puede ser de quien dice ser, y se corta como error de protocolo.
+        assert!(s.cerrar, "clave que no cuadra con la huella: se cierra");
+        assert!(
+            matches!(&s.mensajes[0], Mensaje::Error(e) if e.code == CodigoError::protocolo),
+            "se esperaba error{{protocolo}}, llegó {:?}",
+            s.mensajes
+        );
+        assert!(dx.pares.pares.is_empty(), "y no queda par dado de alta");
+        assert!(dx.ventana_pin.is_some(), "ni la ventana consumida");
     }
 
     /// U3: una firma que no verifica no abre sesión, y se anota.
@@ -1173,7 +1201,7 @@ mod pruebas {
             ventana_pin: &mut e.ventana,
             sesion: &mut e.sesion,
         };
-        let mut zx = CtxDisenador {
+        let zx = CtxDisenador {
             claves: &e.cz,
             pares: &mut e.pz,
             nombre: "despacho",
@@ -1310,7 +1338,7 @@ mod pruebas {
             ventana_pin: &mut e.ventana,
             sesion: &mut e.sesion,
         };
-        let mut zx = CtxDisenador {
+        let zx = CtxDisenador {
             claves: &e.cz,
             pares: &mut e.pz,
             nombre: "despacho",
@@ -1389,4 +1417,179 @@ mod pruebas {
         assert_eq!(cayo.as_deref(), Some(e.cz.huella().as_str()));
         assert!(dx.sesion.is_none());
     }
+
+    // ─── D16: lo que se dice antes de saber con quién se habla ───────────────
+
+    /// AC/D16: el `estado` que pide quien no está autentificado no puede decir
+    /// si hay una ventana de emparejamiento abierta ni cuántos segundos le
+    /// quedan. Es la señal que le dice a alguien de la LAN «el humano está
+    /// emparejando ahora: aprisa». La forma del mensaje no cambia; se queda en
+    /// reposo el valor.
+    #[test]
+    fn estado_sin_sesion_no_delata_la_ventana() {
+        let (mut e, mut rd, mut rz) = (Esc::nuevo(), RolDispositivo::nuevo(), RolDisenador::nuevo());
+        e.abrir_ventana();
+        let (cd, pd, ven, ses) = (&e.cd, &mut e.pd, &mut e.ventana, &mut e.sesion);
+        let mut dx = CtxDispositivo {
+            claves: cd,
+            pares: pd,
+            nombre: "epo2",
+            version_navius: "1.0.17",
+            ahora: AH,
+            ventana_pin: ven,
+            sesion: ses,
+        };
+        let (cz, pz) = (&e.cz, &mut e.pz);
+        let mut zx = CtxDisenador { claves: cz, pares: pz, nombre: "despacho", version: "0.1", ahora: AH };
+
+        rd.tratar(Mensaje::Hello(rz.hello(&zx)), &mut dx);
+        let s = rd.tratar(Mensaje::EstadoReq, &mut dx);
+        match &s.mensajes[0] {
+            Mensaje::Estado(est) => {
+                assert_eq!(est.pin_vigente_s, 0, "sin sesión no se enseña la ventana");
+                assert!(est.escuchando, "eso sí es inocuo y la UI lo necesita");
+            }
+            otro => panic!("se esperaba estado, llegó {otro:?}"),
+        }
+
+        // Con sesión abierta y ventana vuelta a abrir, el diseñador autentificado
+        // sí ve la cuenta atrás.
+        let s = rd.tratar(Mensaje::PairBegin(rz.pair_begin(&zx, PIN)), &mut dx);
+        let r = respuesta(&paso_disenador(&mut rz, &mut zx, &s.mensajes));
+        rd.tratar(Mensaje::AuthResponde(r), &mut dx);
+        assert!(dx.sesion.is_some(), "con la sesión hecha");
+        *dx.ventana_pin = Some((PIN.into(), AH + 60));
+        let s = rd.tratar(Mensaje::EstadoReq, &mut dx);
+        match &s.mensajes[0] {
+            Mensaje::Estado(est) => assert_eq!(est.pin_vigente_s, 60, "autenticado sí ve los segundos"),
+            otro => panic!("se esperaba estado, llegó {otro:?}"),
+        }
+    }
+
+    /// D9/D16: quemar la ventana de emparejamiento es barato para quien esté en
+    /// la red si el cuadro se valida después de consumirla. Un `pair_begin` sin
+    /// clave pública coherente no puede emparejar a nadie, así que no gasta el
+    /// único intento del humano.
+    #[test]
+    fn pair_begin_sin_clave_coherente_no_quema_la_ventana() {
+        let (mut e, mut rd, mut rz) = (Esc::nuevo(), RolDispositivo::nuevo(), RolDisenador::nuevo());
+        e.abrir_ventana();
+        let (cd, pd, ven, ses) = (&e.cd, &mut e.pd, &mut e.ventana, &mut e.sesion);
+        let mut dx = CtxDispositivo {
+            claves: cd,
+            pares: pd,
+            nombre: "epo2",
+            version_navius: "1.0.17",
+            ahora: AH,
+            ventana_pin: ven,
+            sesion: ses,
+        };
+        let (cz, pz) = (&e.cz, &mut e.pz);
+        let zx = CtxDisenador { claves: cz, pares: pz, nombre: "despacho", version: "0.1", ahora: AH };
+
+        rd.tratar(Mensaje::Hello(rz.hello(&zx)), &mut dx);
+        let basura = Mensaje::PairBegin(PairBegin {
+            nombre: "alimaña".into(),
+            huella_pub: e.cz.huella(),
+            pin: "000000".into(),
+            clave_pub: "no-es-base64-de-32-bytes".into(),
+        });
+        let s = rd.tratar(basura, &mut dx);
+        assert!(s.cerrar, "un pair_begin inválido es error de protocolo: se cierra");
+        assert!(
+            matches!(&s.mensajes[0], Mensaje::Error(e) if e.code == CodigoError::protocolo),
+            "se esperaba error{{protocolo}}, llegó {:?}",
+            s.mensajes
+        );
+        assert!(dx.ventana_pin.is_some(), "la ventana sigue intacta");
+
+        // Y el intento de verdad, con la ventana intacta, sigue funcionando.
+        let s = rd.tratar(Mensaje::PairBegin(rz.pair_begin(&zx, PIN)), &mut dx);
+        assert!(
+            matches!(&s.mensajes[0], Mensaje::PairOk(_)),
+            "el emparejamiento legítimo no se vio afectado: {:?}",
+            s.mensajes
+        );
+    }
+
+    /// D16: cada reto cuesta un `urandom` y una firma ed25519. Un `hello` por
+    /// conexión; repetirle a este teléfono que se presente no le hace firmar
+    /// otra cosa.
+    #[test]
+    fn hello_repetido_no_vuelve_a_firmar() {
+        let (mut e, mut rd, mut rz) = (Esc::nuevo(), RolDispositivo::nuevo(), RolDisenador::nuevo());
+        e.abrir_ventana();
+        let (cd, pd, ven, ses) = (&e.cd, &mut e.pd, &mut e.ventana, &mut e.sesion);
+        let mut dx = CtxDispositivo {
+            claves: cd,
+            pares: pd,
+            nombre: "epo2",
+            version_navius: "1.0.17",
+            ahora: AH,
+            ventana_pin: ven,
+            sesion: ses,
+        };
+        let (cz, pz) = (&e.cz, &mut e.pz);
+        let mut zx = CtxDisenador { claves: cz, pares: pz, nombre: "despacho", version: "0.1", ahora: AH };
+
+        rd.tratar(Mensaje::Hello(rz.hello(&zx)), &mut dx);
+        let s = rd.tratar(Mensaje::PairBegin(rz.pair_begin(&zx, PIN)), &mut dx);
+        let r = respuesta(&paso_disenador(&mut rz, &mut zx, &s.mensajes));
+        rd.tratar(Mensaje::AuthResponde(r), &mut dx);
+        // Sesión abierta. Otro `hello`, el mismo de antes: ni reto ni nada.
+        let s = rd.tratar(Mensaje::Hello(rz.hello(&zx)), &mut dx);
+        assert!(
+            s.mensajes.is_empty() && !s.cerrar,
+            "un hello repetido no saca una firma nueva: {:?}",
+            s.mensajes
+        );
+    }
+
+    /// AC3: la exclusividad es por conexión, no por identidad. Dos conexiones
+    /// del mismo diseñador autenticado no son «la misma sesión»: si se admiten,
+    /// el shim se queda con una sola `sesion_conexion` y la revocación corta
+    /// media sesión.
+    #[test]
+    fn segunda_conexion_del_mismo_par_tambien_recibe_busy() {
+        let (mut e, mut rd, mut rz) = (Esc::nuevo(), RolDispositivo::nuevo(), RolDisenador::nuevo());
+        e.abrir_ventana();
+        let (cd, pd, ven, ses) = (&e.cd, &mut e.pd, &mut e.ventana, &mut e.sesion);
+        let mut dx = CtxDispositivo {
+            claves: cd,
+            pares: pd,
+            nombre: "epo2",
+            version_navius: "1.0.17",
+            ahora: AH,
+            ventana_pin: ven,
+            sesion: ses,
+        };
+        let (cz, pz) = (&e.cz, &mut e.pz);
+        let mut zx = CtxDisenador { claves: cz, pares: pz, nombre: "despacho", version: "0.1", ahora: AH };
+
+        rd.tratar(Mensaje::Hello(rz.hello(&zx)), &mut dx);
+        let s = rd.tratar(Mensaje::PairBegin(rz.pair_begin(&zx, PIN)), &mut dx);
+        let r = respuesta(&paso_disenador(&mut rz, &mut zx, &s.mensajes));
+        rd.tratar(Mensaje::AuthResponde(r), &mut dx);
+        assert!(dx.sesion.is_some(), "primera conexión en sesión");
+
+        // Segunda conexión (otro rol), el mismo diseñador emparejado: la firma
+        // es válida y aun así no entra.
+        let mut rd2 = RolDispositivo::nuevo();
+        let s = rd2.tratar(Mensaje::Hello(rz.hello(&zx)), &mut dx);
+        let ch = desafio(&s.mensajes);
+        let firma = e.cz.firmar(&canon_autenticacion(&e.cd.huella(), &e.cz.huella(), &ch.nonce));
+        let s = rd2.tratar(
+            Mensaje::AuthResponde(AuthResponde { huella: e.cz.huella(), firma }),
+            &mut dx,
+        );
+        assert_eq!(
+            error_de(&s.mensajes),
+            CodigoError::busy,
+            "la misma clave por dos conexiones no abre una segunda sesión"
+        );
+        assert!(s.sucesos.is_empty(), "y no anuncia sesión ninguna");
+    }
+
+
+
 }

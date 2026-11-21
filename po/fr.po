@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: navius.woodyst\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-20 21:04+0100\n"
+"POT-Creation-Date: 2026-11-20 23:49+0100\n"
 "PO-Revision-Date: 2026-05-24 00:00+0000\n"
 "Last-Translator: Claude\n"
 "Language-Team: Français\n"
@@ -2232,7 +2232,7 @@ msgstr "Véhicules"
 msgid "+ Añadir"
 msgstr "+ Ajouter"
 
-#: qml/PreferencesPanel.qml:578 qml/PreferencesPanel.qml:4063
+#: qml/PreferencesPanel.qml:578 qml/PreferencesPanel.qml:4076
 msgid "Borrar"
 msgstr "Supprimer"
 
@@ -2770,159 +2770,163 @@ msgstr "Tout supprimer"
 msgid "Vence en %1 s · un solo intento"
 msgstr ""
 
-#: qml/PreferencesPanel.qml:3525
+#: qml/PreferencesPanel.qml:3519
+msgid "Tu huella"
+msgstr ""
+
+#: qml/PreferencesPanel.qml:3538
 msgid "le falta la clave: empareja de nuevo"
 msgstr ""
 
-#: qml/PreferencesPanel.qml:3532
+#: qml/PreferencesPanel.qml:3545
 msgid "Revocar"
 msgstr ""
 
-#: qml/PreferencesPanel.qml:3557
+#: qml/PreferencesPanel.qml:3570
 msgid "Ruta de simulación"
 msgstr "Itinéraire de simulation"
 
-#: qml/PreferencesPanel.qml:3576
+#: qml/PreferencesPanel.qml:3589
 msgid "Aplicar ruta"
 msgstr "Appliquer l'itinéraire"
 
-#: qml/PreferencesPanel.qml:3583
+#: qml/PreferencesPanel.qml:3596
 msgid "Grabaciones en sim"
 msgstr "Enregistrements en sim"
 
-#: qml/PreferencesPanel.qml:3632
+#: qml/PreferencesPanel.qml:3645
 msgid "Señal perdida (simulado)"
 msgstr "Signal perdu (simulé)"
 
-#: qml/PreferencesPanel.qml:3632
+#: qml/PreferencesPanel.qml:3645
 msgid "Perder señal GPS"
 msgstr "Perdre le signal GPS"
 
-#: qml/PreferencesPanel.qml:3635
+#: qml/PreferencesPanel.qml:3648
 msgid "El vehículo sigue avanzando internamente"
 msgstr "Le véhicule continue d'avancer en interne"
 
-#: qml/PreferencesPanel.qml:3636
+#: qml/PreferencesPanel.qml:3649
 msgid "Simula túnel o zona sin cobertura"
 msgstr "Simule un tunnel ou zone sans couverture"
 
-#: qml/PreferencesPanel.qml:3654
+#: qml/PreferencesPanel.qml:3667
 msgid "Deslizable posición en ruta sim"
 msgstr "Position glissable sur itinéraire sim"
 
-#: qml/PreferencesPanel.qml:3657
+#: qml/PreferencesPanel.qml:3670
 msgid "Desplegable lateral para mover la posición GPS simulada"
 msgstr "Menu latéral pour déplacer la position GPS simulée"
 
-#: qml/PreferencesPanel.qml:3678
+#: qml/PreferencesPanel.qml:3691
 msgid "Velocidad mínima sim (km/h)"
 msgstr "Vitesse minimale sim (km/h)"
 
-#: qml/PreferencesPanel.qml:3682
+#: qml/PreferencesPanel.qml:3695
 msgid "Off"
 msgstr "Off"
 
-#: qml/PreferencesPanel.qml:3706
+#: qml/PreferencesPanel.qml:3719
 msgid "Posición manual"
 msgstr "Position manuelle"
 
-#: qml/PreferencesPanel.qml:3716
+#: qml/PreferencesPanel.qml:3729
 msgid "Latitud  (ej. 40.322130)"
 msgstr "Latitude  (ex. 40.322130)"
 
-#: qml/PreferencesPanel.qml:3728
+#: qml/PreferencesPanel.qml:3741
 msgid "Longitud  (ej. -3.515801)"
 msgstr "Longitude  (ex. -3.515801)"
 
-#: qml/PreferencesPanel.qml:3742
+#: qml/PreferencesPanel.qml:3755
 msgid "Fijar"
 msgstr "Fixer"
 
-#: qml/PreferencesPanel.qml:3758
+#: qml/PreferencesPanel.qml:3771
 msgid "Liberar GPS"
 msgstr "Libérer GPS"
 
-#: qml/PreferencesPanel.qml:3772
+#: qml/PreferencesPanel.qml:3785
 msgid "Panel debug velocidades (v_sim)"
 msgstr "Panel debug vitesses (v_sim)"
 
-#: qml/PreferencesPanel.qml:3775
+#: qml/PreferencesPanel.qml:3788
 msgid "Muestra vValhalla, límite y velocidad genérica"
 msgstr "Affiche vValhalla, limite et vitesse générique"
 
-#: qml/PreferencesPanel.qml:3793
+#: qml/PreferencesPanel.qml:3806
 msgid "Overlay límites de velocidad"
 msgstr "Overlay limites de vitesse"
 
-#: qml/PreferencesPanel.qml:3796
+#: qml/PreferencesPanel.qml:3809
 msgid "Muestra límite, velocidad Valhalla y fuente por tramo"
 msgstr "Affiche limite, vitesse Valhalla et source par tronçon"
 
-#: qml/PreferencesPanel.qml:3814
+#: qml/PreferencesPanel.qml:3827
 msgid "Mostrar ticks GPS (isReal)"
 msgstr "Afficher ticks GPS (isReal)"
 
-#: qml/PreferencesPanel.qml:3817
+#: qml/PreferencesPanel.qml:3830
 msgid "Puntos cian en el mapa por cada fix real"
 msgstr "Points cyan sur la carte pour chaque fix réel"
 
-#: qml/PreferencesPanel.qml:3848
+#: qml/PreferencesPanel.qml:3861
 msgid "Simulación fallos GPS"
 msgstr "Simulation pannes GPS"
 
-#: qml/PreferencesPanel.qml:3854
+#: qml/PreferencesPanel.qml:3867
 msgid "Probabilidad de fallo (%)"
 msgstr "Probabilité de panne (%)"
 
-#: qml/PreferencesPanel.qml:3858
+#: qml/PreferencesPanel.qml:3871
 msgid "ej. 5.00"
 msgstr "ex. 5.00"
 
-#: qml/PreferencesPanel.qml:3874
+#: qml/PreferencesPanel.qml:3887
 msgid "Distancia de desvío (m)"
 msgstr "Distance de déviation (m)"
 
-#: qml/PreferencesPanel.qml:3878
+#: qml/PreferencesPanel.qml:3891
 msgid "ej. 50"
 msgstr "ex. 50"
 
-#: qml/PreferencesPanel.qml:3894
+#: qml/PreferencesPanel.qml:3907
 msgid "Ticks sin señal (isReal=true)"
 msgstr "Ticks sans signal (isReal=true)"
 
-#: qml/PreferencesPanel.qml:3898
+#: qml/PreferencesPanel.qml:3911
 msgid "ej. 3"
 msgstr "ex. 3"
 
-#: qml/PreferencesPanel.qml:3944
+#: qml/PreferencesPanel.qml:3957
 msgid "Texto para reproducir…"
 msgstr "Texte à lire…"
 
-#: qml/PreferencesPanel.qml:3953
+#: qml/PreferencesPanel.qml:3966
 msgid "Decir"
 msgstr "Dire"
 
-#: qml/PreferencesPanel.qml:3971
+#: qml/PreferencesPanel.qml:3984
 msgid "Ficheros debug"
 msgstr "Fichiers debug"
 
-#: qml/PreferencesPanel.qml:3983
+#: qml/PreferencesPanel.qml:3996
 msgid "Borrar todos los ficheros debug al salir"
 msgstr "Supprimer tous les fichiers debug à la fermeture"
 
-#: qml/PreferencesPanel.qml:4006
+#: qml/PreferencesPanel.qml:4019
 msgid "Todos los ficheros debug"
 msgstr "Tous les fichiers debug"
 
-#: qml/PreferencesPanel.qml:4016
+#: qml/PreferencesPanel.qml:4029
 msgid "Borrados"
 msgstr "Supprimés"
 
-#: qml/PreferencesPanel.qml:4016
+#: qml/PreferencesPanel.qml:4029
 msgid "Borrar todo"
 msgstr "Tout supprimer"
 
-#: qml/PreferencesPanel.qml:4063
+#: qml/PreferencesPanel.qml:4076
 msgid "Borrado"
 msgstr "Supprimé"
 

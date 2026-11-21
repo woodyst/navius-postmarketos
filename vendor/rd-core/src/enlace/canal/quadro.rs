@@ -18,6 +18,17 @@ pub const VERSION_CUADRO: u8 = 1;
 /// Tamaño de la cabecera: 2+1+1+2+4+4.
 pub const CABECERA_LEN: usize = 14;
 
+/// Máximo de bytes sin absorber por conexión. Sin esto, un extremo que manda
+/// cuadros *incompletos* a propósito (anuncia 65536 y no manda el resto) hace
+/// crecer el búfer sin límite. Un cuadro entero cabe de sobra en 1 MiB.
+pub const MAX_BUFER: usize = 1 << 20;
+
+/// Cuadros que se absorben de una sola vez. Es un tope de trabajo por evento
+/// de datos, no del protocolo: lo que queda en el búfer se procesa con lo que
+/// llegue después. Sirve para que un chorro de cuadros diminutos no ocupe el
+/// hilo de la interfaz ni amplifique la salida sin cota.
+pub const CUADROS_POR_EVENTO: usize = 128;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u16)]
 pub enum Canal {
@@ -122,47 +133,90 @@ pub enum Absorcion {
     Error(ErrorCuadro),
 }
 
-/// Consume el primer cuadro de `buf` si está completo. En caso de cuadro
-/// válido, `buf` se recompone con lo restante (copia, a este tamaño es
-/// irrelevante). Con `Magic`/`Version` no se puede re-sincronizar: error.
-pub fn descuadrar(buf: &mut Vec<u8>) -> Absorcion {
+/// Los cuadros completos que hay en `buf`, hasta `tope`, en orden.
+///
+/// Existe porque llamar a [`descuadrar`] en bucle sale caro: cada llamada
+/// recomponía el búfer con una copia de lo restante, y un extremo que manda
+/// 256 KiB de cuadros de 14 bytes provoca ~18 000 copias del resto (gigabytes
+/// de `memcpy` en el hilo de la interfaz). Aquí se avanza un índice y se suelta
+/// de una sola vez lo consumido.
+///
+/// Se para en el primer cuadro inválido, que va incluido en el resultado: el
+/// extremo que lo recibe cierra la conexión, así que lo de detrás da igual.
+pub fn absorber(buf: &mut Vec<u8>, tope: usize) -> Vec<Absorcion> {
+    let mut fuera = Vec::new();
+    let mut pos = 0usize;
+    while fuera.len() < tope {
+        let (a, consumido) = cuadro_en(buf, pos);
+        pos += consumido;
+        let parar = matches!(a, Absorcion::Error(_) | Absorcion::Incompleto);
+        fuera.push(a);
+        if parar {
+            break;
+        }
+    }
+    if pos > 0 {
+        buf.drain(..pos);
+    }
+    fuera
+}
+
+/// Intenta leer un cuadro que empieza en `desde`; dice cuántos bytes consume.
+pub(crate) fn cuadro_en(buf: &[u8], desde: usize) -> (Absorcion, usize) {
+    let buf = &buf[desde..];
     if buf.len() < CABECERA_LEN {
-        return Absorcion::Incompleto;
+        return (Absorcion::Incompleto, 0);
     }
     if buf[0..2] != MAGIC {
-        return Absorcion::Error(ErrorCuadro::Magic);
+        return (Absorcion::Error(ErrorCuadro::Magic), 0);
     }
     if buf[2] != VERSION_CUADRO {
-        return Absorcion::Error(ErrorCuadro::Version(buf[2]));
+        return (Absorcion::Error(ErrorCuadro::Version(buf[2])), 0);
     }
     let tipo = match TipoCtl::desde_u8(buf[3]) {
         Some(t) => t,
-        None => return Absorcion::Error(ErrorCuadro::Protocolo),
+        None => return (Absorcion::Error(ErrorCuadro::Protocolo), 0),
     };
     let canal = match Canal::desde_u16(u16::from_be_bytes([buf[4], buf[5]])) {
         Some(c) => c,
-        None => return Absorcion::Error(ErrorCuadro::Protocolo),
+        None => return (Absorcion::Error(ErrorCuadro::Protocolo), 0),
     };
     let secuencia = u32::from_be_bytes([buf[6], buf[7], buf[8], buf[9]]);
     let longitud = u32::from_be_bytes([buf[10], buf[11], buf[12], buf[13]]);
     if longitud > MAX_CARGA {
-        return Absorcion::Error(ErrorCuadro::Protocolo);
+        return (Absorcion::Error(ErrorCuadro::Protocolo), 0);
     }
     let total = CABECERA_LEN + longitud as usize;
     if buf.len() < total {
-        return Absorcion::Incompleto;
+        return (Absorcion::Incompleto, 0);
     }
     let carga = buf[CABECERA_LEN..total].to_vec();
-    let restante = buf[total..].to_vec();
-    *buf = restante;
-    Absorcion::Cuadro(Box::new(Cuadro {
-        version: VERSION_CUADRO,
-        tipo,
-        canal,
-        secuencia,
-        carga,
-    }))
+    (
+        Absorcion::Cuadro(Box::new(Cuadro {
+            version: VERSION_CUADRO,
+            tipo,
+            canal,
+            secuencia,
+            carga,
+        })),
+        total,
+    )
 }
+
+/// Consume el primer cuadro de `buf` si está completo. En caso de cuadro
+/// válido, `buf` se recompone con lo restante. Con `Magic`/`Version` no se
+/// puede re-sincronizar: error.
+///
+/// Para procesar un chorro de cuadros de un mismo evento de lectura usa
+/// [`absorber`], que no copia el búfer en cada cuadro.
+pub fn descuadrar(buf: &mut Vec<u8>) -> Absorcion {
+    let (a, consumido) = cuadro_en(buf, 0);
+    if consumido > 0 {
+        buf.drain(..consumido);
+    }
+    a
+}
+
 
 #[cfg(test)]
 mod pruebas {
@@ -249,4 +303,44 @@ mod pruebas {
         v[10] = 1; // 2^24 bytes anunciados: muy por encima del tope
         assert_eq!(descuadrar(&mut v), Absorcion::Error(ErrorCuadro::Protocolo));
     }
+
+    /// `absorber` deja el búfer justo donde empieza lo que no alcanzó a procesar
+    /// y para en el tope, sin perder ni un byte del resto.
+    #[test]
+    fn absorber_respeta_el_tope_y_deja_el_resto() {
+        let mut buf = Vec::new();
+        for i in 0..5u32 {
+            buf.extend_from_slice(&encuadrar(TipoCtl::EstadoReq, Canal::Ctl, i, b""));
+        }
+        let fuera = absorber(&mut buf, 2);
+        assert_eq!(fuera.len(), 2, "el tope es el tope: dos y se acabó");
+        assert!(matches!(fuera[0], Absorcion::Cuadro(_)));
+        assert!(matches!(fuera[1], Absorcion::Cuadro(_)));
+        // Quedan tres cuadros por absorber, íntegros.
+        let fuera2 = absorber(&mut buf, 128);
+        assert_eq!(fuera2.iter().filter(|a| matches!(a, Absorcion::Cuadro(_))).count(), 3);
+        let sec: Vec<u32> = fuera2
+            .iter()
+            .filter_map(|a| match a {
+                Absorcion::Cuadro(c) => Some(c.secuencia),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(sec, vec![2, 3, 4], "el orden no se rompe");
+    }
+
+    /// Con un cuadro inválido en medio se para e incluye el error: el extremo cierra,
+    /// así que lo de detrás no se procesa.
+    #[test]
+    fn absorber_para_en_el_error() {
+        let mut buf = encuadrar(TipoCtl::Hello, Canal::Ctl, 1, b"a");
+        buf.extend_from_slice(&[b'X', b'Y', 1, 1]); // magic falso
+        buf.extend_from_slice(&encuadrar(TipoCtl::Hello, Canal::Ctl, 2, b"b"));
+        let fuera = absorber(&mut buf, 128);
+        assert_eq!(fuera.len(), 2);
+        assert!(matches!(fuera[0], Absorcion::Cuadro(_)));
+        assert_eq!(fuera[1], Absorcion::Error(ErrorCuadro::Magic));
+    }
+
 }
+

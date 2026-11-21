@@ -3,6 +3,7 @@
 //! firma el shim C++ con la SPKI que sale de aquí, D3).
 
 use std::fs;
+use std::os::unix::fs::OpenOptionsExt;
 use std::io::{Read, Write};
 use std::path::Path;
 
@@ -130,7 +131,14 @@ impl ParClaves {
         // Escrito atómico: temporal + rename, para que un corte de corriente
         // no deje 12 bytes de semilla a medio escribir.
         let tmp = ruta.with_extension("tmp");
-        let mut f = fs::File::create(&tmp)?;
+        // Nace con 0600: con `File::create` el permiso se pone después de
+        // escribir la semilla, y esa ventana es con umask 0644.
+        let mut f = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&tmp)?;
         f.write_all(&par.semilla())?;
         f.sync_all()?;
         #[cfg(unix)]
@@ -204,9 +212,66 @@ pub fn desde_b64(s: &str) -> Option<Vec<u8>> {
         .ok()
 }
 
+/// Huella como se enseña en pantalla para cotejarla a ojo entre los dos
+/// aparatos: los 16 últimos hex (64 bits), en mayúsculas y de cuatro en cuatro.
+///
+/// Existe porque la comprobación fuera de banda es la única defensa contra un
+/// hombre en el medio durante el emparejamiento (D16), y no se puede hacer si
+/// cada pantalla pinta un trozo distinto de una huella distinta: el teléfono
+/// enseñaba los 8 primeros de la del diseñador y el diseñador los 12 últimos de
+/// la del teléfono. Los dos extremos llaman aquí.
+pub fn huella_para_cotejo(h: &str) -> String {
+    let hex: Vec<char> = h
+        .trim()
+        .chars()
+        .filter(|c| c.is_ascii_hexdigit())
+        .map(|c| c.to_ascii_uppercase())
+        .collect();
+    let toma = hex.len().min(16);
+    let cola = &hex[hex.len() - toma..];
+    let mut fuera = String::with_capacity(toma + toma / 4);
+    for (i, c) in cola.iter().enumerate() {
+        if i > 0 && i % 4 == 0 {
+            fuera.push(' ');
+        }
+        fuera.push(*c);
+    }
+    fuera
+}
+
+/// 32 bytes crudos desde base64, con el tamaño comprobado (D14.2: un
+/// `clave_pub` de otro tamaño no es una clave, es basura). Está aquí y no en el
+/// rol porque también la necesita el almacén, al cotejar huella y clave.
+pub fn clave32_desde_b64(s: &str) -> Option<[u8; 32]> {
+    let v = desde_b64(s)?;
+    if v.len() != 32 {
+        return None;
+    }
+    let mut k = [0u8; 32];
+    k.copy_from_slice(&v);
+    Some(k)
+}
+
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn cotejo_a_ojo_mismo_formato_en_los_dos_extremos() {
+        // 16 últimos hex, en mayúsculas, agrupados de cuatro.
+        assert_eq!(
+            huella_para_cotejo("00112233445566778899aabbccddeeff"),
+            "8899 AABB CCDD EEFF"
+        );
+        // Espacios, mayúsculas o minúsculas del origen no cambian el resultado.
+        assert_eq!(
+            huella_para_cotejo(" 00112233445566778899AABBCCDDEEFF "),
+            "8899 AABB CCDD EEFF"
+        );
+        // Corta: se muestra entera, sin inventarse nada.
+        assert_eq!(huella_para_cotejo("abc"), "ABC");
+        assert_eq!(huella_para_cotejo(""), "");
+    }
 
     #[test]
     fn huella_de_vector_conocido() {

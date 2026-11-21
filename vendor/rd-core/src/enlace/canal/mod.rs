@@ -13,11 +13,15 @@ pub mod rol;
 pub mod red_local;
 
 pub use clave::{
-    b64, canon_autenticacion, desde_b64, huella_de_clave, verificar, ParClaves,
+    b64, canon_autenticacion, desde_b64, huella_de_clave, huella_para_cotejo, verificar,
+    ParClaves,
 };
 pub use mensajes::{CodigoError, Mensaje};
 pub use pares::{AlmacenPares, CargaAlmacen, Par};
-pub use quadro::{descuadrar, encuadrar, Absorcion, Canal, Cuadro, ErrorCuadro, TipoCtl, MAX_CARGA};
+pub use quadro::{
+    absorber, descuadrar, encuadrar, Absorcion, Canal, Cuadro, ErrorCuadro, TipoCtl,
+    CUADROS_POR_EVENTO, MAX_BUFER, MAX_CARGA,
+};
 pub use red_local::origen_permitido;
 pub use rechazo::Motivo;
 pub use rol::{CtxDisenador, CtxDispositivo, RolDisenador, RolDispositivo, Suceso, Salida, VERSION_CANAL};
