@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: navius.woodyst\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-22 17:21+0100\n"
+"POT-Creation-Date: 2026-11-22 19:28+0100\n"
 "PO-Revision-Date: 2026-05-24 00:00+0000\n"
 "Last-Translator: Claude\n"
 "Language-Team: English\n"
@@ -103,7 +103,7 @@ msgid "Código fuente"
 msgstr "Source code"
 
 #: qml/AboutDialog.qml:278 qml/LoginPanel.qml:250 qml/Main.qml:8899
-#: qml/Main.qml:9406 qml/Main.qml:11153 qml/ParkingDialog.qml:162
+#: qml/Main.qml:9406 qml/Main.qml:11172 qml/ParkingDialog.qml:162
 #: qml/TourOverlay.qml:352 qml/TripSharePanel.qml:187
 msgid "Cerrar"
 msgstr "Close"
@@ -1753,64 +1753,64 @@ msgstr "GPS inaccurate. Simulating route."
 msgid "Cargando mapa…"
 msgstr "Loading map…"
 
-#: qml/Main.qml:11017 qml/SharedLocationDialog.qml:61
+#: qml/Main.qml:11036 qml/SharedLocationDialog.qml:61
 msgid "Ubicación compartida"
 msgstr "Shared location"
 
-#: qml/Main.qml:11135
+#: qml/Main.qml:11154
 msgid "Google Maps no disponible: faltan qt6-qtdeclarative y qt6-qtwebengine"
 msgstr ""
 "Google Maps unavailable: qt6-qtdeclarative and qt6-qtwebengine are missing"
 
-#: qml/Main.qml:11150
+#: qml/Main.qml:11169
 msgid "Busca un lugar en el mapa"
 msgstr "Search for a place on the map"
 
-#: qml/Main.qml:11151
+#: qml/Main.qml:11170
 msgid "Detectando coordenadas…"
 msgstr "Detecting coordinates…"
 
-#: qml/Main.qml:11152
+#: qml/Main.qml:11171
 msgid "Usar este destino"
 msgstr "Use this destination"
 
-#: qml/Main.qml:11159
+#: qml/Main.qml:11178
 msgid "No se pudo abrir el visor de Google Maps"
 msgstr "Could not open the Google Maps viewer"
 
-#: qml/Main.qml:11271
+#: qml/Main.qml:11290
 msgid "¿Has llegado a"
 msgstr "Have you arrived at"
 
-#: qml/Main.qml:11272
+#: qml/Main.qml:11291
 msgid "el destino"
 msgstr "the destination"
 
-#: qml/Main.qml:11281
+#: qml/Main.qml:11300
 msgid "Sí, he llegado"
 msgstr "Yes, I've arrived"
 
-#: qml/Main.qml:11292
+#: qml/Main.qml:11311
 msgid "Todavía no"
 msgstr "Not yet"
 
-#: qml/Main.qml:11324
+#: qml/Main.qml:11343
 msgid "Tareas pendientes"
 msgstr "Pending tasks"
 
-#: qml/Main.qml:11333
+#: qml/Main.qml:11352
 msgid "Abrir"
 msgstr "Open"
 
-#: qml/Main.qml:11374
+#: qml/Main.qml:11393
 msgid "🅿 ¿Guardar aparcamiento aquí?"
 msgstr "🅿 Save parking spot here?"
 
-#: qml/Main.qml:11383 qml/PreferencesPanel.qml:1105 qml/SearchPanel.qml:2635
+#: qml/Main.qml:11402 qml/PreferencesPanel.qml:1105 qml/SearchPanel.qml:2635
 msgid "Guardar"
 msgstr "Save"
 
-#: qml/Main.qml:11392
+#: qml/Main.qml:11411
 msgid "🅿 Aparcamiento guardado"
 msgstr "🅿 Parking spot saved"
 

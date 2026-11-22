@@ -632,6 +632,37 @@ struct Conexion {
     /// receptor parado `emision_texto` volvería vacío y el humano perdería la
     /// cuenta de qué pasó justo al acabar.
     resumen_emision: Option<String>,
+    /// Cuánta masa entró por `tick` y qué se hizo de ella (Story 2.7).
+    masa: Masa,
+}
+
+/// Cuentas de la masa recibida por el canal de datos (Story 2.7, D5).
+///
+/// Hacen falta para poder decir «la tanda entró». `entregados` mide lo que salió
+/// del feed hacia la navegación; entre lo que llega por el cable y eso hay dos
+/// sitios donde la masa desaparece en silencio —un tick antes de sesión, un tick
+/// que el receptor no puede leer— y sin contador propio no hay manera de
+/// distinguir «no lo emití» de «me llegó y lo tiré». Lo que descarta la cola de
+/// emisión (§3) no se cuenta aquí: ése ya tiene su `descartados`.
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+struct Masa {
+    /// Cuadros `tick` que entraron por el canal, se aceptaran o no.
+    recibidos: u64,
+    /// Iban fuera de sesión autenticada.
+    rechazados: u64,
+    /// El receptor no los pudo entregar (JSON ilegible, coordenada imposible).
+    repudiados: u64,
+    /// Bytes de payload de esos cuadros: lo que se fue por el sumidero.
+    bytes: u64,
+}
+
+impl Masa {
+    fn json(&self) -> String {
+        format!(
+            "{{\"recibidos\":{},\"rechazados\":{},\"repudiados\":{},\"bytes\":{}}}",
+            self.recibidos, self.rechazados, self.repudiados, self.bytes
+        )
+    }
 }
 
 /// La línea de emisión que lee el humano, en español y en una sola forma. Con
@@ -908,6 +939,21 @@ pub struct SimCanalQObj {
                 "{\"pendiente_bytes\":0,\"en_vuelo_bytes\":0,\"descartados\":0,\"tel_dropped\":0,\"desfase_ms\":0,\"canales\":[]}",
             ),
         }
+    }),
+
+    /// Cuánta masa entró por el canal de datos de la conexión con la sesión, y qué
+    /// se hizo de ella (Story 2.7). Es la pareja de `cola_json`: aquélla cuenta lo
+    /// que sale del teléfono, ésta lo que entra.
+    pub masa_json: qt_method!(fn masa_json(&self) -> QString {
+        let e = self.estado.borrow();
+        let elegida = e
+            .sesion_conexion
+            .and_then(|id| e.conexiones.get(&id))
+            .or_else(|| e.conexiones.values().next());
+        QString::from(match elegida {
+            Some(con) => con.masa.json(),
+            None => Masa::default().json(),
+        })
     }),
 
     /// Offset y RTT de la sesión (AD-6), medidos con las sondas de esta
@@ -1735,6 +1781,7 @@ impl SimCanalQObj {
                 receptor: ReceptorTicks::nuevo(),
                 progreso_en_ms: 0,
                 resumen_emision: None,
+                masa: Masa::default(),
             },
         );
         // El dispositivo abre con su `hello` (contrato §4): versionado antes
@@ -1882,6 +1929,13 @@ impl SimCanalQObj {
         // fases (`RolDispositivo` no sabe de ticks y no tiene por qué). El
         // código de cuadro ya comprobó que un `tick` venga por su canal.
         if let Mensaje::Tick(t) = &msg.mensaje {
+            // Los bytes se cuentan aquí, que es el último sitio donde el cuadro
+            // entero está a mano (Story 2.7): `masa.bytes` es lo que entró, se
+            // acepte o no.
+            if let Some(con) = self.estado.borrow_mut().conexiones.get_mut(&id) {
+                con.masa.recibidos += 1;
+                con.masa.bytes += cuadro.carga.len() as u64;
+            }
             self.on_tick(id, t.clone());
             return;
         }
@@ -1904,6 +1958,7 @@ impl SimCanalQObj {
             let mut e = self.estado.borrow_mut();
             let Some(con) = e.conexiones.get_mut(&id) else { return };
             if con.rol.sesion().is_none() {
+                con.masa.rechazados += 1;
                 None
             } else {
                 Some(con.receptor.recibir(&t, ahora_ms()))
@@ -1927,6 +1982,9 @@ impl SimCanalQObj {
                 unsafe { navius_canal_cerrar(id) };
             }
             Some(Err(razon)) => {
+                if let Some(con) = self.estado.borrow_mut().conexiones.get_mut(&id) {
+                    con.masa.repudiados += 1;
+                }
                 // El tick no se puede entregar (coordenada imposible, etc.).
                 // **No se toca el feed**: el plan que hubiera sigue intacto y
                 // el fallo queda en el registro, que es lo que pide la matriz
@@ -2427,7 +2485,7 @@ fn caida_de_conexion(e: &mut Estado, id: u64, ahora: i64, ahora_ms: i64) -> bool
 
 #[cfg(test)]
 mod pruebas {
-    use super::{caida_de_conexion, escapa_json, texto_emision, Conexion, Estado};
+    use super::{caida_de_conexion, escapa_json, texto_emision, Conexion, Estado, Masa};
     use rd_core::enlace::canal::streaming::{ProgresoSesion, ReceptorTicks, RETARDO_SIN_MEDIR};
     use rd_core::enlace::canal::{ColaEmision, ParClaves, RolDispositivo, SesionGlobal};
 
@@ -2440,7 +2498,28 @@ mod pruebas {
             receptor: ReceptorTicks::nuevo(),
             progreso_en_ms: 0,
             resumen_emision: None,
+            masa: Masa::default(),
         }
+    }
+
+    /// Las cuentas de la masa se publican con las claves exactas que lee el banco
+    /// de estados. No es un capricho de formato: el evaluador busca `recibidos`
+    /// para saber si una tanda entró por el cable, y si mañana la clave cambia de
+    /// nombre la prueba del teléfono falla sin decir por qué.
+    #[test]
+    fn las_cuentas_de_la_masa_se_publican_como_las_lee_el_banco() {
+        let m = Masa { recibidos: 12, rechazados: 1, repudiados: 2, bytes: 345 };
+        assert_eq!(
+            m.json(),
+            "{\"recibidos\":12,\"rechazados\":1,\"repudiados\":2,\"bytes\":345}"
+        );
+        // Sin medir no es lo mismo que cero, y en cero tienen que salir las cuatro
+        // claves: un ack sin `masa={` es que el binario es anterior, no que no
+        // llegara nada.
+        assert_eq!(
+            Masa::default().json(),
+            "{\"recibidos\":0,\"rechazados\":0,\"repudiados\":0,\"bytes\":0}"
+        );
     }
 
     /// La línea que lee el humano en el panel de Debug. Lo importante es el

@@ -10522,6 +10522,10 @@ ApplicationWindow {
                  // Testigo del feed para el humo (D7): plano de control, no de
                  // navegación. Barato: el ack ya solo corre con debugMode.
                  + " feed=" + simFeed.estado()
+                 // Cuánta masa entró por el canal de datos y qué se hizo de ella
+                 // (2.7): sin esto el banco no puede decir si una tanda llegó o si
+                 // se fue por el sumidero antes de mirar el feed.
+                 + (canal.escuchando ? " masa=" + canal.masa_json() : "")
                  // PIN vigente solo mientras hay escucha abierta y ventana
                  // abierta (2.3): fuera de Debug no se escribe jamás.
                  + (canal.escuchando ? " pin=" + canal.pin_vigente_texto() : "")
@@ -10563,6 +10567,21 @@ ApplicationWindow {
                  + " mapH=" + mapView.height
                  + " dist=" + ((activeModel.pos_speed_kmh/3.6)*appSettings.autoZoomSecs).toFixed(1)
                  + " zoom=" + mapView.zoomLevel.toFixed(3)
+                 // 2.7: los cuatro estados del fix, por el plano de Debug. `fix`
+                 // y `acc` son lo que el puerto publicó (la superficie congelada
+                 // de 2.1), `dr` es la cuenta muerta del port y `stale` el
+                 // reloj con el que su vigilante decide que el fix se perdió.
+                 // Se miran, no se tocan: S-2 dice que la navegación no cambia.
+                 + " fix=" + (root.fuenteGps.pos_has_fix ? 1 : 0)
+                 + " acc=" + Number(root.fuenteGps.pos_accuracy).toFixed(1)
+                 // `accNav` es lo que llegó a la navegación por `position_changed`.
+                 // Puede no coincidir con `acc`: si el puerto actualiza la propiedad
+                 // pero la señal no se emite, `acc` enseña el valor nuevo y `accNav`
+                 // el viejo — y ése es el fallo que hay que cazar, no el primero.
+                 + " accNav=" + Number(gpsSource.accuracy).toFixed(1)
+                 + " dr=" + (gpsSource.drActive ? 1 : 0)
+                 + " stale=" + (gpsSource._realTickMs > 0
+                                ? Math.round(Date.now() - gpsSource._realTickMs) : -1)
                  + "\n")
     }
 

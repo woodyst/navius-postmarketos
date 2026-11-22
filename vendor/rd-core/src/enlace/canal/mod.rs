@@ -4,6 +4,7 @@
 //! extremo (AD-10); aquí solo hay lógica determinista y testeable, byte a
 //! byte idéntica en los dos lados.
 
+pub mod banco;
 pub mod quadro;
 pub mod mensajes;
 pub mod emision;
@@ -14,6 +15,12 @@ pub mod rol;
 pub mod red_local;
 pub mod streaming;
 
+pub use banco::{
+    banco_fijo, tanda_congelada, tanda_degradada, tanda_hueco_puro, tanda_sin_fix,
+    tanda_valida, CuentaMuerta, Espera, Estado, Tanda, ACC_BUENA_M, ACC_MALA_M, PASO_MS,
+    BORDE_MS, TRAMO_CONGELADO_MS, TRAMO_DEGRADADO_MS, TRAMO_HUECO_MS, TRAMO_SIN_FIX_MS,
+    TRAMO_VALIDO_MS, VELOCIDAD_KMH,
+};
 pub use clave::{
     b64, canon_autenticacion, desde_b64, huella_de_clave, huella_para_cotejo, verificar,
     ParClaves,

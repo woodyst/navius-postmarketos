@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-22 17:21+0100\n"
+"POT-Creation-Date: 2026-11-22 19:29+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -100,7 +100,7 @@ msgid "Código fuente"
 msgstr ""
 
 #: qml/AboutDialog.qml:278 qml/LoginPanel.qml:250 qml/Main.qml:8899
-#: qml/Main.qml:9406 qml/Main.qml:11153 qml/ParkingDialog.qml:162
+#: qml/Main.qml:9406 qml/Main.qml:11172 qml/ParkingDialog.qml:162
 #: qml/TourOverlay.qml:352 qml/TripSharePanel.qml:187
 msgid "Cerrar"
 msgstr ""
@@ -1627,63 +1627,63 @@ msgstr ""
 msgid "Cargando mapa…"
 msgstr ""
 
-#: qml/Main.qml:11017 qml/SharedLocationDialog.qml:61
+#: qml/Main.qml:11036 qml/SharedLocationDialog.qml:61
 msgid "Ubicación compartida"
 msgstr ""
 
-#: qml/Main.qml:11135
+#: qml/Main.qml:11154
 msgid "Google Maps no disponible: faltan qt6-qtdeclarative y qt6-qtwebengine"
 msgstr ""
 
-#: qml/Main.qml:11150
+#: qml/Main.qml:11169
 msgid "Busca un lugar en el mapa"
 msgstr ""
 
-#: qml/Main.qml:11151
+#: qml/Main.qml:11170
 msgid "Detectando coordenadas…"
 msgstr ""
 
-#: qml/Main.qml:11152
+#: qml/Main.qml:11171
 msgid "Usar este destino"
 msgstr ""
 
-#: qml/Main.qml:11159
+#: qml/Main.qml:11178
 msgid "No se pudo abrir el visor de Google Maps"
 msgstr ""
 
-#: qml/Main.qml:11271
+#: qml/Main.qml:11290
 msgid "¿Has llegado a"
 msgstr ""
 
-#: qml/Main.qml:11272
+#: qml/Main.qml:11291
 msgid "el destino"
 msgstr ""
 
-#: qml/Main.qml:11281
+#: qml/Main.qml:11300
 msgid "Sí, he llegado"
 msgstr ""
 
-#: qml/Main.qml:11292
+#: qml/Main.qml:11311
 msgid "Todavía no"
 msgstr ""
 
-#: qml/Main.qml:11324
+#: qml/Main.qml:11343
 msgid "Tareas pendientes"
 msgstr ""
 
-#: qml/Main.qml:11333
+#: qml/Main.qml:11352
 msgid "Abrir"
 msgstr ""
 
-#: qml/Main.qml:11374
+#: qml/Main.qml:11393
 msgid "🅿 ¿Guardar aparcamiento aquí?"
 msgstr ""
 
-#: qml/Main.qml:11383 qml/PreferencesPanel.qml:1105 qml/SearchPanel.qml:2635
+#: qml/Main.qml:11402 qml/PreferencesPanel.qml:1105 qml/SearchPanel.qml:2635
 msgid "Guardar"
 msgstr ""
 
-#: qml/Main.qml:11392
+#: qml/Main.qml:11411
 msgid "🅿 Aparcamiento guardado"
 msgstr ""
 
