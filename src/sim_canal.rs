@@ -2004,6 +2004,22 @@ impl SimCanalQObj {
                 );
             }
             Ok(ef) => {
+                // El corte de un `speed` o un `seek` tira el plan del receptor, pero
+                // la cuenta del feed es acumulado de la emisión: hay que casarlas o
+                // el `n` que viaja en `session_progress` sale desplazado lo que
+                // llevara entregado hasta el corte. Se casa con `entregados_feed`,
+                // el MISMO contador con el que luego se publica el progreso. Usar el
+                // valor en directo del feed —más fresco— era peor: el progreso sigue
+                // viajando con el sondeo de 1 Hz, y las dos series irían desfasadas
+                // un segundo; el `n` publicado se caería a -1 hasta que el sondeo
+                // alcanzara la base.
+                if matches!(ef, EfectoControl::VaciarYEsperar) {
+                    let llevados = self.entregados_feed.max(0) as usize;
+                    let mut e = self.estado.borrow_mut();
+                    if let Some(con) = e.conexiones.get_mut(&id) {
+                        con.receptor.marcar_base_entregados(llevados);
+                    }
+                }
                 // Bitácora del teléfono: es lo que lee el humano por SSH cuando la
                 // pantalla no alcanza, y lo que el paso 9e del humo cuenta.
                 eprintln!("[canal] reproduce «{}» aplicada", orden.op);

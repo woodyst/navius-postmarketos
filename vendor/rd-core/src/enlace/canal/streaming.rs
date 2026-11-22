@@ -163,22 +163,36 @@ impl Tick {
         serde_json::to_string(ticks)
     }
 
-    /// Instante de entrega en el reloj del feed: `t_modelo - base` más el
-    /// colchón del plan. El primer tick de una tanda cae exactamente en el
-    /// colchón: [`PRE_BUFFER_MS`] si el plan nació de «Emitir»,
+    /// Instante de entrega en el reloj del feed: la distancia en la traza desde la
+    /// base del plan, **dividida por el factor de reproducción**, más el colchón.
+    /// El primer tick de una tanda cae exactamente en el colchón:
+    /// [`PRE_BUFFER_MS`] si el plan nació de «Emitir»,
     /// [`PRE_BUFFER_CONTROL_MS`] si nació de un control (2.6 D4).
-    pub fn t_feed_ms(&self, base_modelo_ms: i64, colchon_ms: i64) -> i64 {
-        self.t_modelo_ms
-            .saturating_sub(base_modelo_ms)
-            .saturating_add(colchon_ms)
+    ///
+    /// Lo del factor es lo que hace que un `2×` se note en el puerto y no sólo en
+    /// el cable. El diseño de 2.6 decía «se reescala a la salida», y el emisor lo
+    /// hacía: sueltar los ticks a la mitad de espaciado y con `spd_ms × 2`. Pero el
+    /// móvil planifica sobre los `t_modelo` del payload, que son los de la traza
+    /// original: el 22/11 la medida lo dejó en evidencia —el teléfono recibía 20
+    /// ticks/s y entregaba 10—, con lo que el coche seguía andando igual de despacio
+    /// y la cola del feed crecía sin techo. El factor viaja en el cuadro de la
+    /// orden, no en el `tick`: el payload sigue contando la verdad de la traza.
+    ///
+    /// El colchón NO se escala: es tiempo de cable y de re-lojeo, no de traza.
+    pub fn t_feed_ms(&self, base_modelo_ms: i64, colchon_ms: i64, factor_x100: u32) -> i64 {
+        let ritmo = factor_x100.max(1) as i64;
+        let traza = self.t_modelo_ms.saturating_sub(base_modelo_ms);
+        // Medio ritmo dentro de la división para que un factor que no divide justo
+        // (1,5×) no pierda un ms por tick y el plan se vaya quedando atrás.
+        (traza * 100 + ritmo / 2) / ritmo + colchon_ms
     }
 
     /// La forma que come `SimGpsFeed` (`{t_ms, lat, lon, kmh, acc, has_fix}`):
     /// el feed es el único que sabe de su formato y aquí no se inventa otro.
-    fn a_feed(&self, base_modelo_ms: i64, colchon_ms: i64) -> String {
+    fn a_feed(&self, base_modelo_ms: i64, colchon_ms: i64, factor_x100: u32) -> String {
         format!(
             "{{\"t_ms\":{},\"lat\":{},\"lon\":{},\"kmh\":{},\"acc\":{},\"has_fix\":{}}}",
-            self.t_feed_ms(base_modelo_ms, colchon_ms),
+            self.t_feed_ms(base_modelo_ms, colchon_ms, factor_x100),
             self.lat,
             self.lon,
             self.spd_ms * 3.6,
@@ -190,8 +204,8 @@ impl Tick {
     /// La tanda de UN tick en el formato del feed. El feed come listas (una
     /// tanda puede traer varios), así que aquí se envuelve: mandarle el objeto
     /// suelto es una tanda vacía para él y el tick se perdería sin ruido.
-    fn tanda_feed(&self, base_modelo_ms: i64, colchon_ms: i64) -> String {
-        format!("[{}]", self.a_feed(base_modelo_ms, colchon_ms))
+    fn tanda_feed(&self, base_modelo_ms: i64, colchon_ms: i64, factor_x100: u32) -> String {
+        format!("[{}]", self.a_feed(base_modelo_ms, colchon_ms, factor_x100))
     }
 
     /// Un tick que no se puede entregar sin envenenar la navegación (NaN,
@@ -841,6 +855,11 @@ pub struct ReceptorTicks {
     plan: std::collections::VecDeque<u64>,
     /// Cuántas entradas del principio del plan ya no se recuerdan.
     plan_olvidados: usize,
+    /// Cuántos ticks llevaba entregados el feed cuando este plan echó a andar.
+    /// `entregados` es acumulado de la emisión y un control tira el plan sin tocar
+    /// esa cuenta: sin esta base el índice se corre y el `n` publicado sale
+    /// desplazado lo que llevara entregado hasta el corte.
+    base_entregados: usize,
     perdidos: Vec<u64>,
     perdidos_total: u64,
     /// Viaje de emisión a recepción, crudo (reloj del diseñador menos el del
@@ -884,6 +903,7 @@ impl Default for ReceptorTicks {
             base_modelo_ms: None,
             plan: std::collections::VecDeque::new(),
             plan_olvidados: 0,
+            base_entregados: 0,
             perdidos: Vec::new(),
             perdidos_total: 0,
             retardo_crudo_ms: 0,
@@ -1067,7 +1087,7 @@ impl ReceptorTicks {
         };
         self.ultimo_n = Some(t.n);
         self.registrar_en_plan(t.n);
-        Ok(Entrega::Anadir(t.tanda_feed(base, self.colchon_plan_ms)))
+        Ok(Entrega::Anadir(t.tanda_feed(base, self.colchon_plan_ms, self.factor_x100())))
     }
 
     /// Arranca un plan en este tick: la base, la ventana del plan y el colchón.
@@ -1089,10 +1109,15 @@ impl ReceptorTicks {
         }
         self.colchon_plan_ms = self.colchon_proximo_ms;
         self.colchon_proximo_ms = PRE_BUFFER_MS;
+        if !por_control {
+            // Con `Iniciar` el feed reinicia su cuenta: plan y contador vuelven a
+            // nacer juntos, así que la base del índice vuelve a ser cero.
+            self.base_entregados = 0;
+        }
         self.plan.push_back(t.n);
         self.ultimo_n = Some(t.n);
         self.activo = true;
-        let tanda = t.tanda_feed(t.t_modelo_ms, self.colchon_plan_ms);
+        let tanda = t.tanda_feed(t.t_modelo_ms, self.colchon_plan_ms, self.factor_x100());
         if por_control {
             // Plan nuevo **por orden humana**: el feed suelta lo pendiente y ancla
             // el nuevo sin reiniciar la cuenta de entregados. Mandar `Iniciar` aquí
@@ -1170,6 +1195,16 @@ impl ReceptorTicks {
     /// Tira el plan en curso y queda a la espera del primer tick del ritmo nuevo
     /// (D3). El feed lo vacía el armazón (`vaciar_pendientes`), que es el único
     /// que sabe conservar el último fix.
+    /// Marca cuántos ticks llevaba entregados el feed en el corte. Lo llama el
+    /// armazón del teléfono en el turno en que aplica la orden, y con el mismo
+    /// contador con el que luego llama a `progreso`: lo que importa es que las dos
+    /// cifras salgan de la misma serie. Un valor más fresco pero de otra serie
+    /// desfasa base y lectura un ciclo de sondeo, y el `n` publicado se cae a -1
+    /// hasta que la lectura alcanza la base.
+    pub fn marcar_base_entregados(&mut self, entregados: usize) {
+        self.base_entregados = entregados;
+    }
+
     fn cortar_plan(&mut self, desde_n: u64) {
         self.espera_desde_n = Some(desde_n);
         self.plan.clear();
@@ -1202,6 +1237,7 @@ impl ReceptorTicks {
         self.quietos = 0;
         self.plan.clear();
         self.plan_olvidados = 0;
+        self.base_entregados = 0;
         self.base_modelo_ms = None;
         // El estado del reproduce tampoco sobrevive a la emisión: la siguiente
         // nace a 1× y sin pausa, igual que `EmisorTicks::nuevo`.
@@ -1217,11 +1253,16 @@ impl ReceptorTicks {
 
     /// `n` del último tick entregado, sabiendo los que lleva entregados el feed
     /// (su contador plano de control, D5). `-1` si aún no entregó ninguno.
+    ///
+    /// Se descuenta `base_entregados`: lo que el feed llevaba entregado cuando este
+    /// plan echó a andar. Con `Iniciar` vale 0 (el feed nació con el plan); con un
+    /// control lo marca el teléfono en el mismo turno en que se aplicó la orden
+    /// (`marcar_base_entregados`), antes de que el timer del feed pueda soltar nada.
     pub fn n_entregado(&self, entregados: usize) -> i64 {
-        if entregados == 0 {
+        if entregados <= self.base_entregados {
             return -1;
         }
-        let idx = entregados - 1;
+        let idx = entregados - self.base_entregados - 1;
         if idx < self.plan_olvidados {
             // El contador del feed apunta más atrás de lo que la ventana
             // recuerda: se publica el último `n` conocido, no uno adivinado.
@@ -2080,6 +2121,102 @@ mod pruebas {
         assert_eq!(plazos, vec![0, 666, 1_333, 2_000, 2_666, 3_333], "sin arrastre del resto");
     }
 
+    /// Fila «speed 2» pero en el **móvil**: el plan se aprieta. El emisor ya
+    /// soltaba los ticks a la mitad de espaciado, pero el teléfono planifica sobre
+    /// los `t_modelo` de la traza, y mientras no los dividiera el coche seguía
+    /// andando al ritmo viejo: el 22/11 se midió recibiendo 20/s y entregando 10/s.
+    #[test]
+    fn el_ritmo_nuevo_aprieta_el_plan_del_movil() {
+        let mut r = ReceptorTicks::nuevo();
+        let t0 = Tick::nuevo(0, 0, 40.0, -3.7, 36.0, 4.0, true);
+        let Entrega::Iniciar(cero) = r.recibir(&t0, 0).unwrap() else {
+            panic!("debería empezar un plan");
+        };
+        assert!(cero.contains("\"t_ms\":2000"), "a 1× los 2 s del contrato: {cero}");
+        r.control(&Reproduccion::velocidad(200, 1), 0).unwrap();
+        let t1 = Tick::nuevo(1, 100, 40.0, -3.7, 72.0, 4.0, true);
+        let Entrega::Reanclar(primero) = r.recibir(&t1, 0).unwrap() else {
+            panic!("el 2× empieza plan nuevo");
+        };
+        assert!(
+            primero.contains("\"t_ms\":400"),
+            "el colchón es tiempo de cable, no de traza: {primero}"
+        );
+        let t2 = Tick::nuevo(2, 200, 40.0, -3.7, 72.0, 4.0, true);
+        let Entrega::Anadir(sigue) = r.recibir(&t2, 0).unwrap() else {
+            panic!("el plan continúa");
+        };
+        assert!(sigue.contains("\"t_ms\":450"), "100 ms de traza a 2× son 50: {sigue}");
+        // Y al volver a 1× el plan recobra el espaciado de la traza: el factor es
+        // del momento de planificar, no una marca que se queda en el tick.
+        r.control(&Reproduccion::velocidad(100, 2), 0).unwrap();
+        let t3 = Tick::nuevo(3, 300, 40.0, -3.7, 36.0, 4.0, true);
+        let Entrega::Reanclar(vuelta) = r.recibir(&t3, 0).unwrap() else {
+            panic!("el 1× empieza plan nuevo");
+        };
+        assert!(vuelta.contains("\"t_ms\":400"), "de vuelta a 1×: {vuelta}");
+        let t4 = Tick::nuevo(4, 400, 40.0, -3.7, 36.0, 4.0, true);
+        let Entrega::Anadir(otra) = r.recibir(&t4, 0).unwrap() else {
+            panic!("el plan continúa");
+        };
+        assert!(otra.contains("\"t_ms\":500"), "100 ms otra vez: {otra}");
+    }
+
+    /// Un factor que no divide justo (3× sobre una traza de 100 ms) no debe
+    /// arrastrar el plan: cada distancia se redondea contra la base, no se suma el
+    /// anterior truncado. 40 ticks a 33,33 ms no pueden acabar en 1320.
+    #[test]
+    fn un_factor_que_no_divide_justo_no_arrastra_el_plan() {
+        let mut saltos = Vec::new();
+        let mut anterior = PRE_BUFFER_CONTROL_MS;
+        for i in 1..=40i64 {
+            let t = Tick::nuevo(i as u64, i * 100, 40.0, -3.7, 36.0, 4.0, true);
+            let t_feed = t.t_feed_ms(0, PRE_BUFFER_CONTROL_MS, 300);
+            saltos.push(t_feed - anterior);
+            anterior = t_feed;
+        }
+        assert!(
+            saltos.iter().all(|s| (33..=34).contains(s)),
+            "100 ms de traza a 3× son 33 o 34: {saltos:?}"
+        );
+        assert_eq!(
+            anterior,
+            1_333 + PRE_BUFFER_CONTROL_MS,
+            "40 ticks después sigue en su sitio, sin deriva"
+        );
+    }
+
+    /// El plan renace con el control y la cuenta del feed no. Sin casar las dos en
+    /// el corte, el índice se come lo entregado antes: el 22/11 el panel decía
+    /// `n=170` con `entregados=77`.
+    #[test]
+    fn el_corte_de_un_control_no_desplaza_el_n_publicado() {
+        let mut r = ReceptorTicks::nuevo();
+        for i in 0..30u64 {
+            let t = Tick::nuevo(i, i as i64 * 100, 40.0, -3.7, 36.0, 4.0, true);
+            r.recibir(&t, 0).unwrap();
+        }
+        assert_eq!(r.n_entregado(30), 29, "a 1× el feed va por el 29");
+        r.control(&Reproduccion::velocidad(200, 30), 0).unwrap();
+        r.marcar_base_entregados(30);
+        assert_eq!(r.n_entregado(30), -1, "del plan nuevo aún no ha salido nada");
+        for i in 30..35u64 {
+            let t = Tick::nuevo(i, i as i64 * 100, 40.0, -3.7, 72.0, 4.0, true);
+            r.recibir(&t, 0).unwrap();
+        }
+        assert_eq!(r.n_entregado(31), 30, "lo primero del plan nuevo es el 30");
+        assert_eq!(r.n_entregado(35), 34, "y cinco entregas después, el 34");
+        // Una emisión nueva sí reinicia las dos cuentas a la vez.
+        r.parar();
+        let Entrega::Iniciar(_) = r
+            .recibir(&Tick::nuevo(0, 0, 40.0, -3.7, 36.0, 4.0, true), 0)
+            .unwrap()
+        else {
+            panic!("emisión nueva: plan nuevo");
+        };
+        assert_eq!(r.n_entregado(1), 0, "el feed volvió a nacer con el plan");
+    }
+
     /// AC «ningún control modifica el contenido ya generado»: lo que se reescala
     /// es la copia que sale. Volver al principio a 1× tiene que dar el tick
     /// original, no uno con la velocidad de hace un rato multiplicada.
@@ -2174,12 +2311,14 @@ mod pruebas {
         assert_eq!(r.colchon_plan_ms(), PRE_BUFFER_CONTROL_MS);
         assert_eq!(r.perdidos_total(), 0, "lo tirado por una orden no es pérdida");
         // El siguiente ya es `Anadir`, y mantiene el colchón del plan: si no, la
-        // mitad de la tanda iría a un ritmo y la otra a otro.
-        let t6 = Tick::nuevo(6, 1_550, 40.0, -3.7, 72.0, 4.0, true);
+        // mitad de la tanda iría a un ritmo y la otra a otro. La traza sigue a 100
+        // ms (el payload cuenta la verdad), lo que se divide es la distancia al
+        // anclar el plan: 100 de traza a 2× son 50 de espera.
+        let t6 = Tick::nuevo(6, 1_600, 40.0, -3.7, 72.0, 4.0, true);
         let Entrega::Anadir(c6) = r.recibir(&t6, ahora).unwrap() else {
             panic!("el 6 continúa el plan");
         };
-        assert!(c6.contains("\"t_ms\":450"), "400 de colchón + 50 de modelo: {c6}");
+        assert!(c6.contains("\"t_ms\":450"), "400 de colchón + 50 de traza a 2×: {c6}");
         // Y el próximo plan vuelve a los 2 s del contrato: el colchón corto es de
         // un control, no un ajuste permanente.
         r.parar();
