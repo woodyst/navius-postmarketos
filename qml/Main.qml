@@ -239,6 +239,15 @@ ApplicationWindow {
         function onEmision_cortada() {
             simFeed.cargar_ticks("[]")
         }
+        // Plan nuevo dentro de la misma emisión (2.6: cambio de ritmo o salto).
+        // `recargar` es como `cargar_ticks` + `iniciar`, pero conserva la cuenta de
+        // entregados: el coche no volvió a nacer, sólo cambió de paso, y esa cifra
+        // es la que el diseñador usa para ver el progreso y medir el ritmo.
+        function onEmision_reanclada(tanda) {
+            const err = simFeed.recargar(tanda)
+            if (err.length > 0)
+                console.warn("canal: el feed rechazó el plan nuevo:", err)
+        }
         // 2.6: una orden de reproduce del diseñador. El canal ya decidió el efecto
         // (`ReceptorTicks::control`); aquí sólo está el verbo del feed. Ninguna de
         // las tres llama a `detener()`: cambiar de ritmo o saltar de punto no

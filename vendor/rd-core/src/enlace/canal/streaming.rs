@@ -496,6 +496,11 @@ pub struct EmisorTicks {
     ancla_modelo_ms: i64,
     /// Instante del reloj de emisión al que corresponde la ancla.
     ancla_reloj_ms: i64,
+    /// `n` del próximo tick que sale. **No** es el índice del cursor: un `seek`
+    /// hacia atrás mueve el cursor y deja el contador donde estaba (D8 de 2.6).
+    /// Es lo que permite al móvil tirar el ritmo viejo: si `n` repitiera números,
+    /// el `desde_n` del corte no podría distinguir lo que vuela de lo que nace.
+    siguiente_n: u64,
     /// Factor de reproducción ×100 (D5). 100 = 1×.
     factor_x100: u32,
     /// Instante (del reloj de emisión) en que se congeló la secuencia; `None` =
@@ -515,6 +520,7 @@ impl Default for EmisorTicks {
             t0_modelo_ms: 0,
             ancla_modelo_ms: 0,
             ancla_reloj_ms: 0,
+            siguiente_n: 0,
             factor_x100: 100,
             pausado_desde_ms: None,
         }
@@ -548,6 +554,7 @@ impl EmisorTicks {
             pausado_desde_ms: None,
             tanda,
             cursor: 0,
+            siguiente_n: 0,
             t0_modelo_ms,
         }
     }
@@ -556,8 +563,18 @@ impl EmisorTicks {
         self.tanda.len()
     }
 
+    /// Por dónde va la traza (índice del cursor): lo que enseña el panel como
+    /// progreso. Tras un `seek` hacia atrás puede bajar —y debe: el coche volvió a
+    /// un punto anterior—, así que para «cuántos salieron» está `enviados()`.
     pub fn emitidos(&self) -> u64 {
         self.cursor as u64
+    }
+
+    /// Cuántos ticks han salido al cable, contando dos veces los que se volvieron
+    /// a emitir tras un salto. Es la cifra de `emision_fin.emitidos` (contrato §4):
+    /// lo que el diseñador envió, no por dónde iba la traza.
+    pub fn enviados(&self) -> u64 {
+        self.siguiente_n
     }
 
     /// Ya salió todo: la emisión termina (el canal sigue vivo, contrato §5).
@@ -579,8 +596,14 @@ impl EmisorTicks {
 
     /// El primer `n` que **no** ha salido: el que verá el receptor como
     /// `desde_n` de cualquier control que se dé ahora (2.6 D3).
+    ///
+    /// Va por detrás del cursor a propósito tras un salto atrás: `desde_n` no
+    /// responde a «¿dónde está la traza?», responde a «todo lo que tenga un `n`
+    /// anterior ya no vale». Con el contador atado al cursor, un `seek` atrás daría
+    /// un `desde_n` menor que el de los ticks que aún vuelan, y el móvil los
+    /// aceptaría como si fueran del ritmo nuevo.
     pub fn desde_n(&self) -> u64 {
-        self.cursor as u64
+        self.siguiente_n
     }
 
     /// Duración de la traza (ms desde su primer tick): el tope del seek.
@@ -738,6 +761,10 @@ impl EmisorTicks {
         {
             let mut t = self.tanda[self.cursor].clone();
             t.t_emit_ms = sellado_pared_ms;
+            // `n` lo pone el emisor, no la traza: el contrato dice que es
+            // secuencial por emisión, y un salto atrás no reescribe la numeración.
+            t.n = self.siguiente_n;
+            self.siguiente_n += 1;
             // D5: la velocidad declarada se reescala **sólo en la copia que
             // sale** (la mitad de tiempo para la misma distancia es el doble de
             // velocidad, FR-21). A 1× no se multiplica siquiera, para que el
@@ -772,6 +799,12 @@ pub enum Entrega {
     /// el caso normal —`ctl` tiene prioridad y se adelanta a ticks que iban en
     /// vuelo—, así que va aparte para no llenar el registro de falsos problemas.
     Descartado,
+    /// 2.6 (D8): plan nuevo nacido de un control (`speed`, `seek`), no de una
+    /// emisión nueva. El feed tira lo pendiente y ancla este plan **conservando**
+    /// `entregados`: el coche simulado no dejó de estar en marcha porque se mueva
+    /// el deslizador, y esa cuenta es lo que el diseñador lee como progreso y como
+    /// ritmo. Es `cargar` + `iniciar` sin el cero.
+    Reanclar(String),
 }
 
 /// Lo que el armazón tiene que hacerle al `SimGpsFeed` al recibir una orden de
@@ -1048,9 +1081,9 @@ impl ReceptorTicks {
         self.base_modelo_ms = Some(t.t_modelo_ms);
         self.plan.clear();
         self.plan_olvidados = 0;
-        if self.desde_control {
-            self.desde_control = false;
-        } else {
+        let por_control = self.desde_control;
+        self.desde_control = false;
+        if !por_control {
             self.perdidos.clear();
             self.perdidos_total = 0;
         }
@@ -1059,7 +1092,16 @@ impl ReceptorTicks {
         self.plan.push_back(t.n);
         self.ultimo_n = Some(t.n);
         self.activo = true;
-        Entrega::Iniciar(t.tanda_feed(t.t_modelo_ms, self.colchon_plan_ms))
+        let tanda = t.tanda_feed(t.t_modelo_ms, self.colchon_plan_ms);
+        if por_control {
+            // Plan nuevo **por orden humana**: el feed suelta lo pendiente y ancla
+            // el nuevo sin reiniciar la cuenta de entregados. Mandar `Iniciar` aquí
+            // sería `cargar_ticks` + `iniciar`, y el contador del móvil volvería a
+            // cero a mitad de emisión: el diseñador vería ir hacia atrás lo que
+            // está leyendo, y un `2×` medido sobre esa cifra no sería un `2×`.
+            return Entrega::Reanclar(tanda);
+        }
+        Entrega::Iniciar(tanda)
     }
 
     /// Aplica una orden de reproducción al estado del receptor y dice qué hay que
@@ -1661,6 +1703,9 @@ mod pruebas {
                 };
                 match receptor.recibir(&t, ahora).expect("tick entregable") {
                     Entrega::Iniciar(_) | Entrega::Anadir(_) => entregas += 1,
+                    Entrega::Reanclar(_) => {
+                        panic!("sin controles, ningún plan nace de un control")
+                    }
                     Entrega::Descartado => panic!("sin controles, nada se descarta"),
                 }
             }
@@ -1950,7 +1995,11 @@ mod pruebas {
         f.pausar(10);
         f.ir_a_ms(1_000, 300_000).expect("dentro");
         f.reanudar(400_000);
-        assert_eq!(f.vencer(400_000, 400_000)[0].n, 1, "el salto pedido en pausa manda");
+        assert_eq!(
+            f.vencer(400_000, 400_000)[0].t_modelo_ms,
+            1_000,
+            "el salto pedido en pausa manda"
+        );
     }
 
     /// Un `speed` o un `seek` con la emisión congelada no la descongela: mientras
@@ -1965,6 +2014,45 @@ mod pruebas {
         r.control(&Reproduccion::velocidad(200, 1), 20).unwrap();
         assert!(r.en_pausa(), "la pausa la manda el emisor, no un corte de plan");
         assert_eq!(r.progreso("s", 0, None).factor_x100, 200, "el ritmo nuevo sí se apunta");
+    }
+
+    /// Un salto ATRÁS visto por el móvil. Es el caso que el humo del 22/11 sacó:
+    /// con `n` atado al índice de la traza, retroceder daba un `desde_n` más
+    /// pequeño que lo ya entregado, y los ticks del punto anterior que aún volaban
+    /// se aceptaban como si fueran del nuevo. Con el contador de emisión por
+    /// delante del cursor, el corte los alcanza y el plan arranca limpio.
+    #[test]
+    fn un_salto_atras_corta_lo_que_vuela_del_punto_antiguo() {
+        let mut e = emisor(30);
+        let vuelan = e.vencer(19_000, 19_000);
+        assert_eq!(vuelan.len(), 20, "veinte ticks de una traza a 1 Hz");
+        let ultimo_viejo = vuelan.last().map(|t| t.n).unwrap_or(0);
+        e.ir_a_ms(2_000, 19_000).expect("dentro");
+        let desde_n = e.desde_n();
+        assert!(desde_n > ultimo_viejo, "el corte va por delante de lo que vuela");
+        let nuevos = e.vencer(19_000, 19_000);
+        assert_eq!(nuevos.len(), 1);
+        assert_eq!(nuevos[0].t_modelo_ms, 2_000, "y lo que sale es el punto pedido");
+        // El teléfono iba por el 19 cuando llega el `ctl`; después se presentan
+        // tardes los dos últimos del punto viejo.
+        let mut r = ReceptorTicks::nuevo();
+        for t in &vuelan {
+            r.recibir(t, 0).expect("entregable");
+        }
+        r.control(&Reproduccion::buscar_ms(2_000, desde_n), 0).expect("el salto es válido");
+        for t in &vuelan[18..20] {
+            assert_eq!(
+                r.recibir(t, 0).unwrap(),
+                Entrega::Descartado,
+                "el {} llegó tarde del punto viejo",
+                t.n
+            );
+        }
+        let Entrega::Reanclar(c) = r.recibir(&nuevos[0], 0).unwrap() else {
+            panic!("el primer tick del punto nuevo re-ancla");
+        };
+        assert!(c.contains("\"t_ms\":400"), "colchón de control: {c}");
+        assert_eq!(r.perdidos_total(), 0, "retroceder por orden humana no es un hueco");
     }
 
     /// Fila «speed 2»: el espaciado se divide y la velocidad declarada se
@@ -2025,10 +2113,15 @@ mod pruebas {
         assert_eq!(e.duracion_ms(), 19_000, "20 ticks a 1 Hz");
         assert_eq!(e.ir_a_ms(15_000, 1_000), Ok(15), "15 s dentro = el tick 15");
         let salio = e.vencer(1_000, 1_000);
-        assert_eq!(salio[0].n, 15);
         assert_eq!(salio[0].t_modelo_ms, 15_000, "con el instante del modelo pedido");
+        assert_eq!(salio[0].n, 0, "`n` es el de emisión, no el índice de la traza");
         assert_eq!(e.ir_a_ms(3_000, 2_000), Ok(3), "y hacia atrás igual");
-        assert_eq!(e.vencer(2_000, 2_000)[0].n, 3);
+        let atras = e.vencer(2_000, 2_000);
+        assert_eq!(atras[0].t_modelo_ms, 3_000, "el salto atrás entrega el punto pedido");
+        // El contador NO rebobina. Es lo que sostiene el `desde_n`: si el tick del
+        // 3 s trajera otra vez el `n` 3, el móvil no podría distinguir lo que aún
+        // vuela del ritmo viejo de lo que nace del salto.
+        assert_eq!(atras[0].n, 1, "el `n` sigue contando aunque la traza retroceda");
         assert_eq!(e.ir_a_ms(19_000, 2_000), Ok(19), "el último instante es alcanzable");
         for fuera in [-1, 19_001, 9_999_999] {
             let antes = e.desde_n();
@@ -2068,9 +2161,13 @@ mod pruebas {
         // El tick 4 ya iba en vuelo: del ritmo viejo, se tira.
         let viejo = Tick::nuevo(4, 1_400, 40.0, -3.7, 36.0, 4.0, true);
         assert_eq!(r.recibir(&viejo, ahora).unwrap(), Entrega::Descartado);
-        // El 5 es el primero nuevo: plan nuevo, con colchón de control.
+        // El 5 es el primero nuevo: plan nuevo, con colchón de control. Y es
+        // `Reanclar`, no `Iniciar`: la emisión es la misma, sólo cambió el ritmo.
+        // Con `Iniciar` el teléfono haría `cargar_ticks` + `iniciar`, que pone la
+        // cuenta de entregados a cero —y el diseñador vería retroceder lo que está
+        // leyendo, con lo que medir el ritmo sobre esa cifra sería mentira.
         let nuevo = Tick::nuevo(5, 1_500, 40.0, -3.7, 72.0, 4.0, true);
-        let Entrega::Iniciar(carga) = r.recibir(&nuevo, ahora).unwrap() else {
+        let Entrega::Reanclar(carga) = r.recibir(&nuevo, ahora).unwrap() else {
             panic!("el primer tick del ritmo nuevo tiene que re-anclar");
         };
         assert!(carga.contains("\"t_ms\":400"), "colchón de 400 ms, no 2 s: {carga}");

@@ -177,6 +177,25 @@ struct Tick {
 // Cola única de ticks + planificación. Sin nada de Qt: se puede ejercitar
 // entera desde los tests pasando un reloj de mentira.
 // ---------------------------------------------------------------------------
+/// Cómo entra una tanda por el cable del canal. Las tres formas que hay, y lo que
+/// cada una hace con la cuenta de entregados:
+///
+/// | modo | plan | ancla | `entregados` |
+/// |---|---|---|---|
+/// | `Nueva` | reemplaza | ahora | a cero |
+/// | `Sigue` | añade | no se toca | sigue |
+/// | `Reanclar` | reemplaza | ahora | **sigue** |
+///
+/// La tercera es de 2.6: `speed` y `seek` mandan un plan nuevo dentro de la misma
+/// emisión, y poner la cuenta a cero haría retroceder en pantalla lo que el
+/// diseñador está leyendo.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Carga {
+    Nueva,
+    Sigue,
+    Reanclar,
+}
+
 #[derive(Default)]
 struct ColaTicks {
     ticks: Vec<Tick>,
@@ -278,6 +297,24 @@ impl ColaTicks {
         self.remanente_ms = 0;
     }
 
+    /// 2.6 (`speed`, `seek`): entra el plan nuevo del ritmo nuevo y se ancla AHORA,
+    /// tirando lo pendiente, pero **conservando** `entregados`. Es lo que distingue
+    /// un cambio de ritmo de una emisión nueva: aquí el coche no volvió a nacer,
+    /// sólo cambió de paso, y el contador que lee el diseñador tiene que seguir
+    /// sumando (si no, el `2×` se mediría sobre un número que acaba de reiniciarse).
+    fn recargar(&mut self, mut ticks: Vec<Tick>, ahora: i64) {
+        ticks.sort_by_key(|t| t.t_ms);
+        self.ticks = ticks;
+        self.cursor = 0;
+        self.remanente_ms = 0;
+        // Un plan que llega es un plan que tiene que sonar: si el feed estaba
+        // congelado por una pausa, el emisor ya reanudó — no emitiría — y el ritmo
+        // nuevo arranca con la ancla de este instante.
+        self.activo = true;
+        self.pausado = false;
+        self.t_ancla_ms = ahora;
+    }
+
     fn detener(&mut self) {
         self.activo = false;
         self.pausado = false;
@@ -364,12 +401,22 @@ pub struct SimGpsFeed {
 
     pub cargar_ticks: qt_method!(fn cargar_ticks(&mut self, ticks_json: QString) -> QString {
         if self.bombeando { return QString::from("ocupado: dentro de una entrega"); }
-        self.recibir(ticks_json, true)
+        self.recibir(ticks_json, Carga::Nueva)
     }),
 
     pub encolar_tanda: qt_method!(fn encolar_tanda(&mut self, ticks_json: QString) -> QString {
         if self.bombeando { return QString::from("ocupado: dentro de una entrega"); }
-        self.recibir(ticks_json, false)
+        self.recibir(ticks_json, Carga::Sigue)
+    }),
+
+    /// 2.6: plan nuevo por orden de reproduce (`speed`, `seek`). Es `cargar_ticks`
+    /// + `iniciar` **sin** poner a cero la cuenta de entregados: el coche simulado
+    /// no dejó de estar en marcha porque Edu mueva el deslizador, y esa cuenta es
+    /// lo que el diseñador lee como progreso y como ritmo. Empezar de cero haría que
+    /// el número fuera hacia atrás a mitad de emisión.
+    pub recargar: qt_method!(fn recargar(&mut self, ticks_json: QString) -> QString {
+        if self.bombeando { return QString::from("ocupado: dentro de una entrega"); }
+        self.recibir(ticks_json, Carga::Reanclar)
     }),
 
     pub iniciar: qt_method!(fn iniciar(&mut self) {
@@ -468,7 +515,7 @@ pub struct SimGpsFeed {
 
 impl SimGpsFeed {
     /// Carga (`reemplazar = true`) o añade (`false`) una tanda de ticks.
-    fn recibir(&mut self, ticks_json: QString, reemplazar: bool) -> QString {
+    fn recibir(&mut self, ticks_json: QString, modo: Carga) -> QString {
         let texto: String = ticks_json.into();
         match parsear_ticks(&texto) {
             Ok(ticks) => {
@@ -476,10 +523,10 @@ impl SimGpsFeed {
                     return QString::from(format!("tanda demasiado grande (max {MAX_TICKS})"));
                 }
                 let ahora = reloj_ms();
-                if reemplazar {
-                    self.cola.cargar(ticks, ahora);
-                } else {
-                    self.cola.encolar(ticks);
+                match modo {
+                    Carga::Nueva => self.cola.cargar(ticks, ahora),
+                    Carga::Sigue => self.cola.encolar(ticks),
+                    Carga::Reanclar => self.cola.recargar(ticks, ahora),
                 }
                 self.sincronizar_estado();
                 self.bombear_con(ahora);
@@ -1108,6 +1155,28 @@ mod pruebas {
         c.encolar(vec![tick(0, 9.0), tick(500, 9.5)]);
         assert_eq!(c.bombear(0)[0].lat, 9.0);
         assert_eq!(c.entregados, 3, "la cuenta sigue contando");
+    }
+
+    /// 2.6: `recargar` (plan nuevo por control) re-ancla y tira lo pendiente, pero
+    /// NO pone la cuenta a cero. Eso es lo que distingue un cambio de ritmo de una
+    /// emisión nueva, y es lo que sacó el humo del 22/11: con `cargar` + `iniciar`
+    /// el contador del móvil caía a 0 a mitad de emisión y el ritmo medido sobre él
+    /// no quería decir nada.
+    #[test]
+    fn recargar_conserva_lo_entregado_y_ancla_el_plan_nuevo() {
+        let mut c = ColaTicks::default();
+        c.cargar(vec![tick(0, 1.0), tick(1000, 2.0), tick(2000, 3.0)], 0);
+        c.iniciar(0);
+        assert_eq!(c.bombear(1000).len(), 2);
+        assert_eq!(c.entregados, 2);
+        // El plan del ritmo nuevo (2×): más apretado y anclado ahora.
+        c.recargar(vec![tick(0, 7.0), tick(500, 7.5), tick(1000, 8.0)], 5_000);
+        assert_eq!(c.entregados, 2, "la cuenta sigue donde estaba");
+        assert!(c.activo && !c.pausado, "el plan nuevo suena");
+        assert_eq!(c.plazo_actual(), Some(5_000), "anclado al instante de recibir");
+        assert_eq!(c.bombear(5_000)[0].lat, 7.0, "lo que entra es lo que se entrega");
+        assert_eq!(c.bombear(5_500)[0].lat, 7.5);
+        assert_eq!(c.entregados, 4, "y la cuenta sigue sumando");
     }
 
     /// El vaciado puede pedirce dentro de una entrega (una señal del propio feed

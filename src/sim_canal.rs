@@ -742,6 +742,9 @@ pub struct SimCanalQObj {
     /// `detener()`, que invalidaría el puerto y se llevaría por delante el
     /// último fix.
     pub emision_cortada: qt_signal!(),
+    /// 2.6: plan nuevo dentro de la emisión en curso, por un `speed` o un `seek`.
+    /// QML lo pasa a `simFeed.recargar(tanda)`, que re-ancla conservando la cuenta.
+    pub emision_reanclada: qt_signal!(tanda: QString),
     /// 2.6: el diseñador mandó una orden de reproduce y el receptor ya decidió qué
     /// toca hacer con el feed. `Main.qml` es el único cable entre los dos (D5):
     /// `pausar`, `reanudar` o `vaciar_pendientes`. `parar` no emite nada.
@@ -1936,6 +1939,16 @@ impl SimCanalQObj {
                 // Plan nuevo: QML hace `cargar_ticks` + `iniciar`, y el ancla
                 // del feed queda en SU reloj (con el pre-buffer ya dentro).
                 self.emision_iniciada(QString::from(tanda));
+                self.refrescar_latido();
+                self.estado_changed();
+            }
+            Some(Ok(EntregaFeed::Reanclar(tanda))) => {
+                // Plan nuevo dentro de la MISMA emisión (2.6: `speed`, `seek`). Va
+                // por su propia señal porque el feed tiene que hacer algo distinto:
+                // `recargar` re-ancla y tira lo pendiente **sin** poner a cero
+                // `entregados`. Mandarle `emision_iniciada` reiniciaría la cuenta a
+                // mitad de emisión, y el diseñador vería retroceder su progreso.
+                self.emision_reanclada(QString::from(tanda));
                 self.refrescar_latido();
                 self.estado_changed();
             }
