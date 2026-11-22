@@ -137,6 +137,11 @@ pub enum TipoCtl {
     /// contando, informando cada segundo y con el temporizador de 10 ms despierto
     /// sobre un enlace mudo. **Sólo por `ctl`**.
     EmitioFin = 16,
+    /// 2.6: orden de reproducción (`pause`/`resume`/`speed`/`seek`/`stop`).
+    /// Sólo por `ctl` (es una orden sobre la sesión, no contenido entregable): su
+    /// prioridad por encima de `tick` es lo que permite aplicarla antes del
+    /// siguiente tick, adelantándose a lo que ya iba en vuelo.
+    Reproduccion = 17,
 }
 
 impl TipoCtl {
@@ -158,6 +163,7 @@ impl TipoCtl {
             14 => TipoCtl::Tick,
             15 => TipoCtl::ProgresoSesion,
             16 => TipoCtl::EmitioFin,
+            17 => TipoCtl::Reproduccion,
             _ => return None,
         })
     }
@@ -455,8 +461,12 @@ mod pruebas {
         // el receptor no vuelve a reposar.
         assert_eq!(TipoCtl::EmitioFin as u8, 16);
         assert_eq!(TipoCtl::desde_u8(16), Some(TipoCtl::EmitioFin));
+        // 2.6: la orden de reproducción del ritmo. Por encima de lo de 2.5, que
+        // no cambia de número.
+        assert_eq!(TipoCtl::Reproduccion as u8, 17);
+        assert_eq!(TipoCtl::desde_u8(17), Some(TipoCtl::Reproduccion));
         // Y lo que no está en el registro sigue siendo error de protocolo.
-        assert_eq!(TipoCtl::desde_u8(17), None);
+        assert_eq!(TipoCtl::desde_u8(18), None);
         assert_eq!(TipoCtl::desde_u8(0), None);
     }
 
@@ -469,6 +479,11 @@ mod pruebas {
         assert_eq!(TipoCtl::Tick.canal_exigido(), Some(Canal::Tick));
         assert_eq!(TipoCtl::ProgresoSesion.canal_exigido(), Some(Canal::Ctl));
         assert_eq!(TipoCtl::EmitioFin.canal_exigido(), Some(Canal::Ctl));
+        assert_eq!(
+            TipoCtl::Reproduccion.canal_exigido(),
+            Some(Canal::Ctl),
+            "una orden de ritmo por `tick` no es posición: es protocolo roto"
+        );
         assert_eq!(TipoCtl::Hello.canal_exigido(), Some(Canal::Ctl));
         assert_eq!(TipoCtl::Relleno.canal_exigido(), None, "el banco encharca cualquiera");
     }

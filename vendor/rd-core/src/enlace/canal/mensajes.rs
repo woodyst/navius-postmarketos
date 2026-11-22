@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::quadro::{Canal, Cuadro, TipoCtl};
-use super::streaming::{EmisionFin, ProgresoSesion, Tick};
+use super::streaming::{EmisionFin, ProgresoSesion, Reproduccion, Tick};
 
 /// Códigos de error cerrados del contrato (§4). `version_no_soportada` se
 /// emite y avisa, nunca se negocia (FR-17).
@@ -29,6 +29,14 @@ pub enum CodigoError {
     pin_malo,
     /// 2.3: la firma del reto no verifica contra ninguna SPKI fijada.
     firma_invalida,
+    /// 2.6 (D9): una orden de reproducción no era aplicable —orden desconocida,
+    /// factor fuera de la lista, seek fuera de la traza, o una orden sin emisión
+    /// en curso—. **No corta la sesión**: lo malformado de verdad sigue siendo
+    /// `protocolo`. El `mensaje` lleva el token estable del motivo
+    /// (`velocidad_no_soportada`, `seek_sin_tiempo`, `no_hay_emision`,
+    /// `no_en_pausa`, `ya_en_pausa`, `fuera_de_rango`, `falta_desde_n`) y el
+    /// detalle legible.
+    control_rechazado,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -187,6 +195,9 @@ pub enum Mensaje {
     /// (`motivo=cortada`) su emisión. Sin este aviso el teléfono no sabe que ya
     /// no llegan ticks y no vuelve a reposar.
     EmisionFin(EmisionFin),
+    /// 2.6: orden de reproducción del diseñador (`pause`/`resume`/`speed`/
+    /// `seek`/`stop`). Sólo por `ctl`.
+    Reproduccion(Reproduccion),
 }
 
 /// Un cuadro listo para emitir: tipo, canal y carga. La `secuencia` la pone el
@@ -264,6 +275,7 @@ impl Mensaje {
             Tick(m) => (TipoCtl::Tick, serde_json::to_string(m).unwrap()),
             ProgresoSesion(m) => (TipoCtl::ProgresoSesion, serde_json::to_string(m).unwrap()),
             EmisionFin(m) => (TipoCtl::EmitioFin, serde_json::to_string(m).unwrap()),
+            Reproduccion(m) => (TipoCtl::Reproduccion, serde_json::to_string(m).unwrap()),
         };
         Sobre {
             tipo: t,
@@ -332,6 +344,9 @@ impl Mensaje {
                 ProgresoSesion(serde_json::from_str(s).map_err(*decidir)?)
             }
             TipoCtl::EmitioFin => EmisionFin(serde_json::from_str(s).map_err(*decidir)?),
+            TipoCtl::Reproduccion => {
+                Reproduccion(serde_json::from_str(s).map_err(*decidir)?)
+            }
         })
     }
 }
@@ -424,7 +439,10 @@ mod pruebas {
                 reloj_offset_ms: 250,
                 ticks_perdidos: vec![5, 6],
                 perdidos_total: 2,
+                en_pausa: false,
+                factor_x100: 150,
             }),
+            Mensaje::Reproduccion(Reproduccion::velocidad(150, 77)),
         ];
         for m in casos {
             let (t, carga) = m.serializar();
@@ -547,7 +565,12 @@ mod pruebas {
             reloj_offset_ms: 0,
             ticks_perdidos: Vec::new(),
             perdidos_total: 0,
+            en_pausa: true,
+            factor_x100: 100,
         });
+        let o = Mensaje::Reproduccion(Reproduccion::pausar(4));
+        assert_eq!(o.canal(), Canal::Ctl, "una orden de ritmo va por ctl");
+        assert_eq!(o.sobre().tipo, TipoCtl::Reproduccion);
         assert_eq!(p.canal(), Canal::Ctl);
     }
 }

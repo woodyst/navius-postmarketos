@@ -34,6 +34,18 @@ use serde::{Deserialize, Serialize};
 /// agota, NO se inventan ni congelan ticks»).
 pub const PRE_BUFFER_MS: i64 = 2_000;
 
+/// Colchón de un plan nacido de un **control** (2.6 D4): `speed` o `seek` tiran
+/// el plan viejo y el primero del ritmo nuevo no puede esperar los 2 s del
+/// contrato (ningún control debe parecer roto), pero 0 ms deja cada entrega a
+/// merced del jitter del cable: con la cola vacía un pico de 20 ms se ve como un
+/// hueco y el feed se declara `pausado_por_cola`. 400 ms son 4 ticks a 1×.
+pub const PRE_BUFFER_CONTROL_MS: i64 = 400;
+
+/// Velocidades de reproducción admitidas (historia 2.6, AC: 1×, 1,5× y 2×).
+/// Fuera de la lista es `control_rechazado`, no un ritmo nuevo a medias: ampliar
+/// el conjunto es un cambio de contrato.
+pub const VELOCIDADES_X100: [u32; 3] = [100, 150, 200];
+
 /// Cada cuánto manda el teléfono un `session_progress` (contrato §4: ~1 s).
 /// Más a menudo sería señal por segundo para toda la interfaz por un dato que
 /// el humano lee de un vistazo; menos, y una emisión parada tardaría en notarse.
@@ -152,20 +164,21 @@ impl Tick {
     }
 
     /// Instante de entrega en el reloj del feed: `t_modelo - base` más el
-    /// pre-buffer. El primer tick de una tanda cae exactamente en
-    /// [`PRE_BUFFER_MS`].
-    pub fn t_feed_ms(&self, base_modelo_ms: i64) -> i64 {
+    /// colchón del plan. El primer tick de una tanda cae exactamente en el
+    /// colchón: [`PRE_BUFFER_MS`] si el plan nació de «Emitir»,
+    /// [`PRE_BUFFER_CONTROL_MS`] si nació de un control (2.6 D4).
+    pub fn t_feed_ms(&self, base_modelo_ms: i64, colchon_ms: i64) -> i64 {
         self.t_modelo_ms
             .saturating_sub(base_modelo_ms)
-            .saturating_add(PRE_BUFFER_MS)
+            .saturating_add(colchon_ms)
     }
 
     /// La forma que come `SimGpsFeed` (`{t_ms, lat, lon, kmh, acc, has_fix}`):
     /// el feed es el único que sabe de su formato y aquí no se inventa otro.
-    fn a_feed(&self, base_modelo_ms: i64) -> String {
+    fn a_feed(&self, base_modelo_ms: i64, colchon_ms: i64) -> String {
         format!(
             "{{\"t_ms\":{},\"lat\":{},\"lon\":{},\"kmh\":{},\"acc\":{},\"has_fix\":{}}}",
-            self.t_feed_ms(base_modelo_ms),
+            self.t_feed_ms(base_modelo_ms, colchon_ms),
             self.lat,
             self.lon,
             self.spd_ms * 3.6,
@@ -177,8 +190,8 @@ impl Tick {
     /// La tanda de UN tick en el formato del feed. El feed come listas (una
     /// tanda puede traer varios), así que aquí se envuelve: mandarle el objeto
     /// suelto es una tanda vacía para él y el tick se perdería sin ruido.
-    fn tanda_feed(&self, base_modelo_ms: i64) -> String {
-        format!("[{}]", self.a_feed(base_modelo_ms))
+    fn tanda_feed(&self, base_modelo_ms: i64, colchon_ms: i64) -> String {
+        format!("[{}]", self.a_feed(base_modelo_ms, colchon_ms))
     }
 
     /// Un tick que no se puede entregar sin envenenar la navegación (NaN,
@@ -207,6 +220,216 @@ impl Tick {
             return Err(format!("t_modelo_ms fuera de rango: {}", self.t_modelo_ms));
         }
         Ok(())
+    }
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// El control de la reproducción (2.6)
+// ══════════════════════════════════════════════════════════════════════════
+
+/// Las cinco órdenes del contrato (`ctl.op`). Por el cable viajan como texto;
+/// `Orden` es lo que queda dentro una vez reconocida.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Orden {
+    Pausar,
+    Reanudar,
+    Velocidad,
+    Buscar,
+    Parar,
+}
+
+impl Orden {
+    pub fn nombre(&self) -> &'static str {
+        match self {
+            Orden::Pausar => "pause",
+            Orden::Reanudar => "resume",
+            Orden::Velocidad => "speed",
+            Orden::Buscar => "seek",
+            Orden::Parar => "stop",
+        }
+    }
+
+    fn desde_nombre(v: &str) -> Option<Self> {
+        Some(match v {
+            "pause" => Orden::Pausar,
+            "resume" => Orden::Reanudar,
+            "speed" => Orden::Velocidad,
+            "seek" => Orden::Buscar,
+            "stop" => Orden::Parar,
+            _ => return None,
+        })
+    }
+}
+
+/// Motivo de un rechazo **semántico** (2.6 D9): la orden no era aplicable, la
+/// sesión sigue viva y el humano ve por qué. Lo malformado de verdad (JSON roto,
+/// el tipo 17 llegando por un canal que no es `ctl`) no pasa por aquí: es
+/// `protocolo` y corta, como en 2.3 y 2.4.
+///
+/// `motivo` es un token estable (una de las constantes `M_*` de `Reproduccion`)
+/// y `detalle` lo que hay que decirle a la persona.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rechazo {
+    pub motivo: &'static str,
+    pub detalle: String,
+}
+
+impl Rechazo {
+    pub fn nuevo(motivo: &'static str, detalle: impl Into<String>) -> Self {
+        Rechazo { motivo, detalle: detalle.into() }
+    }
+}
+
+impl std::fmt::Display for Rechazo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.motivo, self.detalle)
+    }
+}
+
+/// La orden de reproducción que viaja por `ctl` (tipo 17). El contrato define
+/// `{op, v?, s_m?, t_ms?}`; 2.6 añade `desde_n` (D3), que es lo que permite al
+/// móvil tirar lo del ritmo viejo sin tirar por error lo del nuevo.
+///
+/// Es **el mismo tipo** en las dos puntas: el diseñador se lo aplica a su
+/// `EmisorTicks` y manda exactamente eso, así que no puede haber dos
+/// interpretaciones del mismo gesto.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Reproduccion {
+    /// Texto del contrato: `pause`, `resume`, `speed`, `seek`, `stop`.
+    pub op: String,
+    /// Factor de reproducción (1, 1,5 o 2). Sólo con `speed`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub v: Option<f64>,
+    /// Distancia por la ruta. Sólo la entiende quien tiene la geometría (el
+    /// diseñador), que la traduce a `t_ms` antes de mandar (D6).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub s_m: Option<f64>,
+    /// Instante **dentro de la traza** (ms desde el primer tick), no un reloj
+    /// UTC: un cliente remoto no sabe ni le hace falta saber cuándo se generó.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub t_ms: Option<i64>,
+    /// Primer `n` del ritmo nuevo. Con `speed`/`seek` es obligatorio: sin él el
+    /// receptor no puede distinguir el ritmo viejo que aún vuela del nuevo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desde_n: Option<u64>,
+}
+
+impl Reproduccion {
+    // Tokens estables del `motivo` del rechazo.
+    pub const M_ORDEN: &'static str = "orden_no_soportada";
+    pub const M_VELOCIDAD: &'static str = "velocidad_no_soportada";
+    pub const M_SEEK_SIN_TIEMPO: &'static str = "seek_sin_tiempo";
+    pub const M_FALTA_DESDE_N: &'static str = "falta_desde_n";
+    pub const M_SIN_EMISION: &'static str = "no_hay_emision";
+    pub const M_NO_EN_PAUSA: &'static str = "no_en_pausa";
+    pub const M_EN_PAUSA: &'static str = "ya_en_pausa";
+    pub const M_RANGO: &'static str = "fuera_de_rango";
+
+    /// Orden sin argumentos. `desde_n` se pone siempre: es barato y hace que un
+    /// receptor pueda aplicarla sin adivinar dónde estaba el emisor.
+    pub fn nueva(op: Orden, desde_n: u64) -> Self {
+        Reproduccion {
+            op: op.nombre().to_string(),
+            v: None,
+            s_m: None,
+            t_ms: None,
+            desde_n: Some(desde_n),
+        }
+    }
+
+    pub fn pausar(desde_n: u64) -> Self {
+        Self::nueva(Orden::Pausar, desde_n)
+    }
+
+    pub fn reanudar(desde_n: u64) -> Self {
+        Self::nueva(Orden::Reanudar, desde_n)
+    }
+
+    pub fn parar(desde_n: u64) -> Self {
+        Self::nueva(Orden::Parar, desde_n)
+    }
+
+    /// `v` viaja como el factor a secas (1.5), que es como lo escribe el contrato.
+    pub fn velocidad(v_x100: u32, desde_n: u64) -> Self {
+        Reproduccion {
+            v: Some(v_x100 as f64 / 100.0),
+            ..Self::nueva(Orden::Velocidad, desde_n)
+        }
+    }
+
+    pub fn buscar_ms(t_ms: i64, desde_n: u64) -> Self {
+        Reproduccion {
+            t_ms: Some(t_ms),
+            ..Self::nueva(Orden::Buscar, desde_n)
+        }
+    }
+
+    pub fn orden(&self) -> Option<Orden> {
+        Orden::desde_nombre(&self.op)
+    }
+
+    /// El factor entero ×100 (`150` para 1,5×). `None` si no viene o no es un
+    /// número positivo finito: `v: 0` no es «parado», es una orden mal hecha.
+    pub fn velocidad_x100(&self) -> Option<u32> {
+        let v = self.v?;
+        if !v.is_finite() || v <= 0.0 || v > 1_000_000.0 {
+            return None;
+        }
+        Some((v * 100.0).round() as u32)
+    }
+
+    /// Lo que se puede decidir **sin** conocer la tanda: si la orden existe, si
+    /// trae lo suyo y si el factor está en la lista del contrato. Lo que depende
+    /// de la emisión (si hay, si está en pausa, si el instante cabe) se decide al
+    /// aplicarla, en `EmisorTicks` y en `ReceptorTicks`.
+    pub fn validar(&self) -> Result<Orden, Rechazo> {
+        let op = self.orden().ok_or_else(|| {
+            Rechazo::nuevo(
+                Self::M_ORDEN,
+                format!("«{}» no es una orden del contrato", self.op),
+            )
+        })?;
+        match op {
+            Orden::Velocidad => {
+                let x = self.velocidad_x100().ok_or_else(|| {
+                    Rechazo::nuevo(
+                        Self::M_VELOCIDAD,
+                        format!("falta un factor numérico en «speed» (v={:?})", self.v),
+                    )
+                })?;
+                if !VELOCIDADES_X100.contains(&x) {
+                    return Err(Rechazo::nuevo(
+                        Self::M_VELOCIDAD,
+                        format!("{} no es una velocidad del contrato", x as f64 / 100.0),
+                    ));
+                }
+                self.con_desde_n(op)
+            }
+            Orden::Buscar => {
+                if self.t_ms.is_none() {
+                    return Err(if self.s_m.is_some() {
+                        Rechazo::nuevo(
+                            Self::M_SEEK_SIN_TIEMPO,
+                            "la distancia por la ruta la traduce el diseñador: el teléfono no tiene la geometría",
+                        )
+                    } else {
+                        Rechazo::nuevo(Self::M_RANGO, "«seek» sin t_ms: no hay punto al que ir")
+                    });
+                }
+                self.con_desde_n(op)
+            }
+            Orden::Pausar | Orden::Reanudar | Orden::Parar => Ok(op),
+        }
+    }
+
+    fn con_desde_n(&self, op: Orden) -> Result<Orden, Rechazo> {
+        match self.desde_n {
+            Some(_) => Ok(op),
+            None => Err(Rechazo::nuevo(
+                Self::M_FALTA_DESDE_N,
+                "el corte de ritmo necesita el primer n del ritmo nuevo",
+            )),
+        }
     }
 }
 
@@ -241,6 +464,15 @@ pub struct ProgresoSesion {
     /// Cuántos huecos hubo en total, aunque no quepan en la lista.
     #[serde(default)]
     pub perdidos_total: u64,
+    /// 2.6 (D10): la emisión está en pausa. Añadido compatible: un emisor que no
+    /// lo conozca lo ignora.
+    #[serde(default)]
+    pub en_pausa: bool,
+    /// 2.6 (D10): factor de reproducción ×100 (`150` = 1,5×). `u32` y no `f64`
+    /// porque la struct deriva `Eq`. `0` es «no lo dijo»: un teléfono anterior a
+    /// 2.6 no lo manda, y la pantalla no puede pintar un 1× que no se midió.
+    #[serde(default)]
+    pub factor_x100: u32,
 }
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -252,14 +484,41 @@ pub struct ProgresoSesion {
 /// El emisor no sabe nada del cable: se le pregunta «¿qué toca ahora?» en cada
 /// latido de 10 ms y devuelve los ticks cuyo instante de modelo ya llegó. La
 /// cola (`ColaEmision`) y el socket son de quien lo llama.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct EmisorTicks {
     tanda: Vec<Tick>,
     cursor: usize,
-    /// `t_modelo_ms` del primer tick: el origen del espaciado (D3).
+    /// `t_modelo_ms` del primer tick de la **traza**: el origen del espaciado y
+    /// del `t_ms` relativo del seek (D3 de 2.5, D6 de 2.6). No se mueve nunca.
     t0_modelo_ms: i64,
-    /// Reloj de pared del diseñador al pulsar «Emitir».
-    inicio_ms: i64,
+    /// `t_modelo_ms` del tick que hay en el cursor: el ancla del ritmo en curso.
+    /// Un control la mueve (pausar/reanudar, cambio de velocidad, seek).
+    ancla_modelo_ms: i64,
+    /// Instante del reloj de emisión al que corresponde la ancla.
+    ancla_reloj_ms: i64,
+    /// Factor de reproducción ×100 (D5). 100 = 1×.
+    factor_x100: u32,
+    /// Instante (del reloj de emisión) en que se congeló la secuencia; `None` =
+    /// emitiendo (D2).
+    pausado_desde_ms: Option<i64>,
+}
+
+impl Default for EmisorTicks {
+    /// A mano: un `factor_x100` de 0 por defecto sería dividir entre cero, y el
+    /// resto de los campos de `EmisorTicks` no tienen un valor por defecto que
+    /// signifique nada. Lo que se puede construir con `Default` es una emisión
+    /// vacía a 1×.
+    fn default() -> Self {
+        EmisorTicks {
+            tanda: Vec::new(),
+            cursor: 0,
+            t0_modelo_ms: 0,
+            ancla_modelo_ms: 0,
+            ancla_reloj_ms: 0,
+            factor_x100: 100,
+            pausado_desde_ms: None,
+        }
+    }
 }
 
 impl EmisorTicks {
@@ -283,10 +542,13 @@ impl EmisorTicks {
         }
         let t0_modelo_ms = tanda.first().map(|t| t.t_modelo_ms).unwrap_or(0);
         EmisorTicks {
+            ancla_modelo_ms: t0_modelo_ms,
+            ancla_reloj_ms: reloj_emision_ms,
+            factor_x100: 100,
+            pausado_desde_ms: None,
             tanda,
             cursor: 0,
             t0_modelo_ms,
-            inicio_ms: reloj_emision_ms,
         }
     }
 
@@ -306,17 +568,148 @@ impl EmisorTicks {
     /// Instante (en el reloj de emisión) en que se **emite** el tick `i`: el del
     /// modelo, contado desde el ancla. Como el móvil entrega `PRE_BUFFER_MS`
     /// después, cada tick sale con ≥ 2 s de margen.
+    /// El factor en entero ×100 (100 = 1×), tal y como viaja en el contrato.
+    pub fn factor_x100(&self) -> u32 {
+        self.factor_x100.max(1)
+    }
+
+    pub fn en_pausa(&self) -> bool {
+        self.pausado_desde_ms.is_some()
+    }
+
+    /// El primer `n` que **no** ha salido: el que verá el receptor como
+    /// `desde_n` de cualquier control que se dé ahora (2.6 D3).
+    pub fn desde_n(&self) -> u64 {
+        self.cursor as u64
+    }
+
+    /// Duración de la traza (ms desde su primer tick): el tope del seek.
+    pub fn duracion_ms(&self) -> i64 {
+        match (self.tanda.first(), self.tanda.last()) {
+            (Some(a), Some(b)) => b.t_modelo_ms.saturating_sub(a.t_modelo_ms),
+            _ => 0,
+        }
+    }
+
+    /// En qué punto de la traza está el cursor, en ms desde el primer tick: la
+    /// misma escala que `ir_a_ms` y que el deslizador «Ir a» del diseñador. Es una
+    /// lectura para la pantalla, no una decisión de protocolo.
+    ///
+    /// Acabada la tanda devuelve el final (el cursor se salió): un índice fuera de
+    /// rango pinta un deslizador en cero justo cuando la reproducción llegó al
+    /// último tick.
+    pub fn t_cursor_ms(&self) -> i64 {
+        let ultimo = self.tanda.len().saturating_sub(1);
+        match self.tanda.get(self.cursor.min(ultimo)) {
+            Some(t) => t.t_modelo_ms.saturating_sub(self.t0_modelo_ms),
+            None => 0,
+        }
+    }
+
+    /// Instante (en el reloj de emisión) en que se **emite** el tick `i`: el del
+    /// modelo, contado desde el ancla y dividido por el factor. Como el móvil
+    /// entrega el colchón después, cada tick sale con margen.
     pub fn plazo_emision_ms(&self, i: usize) -> Option<i64> {
-        self.tanda
-            .get(i)
-            .map(|t| self.inicio_ms.saturating_add(t.t_modelo_ms.saturating_sub(self.t0_modelo_ms)))
+        self.tanda.get(i).map(|t| {
+            let delta = t.t_modelo_ms.saturating_sub(self.ancla_modelo_ms);
+            // Entero y desde el ancla, no acumulado: el redondeo de 1,5×
+            // (1000 ms → 666) no se suma tick a tick.
+            let ritmo = delta.saturating_mul(100) / self.factor_x100() as i64;
+            self.ancla_reloj_ms.saturating_add(ritmo)
+        })
     }
 
     /// Instante en que el móvil entregará el primer tick, si el enlace va como
     /// va: el ancla más el pre-buffer. Es lo que se le enseña al humano cuando
     /// pregunta «¿cuándo empieza esto?».
     pub fn primera_entrega_ms(&self) -> i64 {
-        self.inicio_ms.saturating_add(PRE_BUFFER_MS)
+        self.ancla_reloj_ms.saturating_add(PRE_BUFFER_MS)
+    }
+
+    // ── Los cinco controles (2.6) ────────────────────────────────────────
+
+    /// Congela la secuencia. Devuelve `false` si ya estaba en pausa o si la
+    /// tanda ya salió entera: no hay nada que parar.
+    ///
+    /// Se para **el emisor**, no sólo el móvil (D2): si siguiera soltando, al
+    /// reanudar después de diez minutos el teléfono tendría seiscientos ticks
+    /// por delante del dedo que pausó, y la cola del `ctl` y del cable creciendo
+    /// mientras tanto.
+    pub fn pausar(&mut self, ahora_ms: i64) -> bool {
+        if self.pausado_desde_ms.is_some() || self.terminado() {
+            return false;
+        }
+        self.pausado_desde_ms = Some(ahora_ms);
+        true
+    }
+
+    /// Descongela corriendo el ancla tanto como estuvo parada: el tick que seguía
+    /// sale ahora, con el margen que ya tenía, y el espaciado no se rompe ni se
+    /// dispara en ráfaga.
+    pub fn reanudar(&mut self, ahora_ms: i64) -> bool {
+        let Some(desde) = self.pausado_desde_ms else {
+            return false;
+        };
+        self.ancla_reloj_ms = self.ancla_reloj_ms.saturating_add(ahora_ms.saturating_sub(desde));
+        self.pausado_desde_ms = None;
+        true
+    }
+
+    /// Cambia el ritmo y re-ancla: el tick del cursor sale ahora y los que siguen
+    /// guardan entre sí el espaciado del modelo dividido por el factor nuevo.
+    /// No toca la `tanda` guardada (AC: ningún control modifica lo ya generado).
+    pub fn velocidad(&mut self, v_x100: u32, ahora_ms: i64) {
+        self.factor_x100 = v_x100.max(1);
+        self.reanclar_en(ahora_ms);
+        self.marcar_pausa_en(ahora_ms);
+    }
+
+    /// Salta al primer tick con `t_modelo_ms ≥ t0 + t_ms` (`t_ms` medido dentro
+    /// de la traza, D6). Fuera de la traza no se mueve nada: `fuera_de_rango`.
+    ///
+    /// Hacia atrás y hacia delante usan el mismo camino: lo que cambia es si el
+    /// `n` del nuevo cursor es menor o mayor, y en los dos casos el receptor
+    /// re-ancla porque el control se lo dijo (`ReceptorTicks::control`).
+    pub fn ir_a_ms(&mut self, t_ms: i64, ahora_ms: i64) -> Result<u64, Rechazo> {
+        if self.tanda.is_empty() {
+            return Err(Rechazo::nuevo(Reproduccion::M_SIN_EMISION, "la tanda está vacía"));
+        }
+        let dur = self.duracion_ms();
+        if t_ms < 0 || t_ms > dur {
+            return Err(Rechazo::nuevo(
+                Reproduccion::M_RANGO,
+                format!("{} ms fuera de la traza (0…{} ms)", t_ms, dur),
+            ));
+        }
+        let objetivo = self.t0_modelo_ms.saturating_add(t_ms);
+        let mut i = self.tanda.partition_point(|t| t.t_modelo_ms < objetivo);
+        if i >= self.tanda.len() {
+            // Se pidió el último instante: el último tick sí es alcanzable.
+            i = self.tanda.len() - 1;
+        }
+        self.cursor = i;
+        self.reanclar_en(ahora_ms);
+        self.marcar_pausa_en(ahora_ms);
+        Ok(self.cursor as u64)
+    }
+
+    /// Pone el ancla en el tick del cursor, emitiéndolo en `ahora_ms`. Con el
+    /// cursor fuera de la tanda no hay nada que re-anclar.
+    fn reanclar_en(&mut self, ahora_ms: i64) {
+        if let Some(t) = self.tanda.get(self.cursor) {
+            self.ancla_modelo_ms = t.t_modelo_ms;
+            self.ancla_reloj_ms = ahora_ms;
+        }
+    }
+
+    /// Si la secuencia está congelada, un control movió la ancla: el contador de
+    /// la pausa se vuelve a poner en `ahora_ms`. Sin esto, al reanudar se sumaría
+    /// el rato parado *antes* del cambio de ritmo y el primer tick del ritmo nuevo
+    /// saldría con ese retraso encima — un `2×` que sale tarde es un `2×` roto.
+    fn marcar_pausa_en(&mut self, ahora_ms: i64) {
+        if self.pausado_desde_ms.is_some() {
+            self.pausado_desde_ms = Some(ahora_ms);
+        }
     }
 
     /// Los ticks que toca emitir en `reloj_emision_ms`, sellados con
@@ -329,7 +722,13 @@ impl EmisorTicks {
     /// devueltas en UN latido ([`VENCER_MAX_POR_LATIDO`]), para que un salto de
     /// reloj no convierta un latido de 10 ms en un millón de encolados; lo que
     /// no cabe sale en los latidos siguientes, tarde pero en orden.
+    /// Con la secuencia congelada no sale nada: ni ahora ni más tarde (D2). Los
+    /// ticks que habían vencido durante el rato en que el llamador no preguntó
+    /// salen al reanudar, uno por uno, porque SM-C3 no permite agruparlos.
     pub fn vencer(&mut self, reloj_emision_ms: i64, sellado_pared_ms: i64) -> Vec<Tick> {
+        if self.en_pausa() {
+            return Vec::new();
+        }
         let mut salida = Vec::new();
         while salida.len() < VENCER_MAX_POR_LATIDO
             && self
@@ -339,6 +738,13 @@ impl EmisorTicks {
         {
             let mut t = self.tanda[self.cursor].clone();
             t.t_emit_ms = sellado_pared_ms;
+            // D5: la velocidad declarada se reescala **sólo en la copia que
+            // sale** (la mitad de tiempo para la misma distancia es el doble de
+            // velocidad, FR-21). A 1× no se multiplica siquiera, para que el
+            // tick salga bit a bit igual que si nadie hubiera controlado nada.
+            if self.factor_x100() != 100 {
+                t.spd_ms *= self.factor_x100() as f64 / 100.0;
+            }
             self.cursor += 1;
             salida.push(t);
         }
@@ -361,6 +767,27 @@ pub enum Entrega {
     /// Tick que sigue: se añade a lo que ya espera (`encolar_tanda`), que no
     /// re-ancla.
     Anadir(String),
+    /// 2.6 (D3): un tick del ritmo viejo que llegó después del `ctl` que lo
+    /// cortó. No se toca el feed y no es un error: lo tiró una orden humana, y es
+    /// el caso normal —`ctl` tiene prioridad y se adelanta a ticks que iban en
+    /// vuelo—, así que va aparte para no llenar el registro de falsos problemas.
+    Descartado,
+}
+
+/// Lo que el armazón tiene que hacerle al `SimGpsFeed` al recibir una orden de
+/// reproducción (2.6). Es el resultado de `ReceptorTicks::control`: la decisión
+/// está tomada en el core, y aquí sólo hay tres verbos del feed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EfectoControl {
+    /// Congelar las entregas conservando la cola (el feed ya sabe: `pausar`).
+    PausarFeed,
+    /// Descongelar por donde estaba (`reanudar`).
+    ReanudarFeed,
+    /// Tirar lo pendiente del ritmo viejo y esperar el primero del nuevo
+    /// (`vaciar_pendientes`, que no invalida el fix).
+    VaciarYEsperar,
+    /// Se acabó la emisión: no se toca la cola, lo que entró se reproduce.
+    Parar,
 }
 
 /// El receptor de la tanda: decide la base del anclaje, cuenta los huecos y
@@ -369,7 +796,7 @@ pub enum Entrega {
 /// Lo que queda aquí dentro es todo lo que hay que poder probar sin Qt: la
 /// base, el plan entregado (para traducir el contador del feed a un `n`), los
 /// huecos y el retardo. Nada de sockets ni de señales.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ReceptorTicks {
     /// Último `n` visto: con él se cuenta el hueco y se reconoce la re-emisión.
     ultimo_n: Option<u64>,
@@ -397,11 +824,76 @@ pub struct ReceptorTicks {
     quietos: u32,
     /// Lo que informamos la última vez, para saber si el feed avanzó.
     entregados_informados: u64,
+    /// 2.6: la emisión está congelada por una orden (no es el final: sigue
+    /// informando a 1 Hz, sólo que no avanza).
+    en_pausa: bool,
+    /// 2.6 (D10): el último factor que el diseñador declaró, ×100.
+    factor_x100: u32,
+    /// Colchón del plan **en curso**: todos los ticks de un plan comparten el
+    /// suyo; si no, la mitad saldría con el de 2 s y la otra con el de 400 ms.
+    colchon_plan_ms: i64,
+    /// Colchón que se aplicará al próximo plan: los 2 s del contrato, salvo que
+    /// un control lo pida a 400 ms (D4).
+    colchon_proximo_ms: i64,
+    /// Con un corte pendiente, todo `n` por debajo es del ritmo viejo (D3).
+    espera_desde_n: Option<u64>,
+    /// El re-ancla en curso viene de un control: conserva los huecos (D8).
+    desde_control: bool,
+}
+
+impl Default for ReceptorTicks {
+    /// A mano porque tres campos tienen por defecto un valor que significa algo
+    /// (el colchón del contrato y el factor 1×), y `Default` derivado pondría
+    /// ceros.
+    fn default() -> Self {
+        ReceptorTicks {
+            ultimo_n: None,
+            base_modelo_ms: None,
+            plan: std::collections::VecDeque::new(),
+            plan_olvidados: 0,
+            perdidos: Vec::new(),
+            perdidos_total: 0,
+            retardo_crudo_ms: 0,
+            retardo_medido: false,
+            activo: false,
+            en_cierre: false,
+            quietos: 0,
+            entregados_informados: 0,
+            en_pausa: false,
+            espera_desde_n: None,
+            desde_control: false,
+            // Los tres que significan algo: el colchón del contrato y 1×.
+            factor_x100: 100,
+            colchon_plan_ms: PRE_BUFFER_MS,
+            colchon_proximo_ms: PRE_BUFFER_MS,
+        }
+    }
 }
 
 impl ReceptorTicks {
     pub fn nuevo() -> Self {
         Self::default()
+    }
+
+    /// 2.6: si la emisión está congelada por una orden.
+    pub fn en_pausa(&self) -> bool {
+        self.en_pausa
+    }
+
+    /// 2.6 (D10): factor declarado ×100.
+    pub fn factor_x100(&self) -> u32 {
+        self.factor_x100
+    }
+
+    /// Colchón con el que se están planificando las entregas (400 ms tras un
+    /// control, 2 s en una emisión nacida de «Emitir»).
+    pub fn colchon_plan_ms(&self) -> i64 {
+        self.colchon_plan_ms
+    }
+
+    /// El `n` a partir del cual lo que llegue es del ritmo nuevo.
+    pub fn espera_desde_n(&self) -> Option<u64> {
+        self.espera_desde_n
     }
 
     /// Hay un plan en marcha (el feed tiene cola o la va a tener).
@@ -487,6 +979,16 @@ impl ReceptorTicks {
     pub fn recibir(&mut self, t: &Tick, ahora_ms: i64) -> Result<Entrega, String> {
         t.validar()?;
 
+        // 2.6 (D3): con un corte de ritmo pendiente, todo lo que traiga un `n`
+        // anterior es del ritmo viejo y ya no vale: se tira sin tocar el feed ni
+        // contaminar la medida del retardo con un sellado de otro ritmo.
+        if let Some(d) = self.espera_desde_n {
+            if t.n < d {
+                return Ok(Entrega::Descartado);
+            }
+            self.espera_desde_n = None;
+        }
+
         // Un tick que llega después de `emision_fin` (desorden, o el diseñador
         // volvió a empezar sin mediar «Dejar emitir»): el aviso de fin queda
         // anulado y la emisión vuelve a estar en curso.
@@ -507,18 +1009,7 @@ impl ReceptorTicks {
             None => true,
         };
         if reancla {
-            self.base_modelo_ms = Some(t.t_modelo_ms);
-            self.plan.clear();
-            self.plan_olvidados = 0;
-            // Los huecos son de la emisión, no de la sesión: sin limpiarlos, los
-            // de la tanda anterior viajarían en el progreso de la nueva y un
-            // «0 ticks perdidos» describiría otra emisión.
-            self.perdidos.clear();
-            self.perdidos_total = 0;
-            self.plan.push_back(t.n);
-            self.ultimo_n = Some(t.n);
-            self.activo = true;
-            return Ok(Entrega::Iniciar(t.tanda_feed(t.t_modelo_ms)));
+            return Ok(self.anclar(t));
         }
         let prev = self.ultimo_n.expect("hay plan: ultimo_n está puesto");
         if t.n > prev + 1 {
@@ -537,21 +1028,117 @@ impl ReceptorTicks {
         // Re-anclar es lo que corresponde: `expect` sería un pánico en un slot
         // de Qt que aborta Navius por algo que el propio tipo puede resolver.
         let Some(base) = self.base_modelo_ms else {
-            self.base_modelo_ms = Some(t.t_modelo_ms);
-            self.plan.clear();
-            self.plan_olvidados = 0;
-            // También aquí: los huecos son de la emisión (contrato §4bis), y
-            // este es el segundo camino de re-ancla.
-            self.perdidos.clear();
-            self.perdidos_total = 0;
-            self.plan.push_back(t.n);
-            self.ultimo_n = Some(t.n);
-            self.activo = true;
-            return Ok(Entrega::Iniciar(t.tanda_feed(t.t_modelo_ms)));
+            // También aquí: sin base no hay plan que continuar, y este es el
+            // segundo camino de re-ancla.
+            return Ok(self.anclar(t));
         };
         self.ultimo_n = Some(t.n);
         self.registrar_en_plan(t.n);
-        Ok(Entrega::Anadir(t.tanda_feed(base)))
+        Ok(Entrega::Anadir(t.tanda_feed(base, self.colchon_plan_ms)))
+    }
+
+    /// Arranca un plan en este tick: la base, la ventana del plan y el colchón.
+    ///
+    /// Los huecos son de la emisión, no de la sesión: sin limpiarlos, los de la
+    /// tanda anterior viajarían en el progreso de la nueva y un «0 ticks
+    /// perdidos» describiría otra emisión. **Con un control detrás** (2.6 D8) se
+    /// conservan: el corte lo pidió el humano y los huecos de antes siguen siendo
+    /// de esta emisión.
+    fn anclar(&mut self, t: &Tick) -> Entrega {
+        self.base_modelo_ms = Some(t.t_modelo_ms);
+        self.plan.clear();
+        self.plan_olvidados = 0;
+        if self.desde_control {
+            self.desde_control = false;
+        } else {
+            self.perdidos.clear();
+            self.perdidos_total = 0;
+        }
+        self.colchon_plan_ms = self.colchon_proximo_ms;
+        self.colchon_proximo_ms = PRE_BUFFER_MS;
+        self.plan.push_back(t.n);
+        self.ultimo_n = Some(t.n);
+        self.activo = true;
+        Entrega::Iniciar(t.tanda_feed(t.t_modelo_ms, self.colchon_plan_ms))
+    }
+
+    /// Aplica una orden de reproducción al estado del receptor y dice qué hay que
+    /// hacerle al feed. Es **la misma** `Reproduccion` que el diseñador se aplicó
+    /// a su emisor, así que el gesto no puede interpretarse dos veces.
+    ///
+    /// `ahora_ms` no hace falta decide aquí (el feed pone su reloj al pausar),
+    /// pero forma parte de la firma para que el armazón no tenga que echar mano
+    /// del suyo y la decisión siga siendo del core.
+    pub fn control(
+        &mut self,
+        r: &Reproduccion,
+        _ahora_ms: i64,
+    ) -> Result<EfectoControl, Rechazo> {
+        let op = r.validar()?;
+        if op != Orden::Parar && !self.activo {
+            return Err(Rechazo::nuevo(
+                Reproduccion::M_SIN_EMISION,
+                "no hay emisión en curso que controlar",
+            ));
+        }
+        match op {
+            Orden::Pausar => {
+                if self.en_pausa {
+                    return Err(Rechazo::nuevo(Reproduccion::M_EN_PAUSA, "ya estaba en pausa"));
+                }
+                self.en_pausa = true;
+                Ok(EfectoControl::PausarFeed)
+            }
+            Orden::Reanudar => {
+                if !self.en_pausa {
+                    return Err(Rechazo::nuevo(
+                        Reproduccion::M_NO_EN_PAUSA,
+                        "no había nada en pausa que reanudar",
+                    ));
+                }
+                self.en_pausa = false;
+                Ok(EfectoControl::ReanudarFeed)
+            }
+            Orden::Velocidad => {
+                self.factor_x100 = r.velocidad_x100().unwrap_or(100);
+                self.cortar_plan(r.desde_n.unwrap_or(0));
+                Ok(EfectoControl::VaciarYEsperar)
+            }
+            Orden::Buscar => {
+                // El instante concreto no se mira aquí: el móvil no decide qué tick
+                // va primero, lo manda el diseñador. Aquí se corta el plan y se
+                // espera el `desde_n`. La pausa NO se deshace: mientras el emisor
+                // esté parado no llega nada, y el teléfono tiene que decir lo
+                // mismo que su dueño — deshacerla aquí sería pintar un «en marcha»
+                // sobre un enlace mudo.
+                self.cortar_plan(r.desde_n.unwrap_or(0));
+                Ok(EfectoControl::VaciarYEsperar)
+            }
+            Orden::Parar => {
+                // `stop` es idempotente: un segundo `stop` sobre una emisión ya
+                // cerrada no corta dos veces.
+                if self.informa_aun() {
+                    self.finalizar();
+                }
+                Ok(EfectoControl::Parar)
+            }
+        }
+    }
+
+    /// Tira el plan en curso y queda a la espera del primer tick del ritmo nuevo
+    /// (D3). El feed lo vacía el armazón (`vaciar_pendientes`), que es el único
+    /// que sabe conservar el último fix.
+    fn cortar_plan(&mut self, desde_n: u64) {
+        self.espera_desde_n = Some(desde_n);
+        self.plan.clear();
+        self.plan_olvidados = 0;
+        self.base_modelo_ms = None;
+        // Sin `ultimo_n` el primer tick del ritmo nuevo re-ancla por el camino de
+        // siempre, y el salto de `n` que suponga no se cuenta como pérdida: lo
+        // pidió una orden (D8).
+        self.ultimo_n = None;
+        self.colchon_proximo_ms = PRE_BUFFER_CONTROL_MS;
+        self.desde_control = true;
     }
 
     /// Apunta un `n` recibido en la ventana del plan, soltando lo más viejo.
@@ -574,6 +1161,14 @@ impl ReceptorTicks {
         self.plan.clear();
         self.plan_olvidados = 0;
         self.base_modelo_ms = None;
+        // El estado del reproduce tampoco sobrevive a la emisión: la siguiente
+        // nace a 1× y sin pausa, igual que `EmisorTicks::nuevo`.
+        self.en_pausa = false;
+        self.factor_x100 = 100;
+        self.espera_desde_n = None;
+        self.desde_control = false;
+        self.colchon_plan_ms = PRE_BUFFER_MS;
+        self.colchon_proximo_ms = PRE_BUFFER_MS;
         // `ultimo_n` y los huecos se conservan: si el enlace vuelve y el emisor
         // re-emite desde un `n` menor, la re-ancla se reconoce sola.
     }
@@ -634,6 +1229,8 @@ impl ReceptorTicks {
             reloj_offset_ms: desfase_ms.unwrap_or(0),
             ticks_perdidos: self.perdidos.clone(),
             perdidos_total: self.perdidos_total,
+            en_pausa: self.en_pausa,
+            factor_x100: self.factor_x100,
         }
     }
 }
@@ -681,6 +1278,7 @@ impl EmisionFin {
 mod pruebas {
     use super::*;
     use crate::enlace::canal::emision::{ColaEmision, ErrorEmision, Pendiente, TOPE_TICK};
+    use crate::enlace::canal::mensajes::Mensaje;
     use crate::enlace::canal::quadro::{encuadrar, Canal, TipoCtl};
 
     /// Tanda a 1 Hz desde `t0` (instantes de modelo), como la traza del
@@ -1063,6 +1661,7 @@ mod pruebas {
                 };
                 match receptor.recibir(&t, ahora).expect("tick entregable") {
                     Entrega::Iniciar(_) | Entrega::Anadir(_) => entregas += 1,
+                    Entrega::Descartado => panic!("sin controles, nada se descarta"),
                 }
             }
             ahora += 1_000;
@@ -1298,5 +1897,338 @@ mod pruebas {
             assert!(v[0].get(clave).is_some(), "falta {clave} en {s}");
         }
         assert_eq!(v[0]["n"], 3);
+    }
+
+    // ── 2.6: el control de la reproducción ───────────────────────────────
+
+    /// Emisor con el que se puede jugar: diez ticks a 1 Hz desde el instante 0.
+    fn emisor(n: usize) -> EmisorTicks {
+        EmisorTicks::nuevo(tanda(0, n), 0)
+    }
+
+    /// Fila «pause con cola llena» y «resume»: las dos puntas se congelan. Al
+    /// reanudar no sale una ráfaga con lo que venció durante la pausa, y el
+    /// espaciado sigue siendo el del modelo (D2).
+    #[test]
+    fn la_pausa_congela_el_emisor_y_reanudar_continua_sin_rafaga() {
+        let mut e = emisor(10);
+        assert_eq!(e.vencer(0, 0).len(), 1, "el tick 0 sale en su instante");
+        assert_eq!(e.desde_n(), 1, "el siguiente es el 1");
+        assert!(e.pausar(500));
+        // Diez segundos parado: no sale nada, ni ahora ni más tarde.
+        for ahora in [1_000, 5_000, 10_000] {
+            assert!(e.vencer(ahora, ahora).is_empty(), "en pausa no sale nada");
+        }
+        assert!(!e.pausar(600), "ya estaba en pausa");
+        assert!(e.reanudar(10_000));
+        assert!(!e.reanudar(10_000), "reanudar sin pausa no inventa nada");
+        // El tick 1 estaba previsto en 1_000; la ancla corrió 9_500 → toca a
+        // 10_500. Ni antes (no se adelanta) ni en bloque (no se agrupa ni se
+        // dispara).
+        assert!(e.vencer(10_000, 10_000).is_empty());
+        let salio = e.vencer(10_500, 10_500);
+        assert_eq!(salio.len(), 1);
+        assert_eq!(salio[0].n, 1);
+        assert_eq!(e.vencer(11_500, 11_500)[0].n, 2, "el ritmo sigue a 1 Hz");
+    }
+
+    /// Un control aplicado *durante* la pausa mueve la ancla, y el contador de la
+    /// pausa se pone en ese instante: si no, al reanudar se sumaría el rato
+    /// parado de antes y el primer tick del ritmo nuevo saldría con ese retraso
+    /// encima — un `2×` que sale tarde es un `2×` roto.
+    #[test]
+    fn un_control_durante_la_pausa_no_se_compra_el_reloj() {
+        let mut e = emisor(10);
+        e.pausar(0);
+        e.velocidad(200, 700_000); // doce minutos parado y un cambio de ritmo en medio
+        e.reanudar(720_000);
+        assert_eq!(e.vencer(720_000, 720_000).len(), 1, "el primer tick sale al reanudar");
+        assert_eq!(e.plazo_emision_ms(1), Some(720_500), "y el ritmo nuevo cuenta desde ahí");
+        // Igual con un salto: el cursor se mueve en pausa y al reanudar manda él.
+        let mut f = emisor(10);
+        f.ir_a_ms(5_000, 0).expect("dentro");
+        f.pausar(10);
+        f.ir_a_ms(1_000, 300_000).expect("dentro");
+        f.reanudar(400_000);
+        assert_eq!(f.vencer(400_000, 400_000)[0].n, 1, "el salto pedido en pausa manda");
+    }
+
+    /// Un `speed` o un `seek` con la emisión congelada no la descongela: mientras
+    /// el emisor no suelte ticks, el teléfono tiene que decir «en pausa» — lo
+    /// mismo que su dueño. Deshacerla aquí pintaría un «en marcha» sobre un enlace
+    /// mudo.
+    #[test]
+    fn cortar_el_plan_no_deshace_la_pausa() {
+        let mut r = ReceptorTicks::nuevo();
+        r.recibir(&Tick::nuevo(0, 0, 40.0, -3.7, 36.0, 4.0, true), 0).unwrap();
+        r.control(&Reproduccion::pausar(1), 10).unwrap();
+        r.control(&Reproduccion::velocidad(200, 1), 20).unwrap();
+        assert!(r.en_pausa(), "la pausa la manda el emisor, no un corte de plan");
+        assert_eq!(r.progreso("s", 0, None).factor_x100, 200, "el ritmo nuevo sí se apunta");
+    }
+
+    /// Fila «speed 2»: el espaciado se divide y la velocidad declarada se
+    /// multiplica (FR-21), porque la misma distancia en la mitad de tiempo es el
+    /// doble de velocidad.
+    #[test]
+    fn la_velocidad_nueva_divide_el_espaciado_y_reescala_lo_que_sale() {
+        let mut e = emisor(10);
+        assert_eq!(e.vencer(0, 0)[0].spd_ms, 10.0, "36 km/h = 10 m/s");
+        e.velocidad(200, 1_000);
+        let a_1000 = e.vencer(1_000, 1_000);
+        assert_eq!(a_1000.len(), 1, "el tick 1 sale al cambiar el ritmo");
+        assert_eq!(a_1000[0].n, 1);
+        assert_eq!(a_1000[0].spd_ms, 20.0, "a 2× la velocidad declarada se duplica");
+        assert!(e.vencer(1_200, 1_200).is_empty(), "el 2 aún no toca");
+        let despues = e.vencer(1_500, 1_500);
+        assert_eq!(despues[0].n, 2, "espaciado de 500 ms: la mitad");
+        assert_eq!(despues[0].spd_ms, 20.0);
+        // Y a 1,5× el redondeo no se acumula: cada plazo se mide desde el ancla,
+        // no sumando el anterior (eso derivaría 0,33 ms por tick, tres segundos
+        // cada dos horas de traza).
+        let mut f = emisor(10);
+        f.velocidad(150, 0);
+        let plazos: Vec<i64> = (0..6).map(|i| f.plazo_emision_ms(i).unwrap()).collect();
+        assert_eq!(plazos, vec![0, 666, 1_333, 2_000, 2_666, 3_333], "sin arrastre del resto");
+    }
+
+    /// AC «ningún control modifica el contenido ya generado»: lo que se reescala
+    /// es la copia que sale. Volver al principio a 1× tiene que dar el tick
+    /// original, no uno con la velocidad de hace un rato multiplicada.
+    #[test]
+    fn un_control_no_toca_lo_generado() {
+        let originales = tanda(0, 6);
+        let mut e = EmisorTicks::nuevo(originales.clone(), 0);
+        let mut vistos = Vec::new();
+        e.velocidad(200, 0);
+        for ahora in [0, 500, 1_000, 1_500, 2_000, 2_500, 3_000] {
+            vistos.extend(e.vencer(ahora, ahora));
+        }
+        assert!(vistos.len() >= 4, "a 2× salen más de cuatro");
+        assert!(vistos.iter().all(|t| t.spd_ms == 20.0));
+        // Se vuelve al principio a 1× y el tick 0 es el de la traza, bit a bit.
+        e.velocidad(100, 3_000);
+        e.ir_a_ms(0, 3_000).expect("el principio siempre está dentro");
+        let t0 = &e.vencer(3_000, 3_000)[0];
+        assert_eq!(t0.spd_ms, originales[0].spd_ms, "la velocidad guardada no se tocó");
+        assert_eq!(t0.lat, originales[0].lat);
+        assert_eq!(t0.lon, originales[0].lon);
+        assert_eq!(t0.t_modelo_ms, originales[0].t_modelo_ms);
+        assert_eq!(t0.acc_m, originales[0].acc_m, "la precisión no depende del ritmo");
+    }
+
+    /// Filas «seek atrás» y «seek adelante»: se entrega el tick del punto y
+    /// fuera de la traza no se mueve nada.
+    #[test]
+    fn el_seek_va_al_tick_del_punto_y_no_sal_de_la_traza() {
+        let mut e = emisor(20);
+        assert_eq!(e.duracion_ms(), 19_000, "20 ticks a 1 Hz");
+        assert_eq!(e.ir_a_ms(15_000, 1_000), Ok(15), "15 s dentro = el tick 15");
+        let salio = e.vencer(1_000, 1_000);
+        assert_eq!(salio[0].n, 15);
+        assert_eq!(salio[0].t_modelo_ms, 15_000, "con el instante del modelo pedido");
+        assert_eq!(e.ir_a_ms(3_000, 2_000), Ok(3), "y hacia atrás igual");
+        assert_eq!(e.vencer(2_000, 2_000)[0].n, 3);
+        assert_eq!(e.ir_a_ms(19_000, 2_000), Ok(19), "el último instante es alcanzable");
+        for fuera in [-1, 19_001, 9_999_999] {
+            let antes = e.desde_n();
+            let r = e.ir_a_ms(fuera, 3_000);
+            assert_eq!(r.err().map(|e| e.motivo), Some(Reproduccion::M_RANGO), "{fuera} fuera");
+            assert_eq!(e.desde_n(), antes, "fuera de rango no mueve el cursor");
+        }
+        assert!(EmisorTicks::default().ir_a_ms(0, 0).is_err(), "sin tanda no hay a dónde ir");
+        // Y el deslizador sabe dónde está: la posición se lee en la MISMA escala a
+        // la que se manda (0…duración), no en el reloj absoluto del modelo. Fuera de
+        // rango no la mueve, y sin tanda no hay posición.
+        assert_eq!(e.t_cursor_ms(), 19_000, "el cursor sigue en el último punto pedido");
+        e.ir_a_ms(4_000, 4_000).expect("dentro");
+        assert_eq!(e.t_cursor_ms(), 4_000);
+        assert_eq!(EmisorTicks::default().t_cursor_ms(), 0, "sin tanda, sin posición");
+    }
+
+    /// Fila «el ctl se adelanta a los ticks en vuelo»: con el corte pendiente, lo
+    /// que traiga un `n` anterior se tira sin tocar el feed, y el primero del
+    /// ritmo nuevo arranca un plan con el colchón de control (D3, D4).
+    #[test]
+    fn el_control_llega_antes_que_los_ticks_del_ritmo_viejo() {
+        let mut r = ReceptorTicks::nuevo();
+        let mut ahora = 0i64;
+        for i in 0..5u64 {
+            let t = Tick::nuevo(i, 1_000 + (i as i64) * 100, 40.0, -3.7, 36.0, 4.0, true);
+            r.recibir(&t, ahora).expect("entregable");
+            ahora += 100;
+        }
+        assert_eq!(r.colchon_plan_ms(), PRE_BUFFER_MS, "el plan de «Emitir» usa los 2 s");
+        let efecto = r
+            .control(&Reproduccion::velocidad(200, 5), ahora)
+            .expect("el teléfono acepta el 2×");
+        assert_eq!(efecto, EfectoControl::VaciarYEsperar);
+        assert_eq!(r.espera_desde_n(), Some(5));
+        assert_eq!(r.factor_x100(), 200);
+        // El tick 4 ya iba en vuelo: del ritmo viejo, se tira.
+        let viejo = Tick::nuevo(4, 1_400, 40.0, -3.7, 36.0, 4.0, true);
+        assert_eq!(r.recibir(&viejo, ahora).unwrap(), Entrega::Descartado);
+        // El 5 es el primero nuevo: plan nuevo, con colchón de control.
+        let nuevo = Tick::nuevo(5, 1_500, 40.0, -3.7, 72.0, 4.0, true);
+        let Entrega::Iniciar(carga) = r.recibir(&nuevo, ahora).unwrap() else {
+            panic!("el primer tick del ritmo nuevo tiene que re-anclar");
+        };
+        assert!(carga.contains("\"t_ms\":400"), "colchón de 400 ms, no 2 s: {carga}");
+        assert_eq!(r.colchon_plan_ms(), PRE_BUFFER_CONTROL_MS);
+        assert_eq!(r.perdidos_total(), 0, "lo tirado por una orden no es pérdida");
+        // El siguiente ya es `Anadir`, y mantiene el colchón del plan: si no, la
+        // mitad de la tanda iría a un ritmo y la otra a otro.
+        let t6 = Tick::nuevo(6, 1_550, 40.0, -3.7, 72.0, 4.0, true);
+        let Entrega::Anadir(c6) = r.recibir(&t6, ahora).unwrap() else {
+            panic!("el 6 continúa el plan");
+        };
+        assert!(c6.contains("\"t_ms\":450"), "400 de colchón + 50 de modelo: {c6}");
+        // Y el próximo plan vuelve a los 2 s del contrato: el colchón corto es de
+        // un control, no un ajuste permanente.
+        r.parar();
+        let Entrega::Iniciar(c0) = r
+            .recibir(&Tick::nuevo(0, 0, 40.0, -3.7, 36.0, 4.0, true), 0)
+            .unwrap()
+        else {
+            panic!("sin plan: a empezar uno nuevo");
+        };
+        assert!(c0.contains("\"t_ms\":2000"), "de vuelta a los 2 s: {c0}");
+    }
+
+    /// D8: un corte por control no borra los huecos contados antes. Si los
+    /// borrara, el «0 ticks perdidos» de después describiría otra emisión.
+    #[test]
+    fn un_corte_por_control_conserva_los_huecos_de_antes() {
+        let mut r = ReceptorTicks::nuevo();
+        r.recibir(&Tick::nuevo(0, 0, 40.0, -3.7, 36.0, 4.0, true), 0).unwrap();
+        // Salta del 0 al 5: cuatro ticks que no llegaron.
+        r.recibir(&Tick::nuevo(5, 500, 40.0, -3.7, 36.0, 4.0, true), 500).unwrap();
+        assert_eq!(r.perdidos_total(), 4);
+        assert_eq!(r.perdidos(), &[1, 2, 3, 4]);
+        r.control(&Reproduccion::buscar_ms(8_000, 10), 600).expect("seek dentro");
+        r.recibir(&Tick::nuevo(10, 8_000, 40.0, -3.7, 36.0, 4.0, true), 700).unwrap();
+        assert_eq!(r.perdidos_total(), 4, "el seek no limpia la cuenta");
+        assert_eq!(r.perdidos(), &[1, 2, 3, 4]);
+        // Un hueco DETRAS del seek sí se sigue contando.
+        r.recibir(&Tick::nuevo(13, 8_300, 40.0, -3.7, 36.0, 4.0, true), 800).unwrap();
+        assert_eq!(r.perdidos_total(), 6);
+    }
+
+    /// Filas «pause sin emisión», «ya en pausa» y «no en pausa»: rechazo
+    /// semántico, con motivo legible, y el estado se queda como estaba (D9).
+    #[test]
+    fn las_ordenes_sin_emision_o_repuestas_se_rechazan_sin_cerrar() {
+        let mut r = ReceptorTicks::nuevo();
+        let sin = r.control(&Reproduccion::pausar(0), 0).err().unwrap();
+        assert_eq!(sin.motivo, Reproduccion::M_SIN_EMISION);
+        // Con emisión en curso: pausa y reanudar normales, y sus dos abuso.
+        r.recibir(&Tick::nuevo(0, 0, 40.0, -3.7, 36.0, 4.0, true), 0).unwrap();
+        assert_eq!(r.control(&Reproduccion::pausar(1), 10).unwrap(), EfectoControl::PausarFeed);
+        assert!(r.en_pausa());
+        assert_eq!(
+            r.control(&Reproduccion::pausar(1), 20).err().unwrap().motivo,
+            Reproduccion::M_EN_PAUSA
+        );
+        assert_eq!(r.control(&Reproduccion::reanudar(1), 30).unwrap(), EfectoControl::ReanudarFeed);
+        assert!(!r.en_pausa());
+        assert_eq!(
+            r.control(&Reproduccion::reanudar(1), 40).err().unwrap().motivo,
+            Reproduccion::M_NO_EN_PAUSA
+        );
+        // `stop` idempotente: un segundo stop no corta dos veces.
+        assert_eq!(r.control(&Reproduccion::parar(2), 50).unwrap(), EfectoControl::Parar);
+        assert_eq!(r.control(&Reproduccion::parar(2), 60).unwrap(), EfectoControl::Parar);
+        // Y la pausa no es el final: hay que seguir informando a 1 Hz.
+        let mut s = ReceptorTicks::nuevo();
+        s.recibir(&Tick::nuevo(0, 0, 40.0, -3.7, 36.0, 4.0, true), 0).unwrap();
+        s.control(&Reproduccion::pausar(1), 10).unwrap();
+        assert!(s.informa_aun(), "en pausa se sigue informando");
+        assert!(s.siguiente_informe(0), "a 1 Hz, igual que en marcha");
+    }
+
+    /// El contrato escribe `{op, v?, s_m?, t_ms?}`. Todo lo que no sea una orden
+    /// aplicable tiene su motivo estable, y `stop` no necesita `desde_n`.
+    #[test]
+    fn la_orden_se_escribe_como_dic_el_contrato() {
+        let s = Mensaje::Reproduccion(Reproduccion::velocidad(150, 77)).sobre();
+        let carga = String::from_utf8(s.carga.clone()).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&carga).unwrap();
+        assert_eq!(v["op"], "speed");
+        assert_eq!(v["v"], 1.5);
+        assert_eq!(v["desde_n"], 77);
+        assert_eq!(s.canal, Canal::Ctl);
+        assert_eq!(s.tipo, TipoCtl::Reproduccion);
+        let ida = Mensaje::analizar(TipoCtl::Reproduccion, &s.carga).unwrap();
+        assert_eq!(ida, Mensaje::Reproduccion(Reproduccion::velocidad(150, 77)));
+        // Un `seek` normal, y el mismo sin `t_ms` pero con `s_m` (D6).
+        let buscar = Reproduccion::buscar_ms(4_500, 9);
+        assert_eq!(buscar.validar(), Ok(Orden::Buscar));
+        let por_distancia = Reproduccion {
+            op: "seek".into(),
+            v: None,
+            s_m: Some(312.5),
+            t_ms: None,
+            desde_n: Some(9),
+        };
+        assert_eq!(
+            por_distancia.validar().err().unwrap().motivo,
+            Reproduccion::M_SEEK_SIN_TIEMPO
+        );
+        // Lo que no es aplicable, con su motivo por delante.
+        let casos: Vec<(Reproduccion, &'static str)> = vec![
+            (Reproduccion { op: "vamos".into(), v: None, s_m: None, t_ms: None, desde_n: None },
+             Reproduccion::M_ORDEN),
+            (Reproduccion { op: "speed".into(), v: Some(7.0), s_m: None, t_ms: None, desde_n: Some(1) },
+             Reproduccion::M_VELOCIDAD),
+            (Reproduccion { op: "speed".into(), v: None, s_m: None, t_ms: None, desde_n: Some(1) },
+             Reproduccion::M_VELOCIDAD),
+            (Reproduccion { op: "speed".into(), v: Some(2.0), s_m: None, t_ms: None, desde_n: None },
+             Reproduccion::M_FALTA_DESDE_N),
+            (Reproduccion { op: "seek".into(), v: None, s_m: None, t_ms: None, desde_n: Some(1) },
+             Reproduccion::M_RANGO),
+        ];
+        for (r, motivo) in casos {
+            let e = r.validar().err().unwrap_or_else(|| panic!("{r:?} tenía que rechazarse"));
+            assert_eq!(e.motivo, motivo, "{r:?} se rechazó por «{}»", e.motivo);
+        }
+        // Un factor escrito como 1,5 o 2 entra; un `pause` no necesita nada.
+        assert_eq!(Reproduccion::velocidad(100, 0).validar(), Ok(Orden::Velocidad));
+        assert_eq!(Reproduccion::velocidad(200, 0).validar(), Ok(Orden::Velocidad));
+        assert_eq!(Reproduccion::pausar(3).validar(), Ok(Orden::Pausar));
+        assert_eq!(Reproduccion::parar(0).validar(), Ok(Orden::Parar));
+    }
+
+    /// D10: el estado del reproduce viaja en el `session_progress`, para que las
+    /// dos pantallas digan lo mismo sin adivinarlo.
+    #[test]
+    fn el_progreso_cuenta_la_pausa_y_el_factor() {
+        let mut r = ReceptorTicks::nuevo();
+        let p = r.progreso("s", 0, None);
+        assert!(!p.en_pausa);
+        assert_eq!(p.factor_x100, 100);
+        r.recibir(&Tick::nuevo(0, 0, 40.0, -3.7, 36.0, 4.0, true), 0).unwrap();
+        r.control(&Reproduccion::velocidad(150, 1), 0).unwrap();
+        let p = r.progreso("s", 0, None);
+        assert_eq!(p.factor_x100, 150, "el 1,5× llega al diseñador");
+        r.control(&Reproduccion::pausar(1), 10).unwrap();
+        assert!(r.progreso("s", 0, None).en_pausa);
+        // Y la carga JSON lleva las claves, para que un cliente nuevo las lea.
+        let carga = serde_json::to_string(&r.progreso("s", 0, None)).unwrap();
+        assert!(carga.contains("\"en_pausa\":true") && carga.contains("\"factor_x100\":150"), "{carga}");
+        // Un progreso de un teléfono anterior a 2.6: sin claves, 1× y sin pausa.
+        let viejo: ProgresoSesion =
+            serde_json::from_str(r#"{"sesion_id":"s","n_entregado":-1,"entregados":0,
+                "retardo_emision_ms":-1,"reloj_offset_ms":0}"#).unwrap();
+        assert!(!viejo.en_pausa);
+        assert_eq!(viejo.factor_x100, 0, "0 es «no lo dijo», no «es 1×»");
+        // El estado del ritmo tampoco sobrevive a la emisión.
+        let mut n = ReceptorTicks::nuevo();
+        n.recibir(&Tick::nuevo(0, 0, 40.0, -3.7, 36.0, 4.0, true), 0).unwrap();
+        n.control(&Reproduccion::velocidad(200, 1), 0).unwrap();
+        n.control(&Reproduccion::pausar(1), 0).unwrap();
+        n.parar();
+        assert!(!n.en_pausa());
+        assert_eq!(n.factor_x100(), 100, "la siguiente emisión nace a 1×");
+        assert_eq!(n.espera_desde_n(), None);
     }
 }

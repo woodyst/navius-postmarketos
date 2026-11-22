@@ -265,6 +265,19 @@ impl ColaTicks {
         self.remanente_ms = 0;
     }
 
+    /// 2.6 (`speed`, `seek`): se tira lo que no se ha entregado y el plan queda
+    /// vivo. Lo ya entregado no se toca, y su cuenta tampoco: `entregados` es lo
+    /// que el diseñador está leyendo ahora mismo.
+    ///
+    /// No es `detener()`: cambiar de ritmo o saltar de punto no desconecta el GPS,
+    /// y el último fix tiene que seguir en pie. Con la cola vacía el feed se
+    /// declara `pausado_por_cola`, que es exactamente lo que diría un receptor real
+    /// mientras no le llega nada nuevo.
+    fn vaciar_pendientes(&mut self) {
+        self.ticks.truncate(self.cursor);
+        self.remanente_ms = 0;
+    }
+
     fn detener(&mut self) {
         self.activo = false;
         self.pausado = false;
@@ -328,6 +341,9 @@ pub struct SimGpsFeed {
     pub entregados: qt_property!(i32; NOTIFY estado_changed),
     // Cierre de la puerta pedido durante una entrega (ver `detener`/`bombear_con`).
     parar_pendiente: bool,
+    /// Vaciado pendiente por el mismo motivo (2.6): la orden llega desde el canal y
+    /// una señal del propio feed puede devolver la llamada al mismo método.
+    vaciar_pendiente: bool,
     estado_changed:       qt_signal!(),
 
     // ── Métodos (operaciones, no propiedades) ──────────────────────────────
@@ -393,6 +409,17 @@ pub struct SimGpsFeed {
             return;
         }
         self.detener_con_invalidacion();
+    }),
+
+    /// Tira lo pendiente **sin** invalidar el fix (2.6: una orden `speed` o `seek`
+    /// del diseñador). Se encola si cae dentro de una entrega, igual que `detener`.
+    pub vaciar_pendientes: qt_method!(fn vaciar_pendientes(&mut self) {
+        if self.bombeando {
+            self.vaciar_pendiente = true;
+            return;
+        }
+        let ahora = reloj_ms();
+        self.vaciar_con(ahora);
     }),
 
     /// Envoltorio para QML de la parsera pura de `source_set` (historia 2.2):
@@ -482,6 +509,18 @@ impl SimGpsFeed {
         self.pos_has_fix   = t.has_fix;
     }
 
+    /// Cuerpo de `vaciar_pendientes()`, invocable con `&mut` libre. Autocurativo
+    /// con la bandera, igual que `detener_con_invalidacion`: si se re-entra desde
+    /// las señales que emite, no puede quedar clavada y vaciar el feed para siempre.
+    fn vaciar_con(&mut self, ahora: i64) {
+        self.vaciar_pendiente = false;
+        self.cola.vaciar_pendientes();
+        self.sincronizar_estado();
+        // Sin pendientes no hay plazo: `reprogramar` para el temporizador, que es
+        // lo que deja el teléfono en reposo hasta que llegue el plan nuevo.
+        self.reprogramar(ahora);
+    }
+
     /// Cuerpo de `detener()`, invocable con `&mut` libre (fuera de una entrega
     /// o al fin del lote, ver `bombear_con`). Autocurativo: limpia
     /// `parar_pendiente` aunque se re-entre desde las señales que emite, para
@@ -562,6 +601,13 @@ impl SimGpsFeed {
             return;
         }
         self.bombeando = false;
+        // Vaciado pedido durante la entrega: se ejecuta ya, con `&mut` libre.
+        // Perderlo dejaría el móvil reproduciendo el ritmo viejo que el diseñador
+        // acaba de cortar, que es justo lo que la orden decía que no pasara.
+        if self.vaciar_pendiente {
+            self.vaciar_con(reloj_ms());
+            return;
+        }
         self.sincronizar_estado();
         // Releer el reloj: la entrega del lote es síncrona y puede haber
         // costado milisegundos; rearma con el instante viejo atrasaría el feed
@@ -1041,6 +1087,45 @@ mod pruebas {
         assert_eq!(d[0].lat, 3.0);
         assert_eq!(c.pendientes(), 0);
         assert!(c.pausado_por_cola());
+    }
+
+    /// 2.6 (`speed`, `seek`): se tira lo pendiente, no lo entregado. El plan sigue
+    /// vivo y la cola vacía se declara como está: un receptor real sin datos nuevos
+    /// dice eso, no «sin fix».
+    #[test]
+    fn vaciar_pendientes_deja_lo_entregado_y_el_plan_vivo() {
+        let mut c = ColaTicks::default();
+        c.cargar(vec![tick(0, 1.0), tick(1000, 2.0), tick(2000, 3.0), tick(3000, 4.0)], 0);
+        c.iniciar(0);
+        assert_eq!(c.bombear(1000).len(), 2, "salen el 0 y el 1");
+        c.vaciar_pendientes();
+        assert_eq!(c.pendientes(), 0, "lo que quedaba (2 y 3) se tiró");
+        assert_eq!(c.entregados, 2, "la cuenta de lo entregado no se toca");
+        assert!(c.activo, "el plan sigue en marcha: no es un `detener()`");
+        assert!(c.pausado_por_cola(), "y se declara cola vacía, que es la verdad");
+        assert_eq!(c.bombear(9_000).len(), 0, "no reaparece nada de lo tirado");
+        // El plan nuevo entra encima sin reordenar lo de antes.
+        c.encolar(vec![tick(0, 9.0), tick(500, 9.5)]);
+        assert_eq!(c.bombear(0)[0].lat, 9.0);
+        assert_eq!(c.entregados, 3, "la cuenta sigue contando");
+    }
+
+    /// El vaciado puede pedirce dentro de una entrega (una señal del propio feed
+    /// devuelve la llamada al método): se encola y se ejecuta al acabar el lote, no
+    /// se pierde — perderlo dejaría el móvil reproduciendo el ritmo que acaban de
+    /// cortar.
+    #[test]
+    fn vaciar_pendientes_se_encola_si_cae_dentro_de_una_entrega() {
+        let mut c = ColaTicks::default();
+        c.cargar(vec![tick(0, 1.0), tick(1000, 2.0)], 0);
+        c.iniciar(0);
+        c.pausar(0);
+        assert_eq!(c.plazo_actual(), None, "en pausa no hay plazo");
+        c.reanudar(500);
+        assert_eq!(c.plazo_actual(), Some(500), "el plazo se corre, no se pierde");
+        c.vaciar_pendientes();
+        assert_eq!(c.plazo_actual(), None, "vacío: nada que planificar");
+        assert!(c.activo && !c.pausado, "el vaciar no congela ni para");
     }
 
     #[test]

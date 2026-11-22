@@ -239,6 +239,19 @@ ApplicationWindow {
         function onEmision_cortada() {
             simFeed.cargar_ticks("[]")
         }
+        // 2.6: una orden de reproduce del diseñador. El canal ya decidió el efecto
+        // (`ReceptorTicks::control`); aquí sólo está el verbo del feed. Ninguna de
+        // las tres llama a `detener()`: cambiar de ritmo o saltar de punto no
+        // desconecta el GPS, y el último fix tiene que seguir en pie.
+        function onControl_reproduccion(accion) {
+            if (accion === "pausar") {
+                simFeed.pausar()
+            } else if (accion === "reanudar") {
+                simFeed.reanudar()
+            } else if (accion === "vaciar") {
+                simFeed.vaciar_pendientes()
+            }
+        }
     }
     // Contador plano de control del feed de vuelta al canal (D5): es lo único
     // que sabe cuántos ticks salieron de verdad por el puerto, y viaja al

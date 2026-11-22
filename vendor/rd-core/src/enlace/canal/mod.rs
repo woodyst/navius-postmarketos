@@ -25,10 +25,10 @@ pub use emision::{
 };
 pub use mensajes::{CodigoError, Entrada, Mensaje, Relleno, RespuestaReloj, Sobre, SondaReloj};
 pub use streaming::{
-    EmisionFin, EmisorTicks, Entrega, ProgresoSesion, ReceptorTicks, Tick as TickCanal,
-    INFORMES_QUIETO, MAX_PERDIDOS_LISTA, MAX_PLAN_ENTREGAS, PRE_BUFFER_MS, PROGRESO_CADA_MS,
-    RETARDO_SIN_MEDIR,
-    VENCER_MAX_POR_LATIDO,
+    EfectoControl, EmisionFin, EmisorTicks, Entrega, Orden, ProgresoSesion, Rechazo,
+    ReceptorTicks, Reproduccion, Tick as TickCanal, INFORMES_QUIETO, MAX_PERDIDOS_LISTA,
+    MAX_PLAN_ENTREGAS, PRE_BUFFER_CONTROL_MS, PRE_BUFFER_MS, PROGRESO_CADA_MS, RETARDO_SIN_MEDIR,
+    VELOCIDADES_X100, VENCER_MAX_POR_LATIDO,
 };
 pub use pares::{AlmacenPares, CargaAlmacen, Par};
 pub use quadro::{

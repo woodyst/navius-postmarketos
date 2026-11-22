@@ -30,8 +30,8 @@ use rd_core::enlace::canal::{
 use rd_core::enlace::canal::clave::pin_seis_digitos;
 use rd_core::enlace::canal::mensajes::{ErrorCtl, EstadoDispositivo, Hello, Relleno};
 use rd_core::enlace::canal::streaming::{
-    EmisionFin, Entrega as EntregaFeed, ProgresoSesion, ReceptorTicks, RETARDO_SIN_MEDIR,
-    PROGRESO_CADA_MS,
+    EfectoControl, EmisionFin, Entrega as EntregaFeed, ProgresoSesion, Rechazo, ReceptorTicks,
+    Reproduccion, RETARDO_SIN_MEDIR, PROGRESO_CADA_MS,
 };
 use rd_core::enlace::canal::TROZO_MAX;
 use rd_core::enlace::canal::rechazo;
@@ -650,8 +650,16 @@ fn texto_emision(cabecera: &str, p: &ProgresoSesion) -> String {
     };
     // Ni una suma ni una comparación de `n` aquí (D4: eso es de rd-core); lo que
     // se pinta es el contador del feed tal cual.
+    // 2.6: el estado del reproduce se pinta tal cual lo informó el emisor. Un
+    // teléfono anterior a 2.6 manda `factor_x100` ausente (`0`), y eso no es un
+    // «1×» medido: se dice el ritmo sólo cuando lo declaró.
+    let pausa = if p.en_pausa { " · en pausa" } else { "" };
+    let ritmo = match p.factor_x100 {
+        0 | 100 => String::new(),
+        x => format!(" · ritmo {},{}×", x / 100, (x % 100) / 10),
+    };
     format!(
-        "{cabecera} · {} ticks entregados · {retardo} · {huecos}",
+        "{cabecera} · {} ticks entregados · {retardo} · {huecos}{pausa}{ritmo}",
         p.entregados
     )
 }
@@ -734,6 +742,10 @@ pub struct SimCanalQObj {
     /// `detener()`, que invalidaría el puerto y se llevaría por delante el
     /// último fix.
     pub emision_cortada: qt_signal!(),
+    /// 2.6: el diseñador mandó una orden de reproduce y el receptor ya decidió qué
+    /// toca hacer con el feed. `Main.qml` es el único cable entre los dos (D5):
+    /// `pausar`, `reanudar` o `vaciar_pendientes`. `parar` no emite nada.
+    pub control_reproduccion: qt_signal!(accion: QString),
 
     // ── estado interno (no publicado) ──────────────────────────────────────
     /// Todo el estado del protocolo. Un solo hilo (AD-10): el de QML.
@@ -1874,6 +1886,10 @@ impl SimCanalQObj {
             self.on_emision_fin(id, fin.clone());
             return;
         }
+        if let Mensaje::Reproduccion(orden) = &msg.mensaje {
+            self.on_control(id, orden.clone());
+            return;
+        }
         self.tratar(id, msg);
     }
 
@@ -1924,6 +1940,77 @@ impl SimCanalQObj {
                 self.estado_changed();
             }
             Some(Ok(EntregaFeed::Anadir(tanda))) => self.ticks_llegados(QString::from(tanda)),
+            // Tick del ritmo viejo que llegó después del `ctl` que lo cortó (2.6
+            // D3): el receptor ya decidió tirarlo por su `n`. No se toca el feed, y
+            // no se registra: es el caso normal cuando el `ctl` se adelanta, y cada
+            // línea por tick sería llenar la bitácora de algo que no es un problema.
+            Some(Ok(EntregaFeed::Descartado)) => {}
+        }
+    }
+
+    /// Una orden de reproduce (2.6). La decisión es de `ReceptorTicks` (AD-14);
+    /// aquí sólo se traduce el efecto al feed y se contesta el rechazo.
+    ///
+    /// El `ctl` viaja por delante del `tick`, así que puede llegar antes que los
+    /// ticks del ritmo viejo: el receptor los tira por su `n`
+    /// (`Entrega::Descartado`), no este armazón a ojo.
+    fn on_control(&mut self, id: u64, orden: Reproduccion) {
+        let efecto = {
+            let mut e = self.estado.borrow_mut();
+            let Some(con) = e.conexiones.get_mut(&id) else { return };
+            if con.rol.sesion().is_none() {
+                Err(Rechazo::nuevo(
+                    Reproduccion::M_SIN_EMISION,
+                    "sin sesión no hay emisión que gobernar",
+                ))
+            } else {
+                let r = con.receptor.control(&orden, ahora_ms());
+                if r.is_ok() {
+                    // El siguiente informe no espera al segundo que toca: se suelta
+                    // en el próximo latido (≤10 ms). El diseñador mide con ese
+                    // informe cuánto tardó la orden en aplicarse, y con el ritmo de
+                    // 1 Hz la medida sería «hasta un segundo» siempre.
+                    con.progreso_en_ms = 0;
+                }
+                r
+            }
+        };
+        match efecto {
+            Err(re) => {
+                // Rechazo **semántico**: la sesión sigue viva. Contestarlo con
+                // `protocolo` cerraría el canal por una orden mal escrita (D9).
+                eprintln!("[canal] orden «{}» rechazada: {re}", orden.op);
+                self.enviar(
+                    id,
+                    &Mensaje::Error(ErrorCtl {
+                        code: CodigoError::control_rechazado,
+                        mensaje: re.to_string(),
+                        que_hacer: "mirar el estado de la emisión y repetir si corresponde".into(),
+                        sesion_en_curso: None,
+                    }),
+                );
+            }
+            Ok(ef) => {
+                // Bitácora del teléfono: es lo que lee el humano por SSH cuando la
+                // pantalla no alcanza, y lo que el paso 9e del humo cuenta.
+                eprintln!("[canal] reproduce «{}» aplicada", orden.op);
+                let accion = match ef {
+                    EfectoControl::PausarFeed => Some("pausar"),
+                    EfectoControl::ReanudarFeed => Some("reanudar"),
+                    // El plan viejo se tira y se espera el primer `n` del nuevo.
+                    // `vaciar_pendientes` no invalida el fix: un cambio de ritmo no
+                    // es una desconexión del GPS.
+                    EfectoControl::VaciarYEsperar => Some("vaciar"),
+                    // `stop`: no se toca la cola. Lo que ya entró es dato válido y
+                    // va a reproducirse, como con `emision_fin{terminada}`.
+                    EfectoControl::Parar => None,
+                };
+                if let Some(a) = accion {
+                    self.control_reproduccion(QString::from(a));
+                }
+                self.refrescar_latido();
+                self.estado_changed();
+            }
         }
     }
 
@@ -2341,11 +2428,24 @@ mod pruebas {
             reloj_offset_ms: 0,
             ticks_perdidos: vec![],
             perdidos_total: 0,
+            en_pausa: false,
+            factor_x100: 100,
         };
         let t = texto_emision("emisión en curso", &p);
         assert!(t.contains("sin medir"), "{t}");
         assert!(!t.contains("0 ms"), "un cero suelto se toma por una medición: {t}");
         assert!(t.contains("4 ticks entregados") && t.contains("sin huecos"), "{t}");
+        // 2.6: el estado del reproduce, tal cual lo declaró el emisor. Con 1× no se
+        // pinta ritmo (no es un dato, es el valor de fábrica), y `0` es «no lo dijo».
+        let pausa = ProgresoSesion {
+            en_pausa: true,
+            factor_x100: 0,
+            ..p.clone()
+        };
+        let t = texto_emision("última emisión", &pausa);
+        assert!(t.contains("en pausa") && !t.contains("ritmo"), "{t}");
+        let ritmo = ProgresoSesion { en_pausa: false, factor_x100: 150, ..p.clone() };
+        assert!(texto_emision("emisión en curso", &ritmo).contains("ritmo 1,5×"));
         // Con retardo medido y huecos, el texto los dice los dos.
         let p2 = ProgresoSesion {
             retardo_emision_ms: 45,
