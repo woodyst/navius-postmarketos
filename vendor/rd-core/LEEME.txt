@@ -1,10 +1,23 @@
 # Route Designer — núcleo recortado para Navius
 
 Solo vive aqui lo que Navius necesita del crate `rd-core`: el **canal**
-(`src/enlace/canal/`). El resto (generador, exportador, ruta, validador) no
-compila en el teléfono ni debe compilarse: pesa y trae dependencias (ureq).
+(`src/enlace/canal/`) y las **constantes del contrato del Fichero**
+(`src/contrato/`, historia 3.1: versión soportada y tabla de elementos
+`navius:` con su obligatoriedad). El resto (generador, exportador, ruta,
+validador) no compila en el teléfono ni debe compilarse: pesa y trae
+dependencias (ureq).
 
 **ORIGEN**: `route_designer/core` — NUNCA editar este árbol a mano. Sincronizar
-con `./sync-canal.sh` desde la raíz de Navius (el guion copia `src/enlace/` y
-un `lib.rs` mínimo; cualquier diferencia en el codec se ve en `git diff`).
+con `./sync-canal.sh` desde la raíz de Navius (el guion copia `src/enlace/`,
+`src/contrato/` y un `lib.rs` mínimo; cualquier diferencia en el codec se ve en
+`git diff`).
 
+**Comprobar sin copiar**: `./sync-canal.sh --check` compara este árbol con el
+origen y sale con 1 si hay diferencias (la copia es mecánica y en un diff de
+600 kB nadie la mira; la deriva de `enlace/` en la 2.7 se descubrió así, no
+revisando). La verificación de la 3.1 lo corre.
+
+**Recorte del contrato**: `src/contrato/mod.rs` viaja sin su `#[cfg(test)] mod
+tests` (compara la tabla con el escritor, `crate::exportar`, que no viaja).
+`sync-canal.sh` lo recorta en la copia; sin eso `cargo test` dentro de este
+árbol no compila.

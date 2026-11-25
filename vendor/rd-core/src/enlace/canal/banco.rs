@@ -124,12 +124,19 @@ impl Tanda {
     pub fn nombre(&self) -> &'static str {
         self.estado.nombre()
     }
+    /// Cuánto tarda en salir la tanda entera por el cable: del primer tick de la
+    /// traza (borde inicial incluido) al último, más un paso.
+    ///
+    /// Se mide sobre los ticks, no sobre `desde`/`hasta`: ésos acotan el tramo de
+    /// estado, y el borde final también viaja. Contar sólo hasta `hasta` cortaba ese
+    /// borde — y con él los segundos de fix bueno con los que la cuenta muerta tiene
+    /// que salir y el congelado tiene que sostenerse: el último banco se quedó en
+    /// 3,7 s de posición quieta porque el emisor cerró antes (22/11).
     pub fn duracion_ms(&self) -> i64 {
-        // El último instante con casilla en la traza, no el número de ticks: el
-        // hueco puro mide su duración por el reloj, aunque no tenga nada dentro.
-        self.desde_ms.min(self.hasta_ms)
-            + (self.hasta_ms - self.desde_ms)
-            + PASO_MS
+        self.ticks
+            .last()
+            .map(|k| k.t_modelo_ms + PASO_MS)
+            .unwrap_or(0)
     }
     /// Los ticks del tramo de estado (vacío en el hueco puro, y así debe ser).
     pub fn ticks_del_tramo(&self) -> Vec<&Tick> {
@@ -481,6 +488,30 @@ mod pruebas {
         for t in banco_fijo() {
             assert!(borde(&t) >= 3_000, "el borde de {} mide {} ms", t.nombre(), borde(&t));
         }
+    }
+
+    /// La duración que ve el emisor es la de la traza **entera**, borde final
+    /// incluido. Es un número distinto del tramo de estado, y la diferencia es justo
+    /// lo que el humo necesita para ver salir la cuenta muerta y sostener el
+    /// congelado: si alguna vez vuelve a coincidir con `hasta - desde`, el emisor
+    /// está cerrando antes de tiempo (22/11).
+    #[test]
+    fn la_duracion_de_la_tanda_incluye_los_bordes() {
+        for t in banco_fijo() {
+            let tramo = t.hasta_ms - t.desde_ms;
+            assert!(
+                t.duracion_ms() >= tramo + 2 * BORDE_MS,
+                "{}: la tanda mide {} ms y su tramo {}; falta un borde",
+                t.nombre(),
+                t.duracion_ms(),
+                tramo
+            );
+        }
+        // Y el banco tiene que dar tiempo de sobra para los cinco estados: si un día
+        // baja de dos minutos, el muestreo del humo (que va por su cuenta) se queda
+        // corto y el evaluador sentencia sin datos.
+        let total: i64 = banco_fijo().iter().map(|t| t.duracion_ms()).sum();
+        assert!(total > 120_000, "el banco entero dura {} s", total / 1000);
     }
 
 }
