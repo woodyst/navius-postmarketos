@@ -1,0 +1,2134 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="NaviusRouteDesigner/0.1.0"
+     xmlns="http://www.topografix.com/GPX/1/1"
+     xmlns:navius="https://navius.egpsistemas.com/gpx">
+  <metadata>
+    <name>trayecto-20261115-1830</name>
+    <time>2026-11-15T18:30:01.000Z</time>
+    <extensions>
+      <navius:sim version="1.0" seed="20260115" cadence_hz="1" costing="auto" designer="0.1.0"/>
+      <navius:speed vmin_kmh="0" vmax_kmh="90" accel_max="1.4" brake_max="3.5"/>
+      <navius:start time="2026-11-15T18:30:00.000Z"/>
+    </extensions>
+  </metadata>
+  <trk>
+    <name>trayecto-20261115-1830</name>
+    <trkseg>
+      <trkpt lat="40.400000000" lon="-3.700000000">
+        <time>2026-11-15T18:30:00.000Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.400000000" lon="-3.700000000">
+        <time>2026-11-15T18:30:01.057Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.400000000" lon="-3.700000000">
+        <time>2026-11-15T18:30:02.032Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.400000000" lon="-3.700000000">
+        <time>2026-11-15T18:30:03.057Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.400000000" lon="-3.700000000">
+        <time>2026-11-15T18:30:03.990Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.400000000" lon="-3.700000000">
+        <time>2026-11-15T18:30:05.003Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.400000000" lon="-3.700000000">
+        <time>2026-11-15T18:30:05.980Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.400000000" lon="-3.700000000">
+        <time>2026-11-15T18:30:06.930Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.400000000" lon="-3.700000000">
+        <time>2026-11-15T18:30:08.064Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.400000000" lon="-3.700000000">
+        <time>2026-11-15T18:30:08.903Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.400000000" lon="-3.700000000">
+        <time>2026-11-15T18:30:09.865Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.400000000" lon="-3.700000000">
+        <time>2026-11-15T18:30:10.871Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.400000000" lon="-3.700000000">
+        <time>2026-11-15T18:30:11.945Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.400000000" lon="-3.700000000">
+        <time>2026-11-15T18:30:13.046Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.400000000" lon="-3.700000000">
+        <time>2026-11-15T18:30:13.967Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.400000000" lon="-3.700000000">
+        <time>2026-11-15T18:30:15.058Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.400000000" lon="-3.700000000">
+        <time>2026-11-15T18:30:16.029Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.400000000" lon="-3.700000000">
+        <time>2026-11-15T18:30:16.901Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.400000000" lon="-3.700000000">
+        <time>2026-11-15T18:30:18.156Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.400000000" lon="-3.700000000">
+        <time>2026-11-15T18:30:19.265Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399901657" lon="-3.697174558">
+        <time>2026-11-15T18:30:20.136Z</time>
+        <extensions>
+          <navius:speed mps="15.798"/>
+          <navius:acc m="2.98"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.697208367" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399917487" lon="-3.696976837">
+        <time>2026-11-15T18:30:21.216Z</time>
+        <extensions>
+          <navius:speed mps="16.121"/>
+          <navius:acc m="2.73"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.696995800" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399889239" lon="-3.696745509">
+        <time>2026-11-15T18:30:22.204Z</time>
+        <extensions>
+          <navius:speed mps="16.132"/>
+          <navius:acc m="2.90"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.696801341" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399888976" lon="-3.696596146">
+        <time>2026-11-15T18:30:23.246Z</time>
+        <extensions>
+          <navius:speed mps="16.334"/>
+          <navius:acc m="2.73"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.696596253" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399894028" lon="-3.696378234">
+        <time>2026-11-15T18:30:24.313Z</time>
+        <extensions>
+          <navius:speed mps="16.527"/>
+          <navius:acc m="2.82"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.696386245" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399889376" lon="-3.696173718">
+        <time>2026-11-15T18:30:25.157Z</time>
+        <extensions>
+          <navius:speed mps="16.441"/>
+          <navius:acc m="3.17"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.696220127" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399883202" lon="-3.695972678">
+        <time>2026-11-15T18:30:26.188Z</time>
+        <extensions>
+          <navius:speed mps="16.606"/>
+          <navius:acc m="3.21"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.696017205" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399841251" lon="-3.695768997">
+        <time>2026-11-15T18:30:27.228Z</time>
+        <extensions>
+          <navius:speed mps="16.287"/>
+          <navius:acc m="3.98"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.695812511" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399850217" lon="-3.695599740">
+        <time>2026-11-15T18:30:28.138Z</time>
+        <extensions>
+          <navius:speed mps="16.290"/>
+          <navius:acc m="3.68"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.695633403" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399866887" lon="-3.695401781">
+        <time>2026-11-15T18:30:29.063Z</time>
+        <extensions>
+          <navius:speed mps="16.207"/>
+          <navius:acc m="3.49"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.695451344" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399868560" lon="-3.695246587">
+        <time>2026-11-15T18:30:29.892Z</time>
+        <extensions>
+          <navius:speed mps="16.259"/>
+          <navius:acc m="3.41"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.695288179" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399845384" lon="-3.695036303">
+        <time>2026-11-15T18:30:30.901Z</time>
+        <extensions>
+          <navius:speed mps="16.250"/>
+          <navius:acc m="3.59"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.695089586" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399861627" lon="-3.694864814">
+        <time>2026-11-15T18:30:31.904Z</time>
+        <extensions>
+          <navius:speed mps="16.478"/>
+          <navius:acc m="2.97"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.694892174" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399873559" lon="-3.694677947">
+        <time>2026-11-15T18:30:32.880Z</time>
+        <extensions>
+          <navius:speed mps="16.409"/>
+          <navius:acc m="3.06"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.694700077" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399819471" lon="-3.694434994">
+        <time>2026-11-15T18:30:33.907Z</time>
+        <extensions>
+          <navius:speed mps="16.637"/>
+          <navius:acc m="5.09"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.694497941" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399858378" lon="-3.694305276">
+        <time>2026-11-15T18:30:34.755Z</time>
+        <extensions>
+          <navius:speed mps="16.545"/>
+          <navius:acc m="3.53"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.694331037" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399858956" lon="-3.694082556">
+        <time>2026-11-15T18:30:35.779Z</time>
+        <extensions>
+          <navius:speed mps="16.673"/>
+          <navius:acc m="3.54"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.694129492" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399877918" lon="-3.693897582">
+        <time>2026-11-15T18:30:36.954Z</time>
+        <extensions>
+          <navius:speed mps="16.710"/>
+          <navius:acc m="3.30"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.693898227" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399873375" lon="-3.693653575">
+        <time>2026-11-15T18:30:37.809Z</time>
+        <extensions>
+          <navius:speed mps="16.626"/>
+          <navius:acc m="3.36"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.693729945" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399888504" lon="-3.693466793">
+        <time>2026-11-15T18:30:38.820Z</time>
+        <extensions>
+          <navius:speed mps="16.572"/>
+          <navius:acc m="3.26"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.693530958" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399911745" lon="-3.693292967">
+        <time>2026-11-15T18:30:39.978Z</time>
+        <extensions>
+          <navius:speed mps="16.894"/>
+          <navius:acc m="3.25"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.693303039" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399871875" lon="-3.693112053">
+        <time>2026-11-15T18:30:40.990Z</time>
+        <extensions>
+          <navius:speed mps="16.948"/>
+          <navius:acc m="4.13"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.693103856" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399896910" lon="-3.692916559">
+        <time>2026-11-15T18:30:42.164Z</time>
+        <extensions>
+          <navius:speed mps="16.788"/>
+          <navius:acc m="3.80"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.692872788" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399907601" lon="-3.692715943">
+        <time>2026-11-15T18:30:43.129Z</time>
+        <extensions>
+          <navius:speed mps="16.741"/>
+          <navius:acc m="3.88"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.692682856" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399905806" lon="-3.692488032">
+        <time>2026-11-15T18:30:44.112Z</time>
+        <extensions>
+          <navius:speed mps="16.839"/>
+          <navius:acc m="4.06"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.692489380" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399916624" lon="-3.692360575">
+        <time>2026-11-15T18:30:45.024Z</time>
+        <extensions>
+          <navius:speed mps="16.817"/>
+          <navius:acc m="3.71"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.692309879" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399864546" lon="-3.692149844">
+        <time>2026-11-15T18:30:45.918Z</time>
+        <extensions>
+          <navius:speed mps="16.848"/>
+          <navius:acc m="4.48"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.692133921" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399904889" lon="-3.691938165">
+        <time>2026-11-15T18:30:46.826Z</time>
+        <extensions>
+          <navius:speed mps="16.764"/>
+          <navius:acc m="3.77"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.691955207" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399910503" lon="-3.691727017">
+        <time>2026-11-15T18:30:47.831Z</time>
+        <extensions>
+          <navius:speed mps="16.562"/>
+          <navius:acc m="3.65"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.691757402" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399898778" lon="-3.691531970">
+        <time>2026-11-15T18:30:48.839Z</time>
+        <extensions>
+          <navius:speed mps="16.650"/>
+          <navius:acc m="3.65"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.691559006" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399871062" lon="-3.691337304">
+        <time>2026-11-15T18:30:49.928Z</time>
+        <extensions>
+          <navius:speed mps="16.657"/>
+          <navius:acc m="4.07"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.691344668" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399906275" lon="-3.691124653">
+        <time>2026-11-15T18:30:51.019Z</time>
+        <extensions>
+          <navius:speed mps="16.607"/>
+          <navius:acc m="3.51"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.691129936" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399916659" lon="-3.690866026">
+        <time>2026-11-15T18:30:51.936Z</time>
+        <extensions>
+          <navius:speed mps="16.458"/>
+          <navius:acc m="3.30"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.690949451" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399879139" lon="-3.690699996">
+        <time>2026-11-15T18:30:52.915Z</time>
+        <extensions>
+          <navius:speed mps="16.585"/>
+          <navius:acc m="3.68"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.690756763" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399905539" lon="-3.690533092">
+        <time>2026-11-15T18:30:53.925Z</time>
+        <extensions>
+          <navius:speed mps="16.689"/>
+          <navius:acc m="3.23"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.690557973" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399908579" lon="-3.690313494">
+        <time>2026-11-15T18:30:54.923Z</time>
+        <extensions>
+          <navius:speed mps="16.620"/>
+          <navius:acc m="3.03"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.690361546" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399850647" lon="-3.690082486">
+        <time>2026-11-15T18:30:56.102Z</time>
+        <extensions>
+          <navius:speed mps="16.657"/>
+          <navius:acc m="3.87"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.690129493" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399889441" lon="-3.689893067">
+        <time>2026-11-15T18:30:56.956Z</time>
+        <extensions>
+          <navius:speed mps="16.506"/>
+          <navius:acc m="3.19"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.689961408" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399903368" lon="-3.689677494">
+        <time>2026-11-15T18:30:57.990Z</time>
+        <extensions>
+          <navius:speed mps="16.367"/>
+          <navius:acc m="3.11"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.689757895" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399879203" lon="-3.689453558">
+        <time>2026-11-15T18:30:59.027Z</time>
+        <extensions>
+          <navius:speed mps="16.355"/>
+          <navius:acc m="3.69"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.689553791" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399865167" lon="-3.689282212">
+        <time>2026-11-15T18:31:00.043Z</time>
+        <extensions>
+          <navius:speed mps="16.639"/>
+          <navius:acc m="3.70"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.689353821" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399865167" lon="-3.689282212">
+        <time>2026-11-15T18:31:01.031Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399865167" lon="-3.689282212">
+        <time>2026-11-15T18:31:01.914Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399865167" lon="-3.689282212">
+        <time>2026-11-15T18:31:02.867Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399865167" lon="-3.689282212">
+        <time>2026-11-15T18:31:03.743Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399865167" lon="-3.689282212">
+        <time>2026-11-15T18:31:04.716Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399865167" lon="-3.689282212">
+        <time>2026-11-15T18:31:05.688Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399865167" lon="-3.689282212">
+        <time>2026-11-15T18:31:06.612Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399865167" lon="-3.689282212">
+        <time>2026-11-15T18:31:07.707Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399865167" lon="-3.689282212">
+        <time>2026-11-15T18:31:08.931Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399865167" lon="-3.689282212">
+        <time>2026-11-15T18:31:10.018Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399865167" lon="-3.689282212">
+        <time>2026-11-15T18:31:10.979Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399865167" lon="-3.689282212">
+        <time>2026-11-15T18:31:11.984Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399865167" lon="-3.689282212">
+        <time>2026-11-15T18:31:12.988Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399865167" lon="-3.689282212">
+        <time>2026-11-15T18:31:13.865Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399865167" lon="-3.689282212">
+        <time>2026-11-15T18:31:14.909Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399865167" lon="-3.689282212">
+        <time>2026-11-15T18:31:15.966Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399865167" lon="-3.689282212">
+        <time>2026-11-15T18:31:16.966Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399865167" lon="-3.689282212">
+        <time>2026-11-15T18:31:17.974Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399865167" lon="-3.689282212">
+        <time>2026-11-15T18:31:19.080Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399865167" lon="-3.689282212">
+        <time>2026-11-15T18:31:20.018Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399865167" lon="-3.689282212">
+        <time>2026-11-15T18:31:20.922Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399865167" lon="-3.689282212">
+        <time>2026-11-15T18:31:21.972Z</time>
+        <extensions>
+          <navius:fix ok="0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399849552" lon="-3.684735663">
+        <time>2026-11-15T18:31:22.955Z</time>
+        <extensions>
+          <navius:speed mps="16.402"/>
+          <navius:acc m="3.95"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.684844252" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399894861" lon="-3.684499766">
+        <time>2026-11-15T18:31:24.128Z</time>
+        <extensions>
+          <navius:speed mps="16.334"/>
+          <navius:acc m="3.47"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.684613381" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399879537" lon="-3.684334666">
+        <time>2026-11-15T18:31:25.132Z</time>
+        <extensions>
+          <navius:speed mps="16.468"/>
+          <navius:acc m="3.37"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.684415772" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399856085" lon="-3.684148083">
+        <time>2026-11-15T18:31:26.190Z</time>
+        <extensions>
+          <navius:speed mps="16.517"/>
+          <navius:acc m="3.91"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.684207535" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399898133" lon="-3.683979198">
+        <time>2026-11-15T18:31:27.018Z</time>
+        <extensions>
+          <navius:speed mps="16.523"/>
+          <navius:acc m="3.14"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.684044567" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399863639" lon="-3.683733808">
+        <time>2026-11-15T18:31:27.904Z</time>
+        <extensions>
+          <navius:speed mps="16.529"/>
+          <navius:acc m="4.10"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.683870183" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399888547" lon="-3.683539525">
+        <time>2026-11-15T18:31:28.944Z</time>
+        <extensions>
+          <navius:speed mps="16.358"/>
+          <navius:acc m="3.45"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.683665489" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399858150" lon="-3.683380330">
+        <time>2026-11-15T18:31:29.920Z</time>
+        <extensions>
+          <navius:speed mps="16.396"/>
+          <navius:acc m="3.55"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.683473392" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399885456" lon="-3.683178769">
+        <time>2026-11-15T18:31:30.837Z</time>
+        <extensions>
+          <navius:speed mps="16.386"/>
+          <navius:acc m="2.98"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.683292907" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399888576" lon="-3.682993074">
+        <time>2026-11-15T18:31:31.704Z</time>
+        <extensions>
+          <navius:speed mps="16.499"/>
+          <navius:acc m="2.93"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.683122263" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399872310" lon="-3.682792656">
+        <time>2026-11-15T18:31:32.729Z</time>
+        <extensions>
+          <navius:speed mps="16.680"/>
+          <navius:acc m="3.05"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.682920521" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399876712" lon="-3.682583848">
+        <time>2026-11-15T18:31:33.763Z</time>
+        <extensions>
+          <navius:speed mps="16.464"/>
+          <navius:acc m="2.97"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.682717008" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399908190" lon="-3.682395883">
+        <time>2026-11-15T18:31:34.757Z</time>
+        <extensions>
+          <navius:speed mps="16.501"/>
+          <navius:acc m="2.74"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.682521367" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399898489" lon="-3.682237512">
+        <time>2026-11-15T18:31:35.889Z</time>
+        <extensions>
+          <navius:speed mps="16.462"/>
+          <navius:acc m="2.68"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.682298566" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399875898" lon="-3.682035492">
+        <time>2026-11-15T18:31:36.894Z</time>
+        <extensions>
+          <navius:speed mps="16.363"/>
+          <navius:acc m="2.98"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.682100760" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399880878" lon="-3.681859495">
+        <time>2026-11-15T18:31:38.035Z</time>
+        <extensions>
+          <navius:speed mps="16.500"/>
+          <navius:acc m="2.94"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.681876187" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399898384" lon="-3.681632773">
+        <time>2026-11-15T18:31:38.975Z</time>
+        <extensions>
+          <navius:speed mps="16.382"/>
+          <navius:acc m="2.75"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.681691175" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399899077" lon="-3.681388269">
+        <time>2026-11-15T18:31:39.843Z</time>
+        <extensions>
+          <navius:speed mps="16.349"/>
+          <navius:acc m="2.97"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.681520334" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399895130" lon="-3.681234380">
+        <time>2026-11-15T18:31:40.870Z</time>
+        <extensions>
+          <navius:speed mps="16.457"/>
+          <navius:acc m="2.98"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.681318199" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399891160" lon="-3.680986815">
+        <time>2026-11-15T18:31:41.972Z</time>
+        <extensions>
+          <navius:speed mps="16.325"/>
+          <navius:acc m="3.33"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.681101302" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399908978" lon="-3.680842017">
+        <time>2026-11-15T18:31:43.061Z</time>
+        <extensions>
+          <navius:speed mps="16.493"/>
+          <navius:acc m="2.53"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.680886963" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399923654" lon="-3.680612153">
+        <time>2026-11-15T18:31:44.031Z</time>
+        <extensions>
+          <navius:speed mps="16.387"/>
+          <navius:acc m="2.61"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.680696047" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399921144" lon="-3.680376176">
+        <time>2026-11-15T18:31:44.965Z</time>
+        <extensions>
+          <navius:speed mps="16.586"/>
+          <navius:acc m="2.93"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.680512216" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399941691" lon="-3.680209235">
+        <time>2026-11-15T18:31:45.943Z</time>
+        <extensions>
+          <navius:speed mps="16.699"/>
+          <navius:acc m="2.95"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.680319725" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399955482" lon="-3.680041835">
+        <time>2026-11-15T18:31:47.062Z</time>
+        <extensions>
+          <navius:speed mps="16.489"/>
+          <navius:acc m="2.87"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.680099482" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399917347" lon="-3.679832723">
+        <time>2026-11-15T18:31:47.943Z</time>
+        <extensions>
+          <navius:speed mps="16.341"/>
+          <navius:acc m="3.12"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.679926082" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399945792" lon="-3.679601416">
+        <time>2026-11-15T18:31:48.942Z</time>
+        <extensions>
+          <navius:speed mps="16.460"/>
+          <navius:acc m="3.20"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.679729458" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399926770" lon="-3.679467928">
+        <time>2026-11-15T18:31:49.879Z</time>
+        <extensions>
+          <navius:speed mps="16.512"/>
+          <navius:acc m="2.95"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.679545036" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399946643" lon="-3.679241569">
+        <time>2026-11-15T18:31:50.942Z</time>
+        <extensions>
+          <navius:speed mps="16.513"/>
+          <navius:acc m="3.07"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.679335815" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399897103" lon="-3.679050096">
+        <time>2026-11-15T18:31:51.734Z</time>
+        <extensions>
+          <navius:speed mps="16.493"/>
+          <navius:acc m="3.63"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.679179933" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399952944" lon="-3.678901999">
+        <time>2026-11-15T18:31:52.638Z</time>
+        <extensions>
+          <navius:speed mps="16.613"/>
+          <navius:acc m="3.02"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.679002006" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399937653" lon="-3.678717422">
+        <time>2026-11-15T18:31:53.614Z</time>
+        <extensions>
+          <navius:speed mps="16.618"/>
+          <navius:acc m="3.26"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.678809909" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399964670" lon="-3.678492367">
+        <time>2026-11-15T18:31:54.659Z</time>
+        <extensions>
+          <navius:speed mps="16.589"/>
+          <navius:acc m="2.73"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.678604230" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399940732" lon="-3.678296349">
+        <time>2026-11-15T18:31:55.708Z</time>
+        <extensions>
+          <navius:speed mps="16.612"/>
+          <navius:acc m="2.91"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.678397208" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399987239" lon="-3.678087865">
+        <time>2026-11-15T18:31:56.866Z</time>
+        <extensions>
+          <navius:speed mps="16.884"/>
+          <navius:acc m="2.74"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.678157500" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399972699" lon="-3.677807747">
+        <time>2026-11-15T18:31:57.853Z</time>
+        <extensions>
+          <navius:speed mps="17.401"/>
+          <navius:acc m="3.30"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.677935955" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399941006" lon="-3.677565526">
+        <time>2026-11-15T18:31:58.889Z</time>
+        <extensions>
+          <navius:speed mps="18.366"/>
+          <navius:acc m="3.24"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.677686389" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399962366" lon="-3.677289930">
+        <time>2026-11-15T18:31:59.748Z</time>
+        <extensions>
+          <navius:speed mps="19.227"/>
+          <navius:acc m="3.12"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.677465796" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399936022" lon="-3.677028495">
+        <time>2026-11-15T18:32:00.715Z</time>
+        <extensions>
+          <navius:speed mps="20.029"/>
+          <navius:acc m="3.24"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.677212938" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399937604" lon="-3.676751182">
+        <time>2026-11-15T18:32:01.808Z</time>
+        <extensions>
+          <navius:speed mps="20.381"/>
+          <navius:acc m="3.51"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.676926104" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399943060" lon="-3.676510258">
+        <time>2026-11-15T18:32:02.735Z</time>
+        <extensions>
+          <navius:speed mps="20.654"/>
+          <navius:acc m="3.64"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.676682833" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399919632" lon="-3.676214091">
+        <time>2026-11-15T18:32:03.788Z</time>
+        <extensions>
+          <navius:speed mps="20.987"/>
+          <navius:acc m="3.94"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.676406496" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399927947" lon="-3.675950105">
+        <time>2026-11-15T18:32:04.833Z</time>
+        <extensions>
+          <navius:speed mps="21.121"/>
+          <navius:acc m="3.56"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.676132258" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399932342" lon="-3.675725307">
+        <time>2026-11-15T18:32:05.880Z</time>
+        <extensions>
+          <navius:speed mps="21.367"/>
+          <navius:acc m="3.26"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.675857496" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399932342" lon="-3.675725307">
+        <time>2026-11-15T18:32:06.910Z</time>
+        <extensions>
+          <navius:speed mps="21.367"/>
+          <navius:acc m="3.26"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.675587194" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399932342" lon="-3.675725307">
+        <time>2026-11-15T18:32:07.060Z</time>
+        <extensions>
+          <navius:speed mps="21.367"/>
+          <navius:acc m="3.26"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.675547830" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399932342" lon="-3.675725307">
+        <time>2026-11-15T18:32:07.210Z</time>
+        <extensions>
+          <navius:speed mps="21.367"/>
+          <navius:acc m="3.26"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.675508466" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399932342" lon="-3.675725307">
+        <time>2026-11-15T18:32:09.210Z</time>
+        <extensions>
+          <navius:speed mps="21.367"/>
+          <navius:acc m="3.26"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.674983609" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399932342" lon="-3.675725307">
+        <time>2026-11-15T18:32:09.360Z</time>
+        <extensions>
+          <navius:speed mps="21.367"/>
+          <navius:acc m="3.26"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.674944245" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399932342" lon="-3.675725307">
+        <time>2026-11-15T18:32:09.510Z</time>
+        <extensions>
+          <navius:speed mps="21.367"/>
+          <navius:acc m="3.26"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.674904881" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399932342" lon="-3.675725307">
+        <time>2026-11-15T18:32:11.510Z</time>
+        <extensions>
+          <navius:speed mps="21.367"/>
+          <navius:acc m="3.26"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.674380024" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399932342" lon="-3.675725307">
+        <time>2026-11-15T18:32:11.660Z</time>
+        <extensions>
+          <navius:speed mps="21.367"/>
+          <navius:acc m="3.26"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.674340660" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399932342" lon="-3.675725307">
+        <time>2026-11-15T18:32:11.810Z</time>
+        <extensions>
+          <navius:speed mps="21.367"/>
+          <navius:acc m="3.26"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.674301295" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399932342" lon="-3.675725307">
+        <time>2026-11-15T18:32:13.810Z</time>
+        <extensions>
+          <navius:speed mps="21.367"/>
+          <navius:acc m="3.26"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.673776439" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399932342" lon="-3.675725307">
+        <time>2026-11-15T18:32:13.960Z</time>
+        <extensions>
+          <navius:speed mps="21.367"/>
+          <navius:acc m="3.26"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.673737075" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399932342" lon="-3.675725307">
+        <time>2026-11-15T18:32:14.110Z</time>
+        <extensions>
+          <navius:speed mps="21.367"/>
+          <navius:acc m="3.26"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.673697710" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399932342" lon="-3.675725307">
+        <time>2026-11-15T18:32:16.110Z</time>
+        <extensions>
+          <navius:speed mps="21.367"/>
+          <navius:acc m="3.26"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.673172854" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399932342" lon="-3.675725307">
+        <time>2026-11-15T18:32:16.260Z</time>
+        <extensions>
+          <navius:speed mps="21.367"/>
+          <navius:acc m="3.26"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.673133489" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399932342" lon="-3.675725307">
+        <time>2026-11-15T18:32:16.410Z</time>
+        <extensions>
+          <navius:speed mps="21.367"/>
+          <navius:acc m="3.26"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.673094125" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399932342" lon="-3.675725307">
+        <time>2026-11-15T18:32:18.410Z</time>
+        <extensions>
+          <navius:speed mps="21.367"/>
+          <navius:acc m="3.26"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.672569268" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399932342" lon="-3.675725307">
+        <time>2026-11-15T18:32:18.560Z</time>
+        <extensions>
+          <navius:speed mps="21.367"/>
+          <navius:acc m="3.26"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.672529904" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399932342" lon="-3.675725307">
+        <time>2026-11-15T18:32:18.710Z</time>
+        <extensions>
+          <navius:speed mps="21.367"/>
+          <navius:acc m="3.26"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.672490540" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399932342" lon="-3.675725307">
+        <time>2026-11-15T18:32:20.710Z</time>
+        <extensions>
+          <navius:speed mps="21.367"/>
+          <navius:acc m="3.26"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.671965683" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399932317" lon="-3.671776306">
+        <time>2026-11-15T18:32:20.820Z</time>
+        <extensions>
+          <navius:speed mps="21.905"/>
+          <navius:acc m="3.83"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.671936816" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399917251" lon="-3.671549621">
+        <time>2026-11-15T18:32:21.884Z</time>
+        <extensions>
+          <navius:speed mps="21.792"/>
+          <navius:acc m="3.60"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.671657592" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399948711" lon="-3.671248450">
+        <time>2026-11-15T18:32:22.776Z</time>
+        <extensions>
+          <navius:speed mps="21.892"/>
+          <navius:acc m="3.49"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.671423506" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399899781" lon="-3.670998930">
+        <time>2026-11-15T18:32:23.792Z</time>
+        <extensions>
+          <navius:speed mps="21.924"/>
+          <navius:acc m="3.39"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.671156879" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399927631" lon="-3.670713050">
+        <time>2026-11-15T18:32:24.874Z</time>
+        <extensions>
+          <navius:speed mps="21.899"/>
+          <navius:acc m="3.24"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.670872931" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399859948" lon="-3.670470278">
+        <time>2026-11-15T18:32:25.776Z</time>
+        <extensions>
+          <navius:speed mps="21.932"/>
+          <navius:acc m="4.44"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.670636221" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399892267" lon="-3.670239875">
+        <time>2026-11-15T18:32:26.774Z</time>
+        <extensions>
+          <navius:speed mps="21.672"/>
+          <navius:acc m="3.53"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.670374318" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399915377" lon="-3.669962096">
+        <time>2026-11-15T18:32:27.783Z</time>
+        <extensions>
+          <navius:speed mps="22.073"/>
+          <navius:acc m="3.16"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.670109527" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399944240" lon="-3.669752777">
+        <time>2026-11-15T18:32:28.668Z</time>
+        <extensions>
+          <navius:speed mps="21.896"/>
+          <navius:acc m="2.46"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.669877278" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399937307" lon="-3.669465912">
+        <time>2026-11-15T18:32:29.630Z</time>
+        <extensions>
+          <navius:speed mps="22.035"/>
+          <navius:acc m="2.52"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.669624822" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399947751" lon="-3.669237584">
+        <time>2026-11-15T18:32:30.691Z</time>
+        <extensions>
+          <navius:speed mps="22.187"/>
+          <navius:acc m="2.62"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.669346386" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399974285" lon="-3.668974425">
+        <time>2026-11-15T18:32:31.681Z</time>
+        <extensions>
+          <navius:speed mps="21.995"/>
+          <navius:acc m="2.37"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.669086582" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399979760" lon="-3.668692810">
+        <time>2026-11-15T18:32:32.639Z</time>
+        <extensions>
+          <navius:speed mps="22.168"/>
+          <navius:acc m="2.50"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.668835175" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399965868" lon="-3.668457736">
+        <time>2026-11-15T18:32:33.575Z</time>
+        <extensions>
+          <navius:speed mps="22.063"/>
+          <navius:acc m="2.72"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.668589542" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399969004" lon="-3.668158179">
+        <time>2026-11-15T18:32:34.557Z</time>
+        <extensions>
+          <navius:speed mps="22.138"/>
+          <navius:acc m="2.92"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.668331838" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399928305" lon="-3.667896473">
+        <time>2026-11-15T18:32:35.594Z</time>
+        <extensions>
+          <navius:speed mps="22.021"/>
+          <navius:acc m="3.12"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.668059699" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399918366" lon="-3.667616891">
+        <time>2026-11-15T18:32:36.744Z</time>
+        <extensions>
+          <navius:speed mps="22.179"/>
+          <navius:acc m="3.12"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.667757907" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399926231" lon="-3.667364292">
+        <time>2026-11-15T18:32:37.809Z</time>
+        <extensions>
+          <navius:speed mps="21.973"/>
+          <navius:acc m="2.73"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.667478421" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399943029" lon="-3.667066216">
+        <time>2026-11-15T18:32:38.833Z</time>
+        <extensions>
+          <navius:speed mps="22.282"/>
+          <navius:acc m="2.90"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.667209694" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399923363" lon="-3.666832749">
+        <time>2026-11-15T18:32:39.842Z</time>
+        <extensions>
+          <navius:speed mps="22.200"/>
+          <navius:acc m="3.19"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.666944904" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399939307" lon="-3.666555486">
+        <time>2026-11-15T18:32:40.859Z</time>
+        <extensions>
+          <navius:speed mps="22.321"/>
+          <navius:acc m="2.77"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.666678014" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399954223" lon="-3.666270787">
+        <time>2026-11-15T18:32:41.818Z</time>
+        <extensions>
+          <navius:speed mps="22.191"/>
+          <navius:acc m="2.77"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.666426345" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399971389" lon="-3.666031148">
+        <time>2026-11-15T18:32:43.014Z</time>
+        <extensions>
+          <navius:speed mps="22.151"/>
+          <navius:acc m="2.02"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.666112481" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.400007255" lon="-3.665732954">
+        <time>2026-11-15T18:32:44.102Z</time>
+        <extensions>
+          <navius:speed mps="22.184"/>
+          <navius:acc m="1.57"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.665826959" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399993053" lon="-3.665515421">
+        <time>2026-11-15T18:32:45.117Z</time>
+        <extensions>
+          <navius:speed mps="22.141"/>
+          <navius:acc m="0.92"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.665560594" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399995784" lon="-3.665207014">
+        <time>2026-11-15T18:32:46.058Z</time>
+        <extensions>
+          <navius:speed mps="22.021"/>
+          <navius:acc m="0.73"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.665313649" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.400018180" lon="-3.664948233">
+        <time>2026-11-15T18:32:47.036Z</time>
+        <extensions>
+          <navius:speed mps="21.935"/>
+          <navius:acc m="0.73"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.665056994" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.400002416" lon="-3.664662022">
+        <time>2026-11-15T18:32:48.240Z</time>
+        <extensions>
+          <navius:speed mps="21.986"/>
+          <navius:acc m="0.74"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.664741030" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399985498" lon="-3.664405005">
+        <time>2026-11-15T18:32:49.341Z</time>
+        <extensions>
+          <navius:speed mps="22.226"/>
+          <navius:acc m="0.79"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.664452097" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.400004128" lon="-3.664116786">
+        <time>2026-11-15T18:32:50.475Z</time>
+        <extensions>
+          <navius:speed mps="22.141"/>
+          <navius:acc m="0.87"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.664154503" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.400003024" lon="-3.663890271">
+        <time>2026-11-15T18:32:51.487Z</time>
+        <extensions>
+          <navius:speed mps="22.207"/>
+          <navius:acc m="0.80"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.663888926" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.400003855" lon="-3.663594190">
+        <time>2026-11-15T18:32:52.370Z</time>
+        <extensions>
+          <navius:speed mps="22.135"/>
+          <navius:acc m="0.90"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.663657201" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399978180" lon="-3.663295955">
+        <time>2026-11-15T18:32:53.393Z</time>
+        <extensions>
+          <navius:speed mps="21.958"/>
+          <navius:acc m="1.17"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.663388737" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399996315" lon="-3.663093885">
+        <time>2026-11-15T18:32:54.353Z</time>
+        <extensions>
+          <navius:speed mps="22.284"/>
+          <navius:acc m="1.15"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.663136806" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399957077" lon="-3.662834632">
+        <time>2026-11-15T18:32:55.337Z</time>
+        <extensions>
+          <navius:speed mps="22.363"/>
+          <navius:acc m="1.62"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.662878576" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399960222" lon="-3.662575209">
+        <time>2026-11-15T18:32:56.277Z</time>
+        <extensions>
+          <navius:speed mps="22.106"/>
+          <navius:acc m="1.93"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.662631894" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399994525" lon="-3.662344219">
+        <time>2026-11-15T18:32:57.241Z</time>
+        <extensions>
+          <navius:speed mps="22.166"/>
+          <navius:acc m="2.19"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.662378913" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399980411" lon="-3.662052140">
+        <time>2026-11-15T18:32:58.355Z</time>
+        <extensions>
+          <navius:speed mps="22.226"/>
+          <navius:acc m="2.68"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.662086568" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399965288" lon="-3.661799655">
+        <time>2026-11-15T18:32:59.302Z</time>
+        <extensions>
+          <navius:speed mps="22.114"/>
+          <navius:acc m="2.58"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.661838048" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399989693" lon="-3.661579639">
+        <time>2026-11-15T18:33:00.413Z</time>
+        <extensions>
+          <navius:speed mps="22.221"/>
+          <navius:acc m="2.34"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.661546490" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399973593" lon="-3.661338294">
+        <time>2026-11-15T18:33:01.347Z</time>
+        <extensions>
+          <navius:speed mps="22.109"/>
+          <navius:acc m="2.32"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.661301382" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399927506" lon="-3.661064042">
+        <time>2026-11-15T18:33:02.288Z</time>
+        <extensions>
+          <navius:speed mps="22.292"/>
+          <navius:acc m="2.76"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.661054437" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399960955" lon="-3.660774770">
+        <time>2026-11-15T18:33:03.278Z</time>
+        <extensions>
+          <navius:speed mps="22.524"/>
+          <navius:acc m="2.76"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.660794633" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399968985" lon="-3.660502053">
+        <time>2026-11-15T18:33:04.517Z</time>
+        <extensions>
+          <navius:speed mps="22.456"/>
+          <navius:acc m="2.77"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.660469484" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399983177" lon="-3.660232108">
+        <time>2026-11-15T18:33:05.461Z</time>
+        <extensions>
+          <navius:speed mps="22.340"/>
+          <navius:acc m="2.68"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.660221752" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.400002804" lon="-3.660001868">
+        <time>2026-11-15T18:33:06.409Z</time>
+        <extensions>
+          <navius:speed mps="22.590"/>
+          <navius:acc m="2.78"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.659972970" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399971582" lon="-3.659779391">
+        <time>2026-11-15T18:33:07.431Z</time>
+        <extensions>
+          <navius:speed mps="22.419"/>
+          <navius:acc m="2.38"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.659704768" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399994238" lon="-3.659533123">
+        <time>2026-11-15T18:33:08.417Z</time>
+        <extensions>
+          <navius:speed mps="22.310"/>
+          <navius:acc m="2.18"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.659446014" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399998951" lon="-3.659247201">
+        <time>2026-11-15T18:33:09.365Z</time>
+        <extensions>
+          <navius:speed mps="22.390"/>
+          <navius:acc m="2.62"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.659197231" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399987884" lon="-3.659016619">
+        <time>2026-11-15T18:33:10.376Z</time>
+        <extensions>
+          <navius:speed mps="22.508"/>
+          <navius:acc m="2.51"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.658931916" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.400001090" lon="-3.658752169">
+        <time>2026-11-15T18:33:11.364Z</time>
+        <extensions>
+          <navius:speed mps="22.546"/>
+          <navius:acc m="2.60"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.658672637" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.400018378" lon="-3.658489795">
+        <time>2026-11-15T18:33:12.454Z</time>
+        <extensions>
+          <navius:speed mps="22.396"/>
+          <navius:acc m="2.41"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.658386590" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399970804" lon="-3.658195098">
+        <time>2026-11-15T18:33:13.510Z</time>
+        <extensions>
+          <navius:speed mps="22.477"/>
+          <navius:acc m="2.90"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.658109466" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.400005190" lon="-3.657960136">
+        <time>2026-11-15T18:33:14.342Z</time>
+        <extensions>
+          <navius:speed mps="22.496"/>
+          <navius:acc m="2.53"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.657891126" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399993707" lon="-3.657714953">
+        <time>2026-11-15T18:33:15.298Z</time>
+        <extensions>
+          <navius:speed mps="22.521"/>
+          <navius:acc m="2.13"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.657640244" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399991988" lon="-3.657433510">
+        <time>2026-11-15T18:33:16.261Z</time>
+        <extensions>
+          <navius:speed mps="22.392"/>
+          <navius:acc m="2.46"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.657387526" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399981961" lon="-3.657157698">
+        <time>2026-11-15T18:33:17.213Z</time>
+        <extensions>
+          <navius:speed mps="22.476"/>
+          <navius:acc m="2.50"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.657137694" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399985858" lon="-3.656878159">
+        <time>2026-11-15T18:33:18.165Z</time>
+        <extensions>
+          <navius:speed mps="22.187"/>
+          <navius:acc m="2.77"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.656887862" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399949714" lon="-3.656621520">
+        <time>2026-11-15T18:33:19.098Z</time>
+        <extensions>
+          <navius:speed mps="22.191"/>
+          <navius:acc m="2.83"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.656643016" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399963363" lon="-3.656385366">
+        <time>2026-11-15T18:33:19.974Z</time>
+        <extensions>
+          <navius:speed mps="22.281"/>
+          <navius:acc m="2.60"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.656413129" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399989917" lon="-3.656132738">
+        <time>2026-11-15T18:33:20.904Z</time>
+        <extensions>
+          <navius:speed mps="22.095"/>
+          <navius:acc m="2.28"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.656169071" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399959659" lon="-3.655887775">
+        <time>2026-11-15T18:33:21.978Z</time>
+        <extensions>
+          <navius:speed mps="22.094"/>
+          <navius:acc m="2.69"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.655887223" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399982998" lon="-3.655607771">
+        <time>2026-11-15T18:33:23.001Z</time>
+        <extensions>
+          <navius:speed mps="22.018"/>
+          <navius:acc m="2.54"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.655618758" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399929962" lon="-3.655367403">
+        <time>2026-11-15T18:33:23.913Z</time>
+        <extensions>
+          <navius:speed mps="22.237"/>
+          <navius:acc m="3.28"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.655379424" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399961651" lon="-3.655066346">
+        <time>2026-11-15T18:33:24.996Z</time>
+        <extensions>
+          <navius:speed mps="22.032"/>
+          <navius:acc m="3.07"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.655095214" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399958671" lon="-3.654800672">
+        <time>2026-11-15T18:33:26.086Z</time>
+        <extensions>
+          <navius:speed mps="21.935"/>
+          <navius:acc m="3.16"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.654809167" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399961537" lon="-3.654523313">
+        <time>2026-11-15T18:33:27.125Z</time>
+        <extensions>
+          <navius:speed mps="21.947"/>
+          <navius:acc m="3.09"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.654536504" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399969357" lon="-3.654264193">
+        <time>2026-11-15T18:33:28.021Z</time>
+        <extensions>
+          <navius:speed mps="21.819"/>
+          <navius:acc m="2.96"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.654301368" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399983508" lon="-3.653976613">
+        <time>2026-11-15T18:33:28.983Z</time>
+        <extensions>
+          <navius:speed mps="21.903"/>
+          <navius:acc m="3.01"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.654048912" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399967947" lon="-3.653726647">
+        <time>2026-11-15T18:33:29.954Z</time>
+        <extensions>
+          <navius:speed mps="22.010"/>
+          <navius:acc m="2.87"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.653794094" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399980867" lon="-3.653469985">
+        <time>2026-11-15T18:33:31.005Z</time>
+        <extensions>
+          <navius:speed mps="21.981"/>
+          <navius:acc m="2.70"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.653518282" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399987731" lon="-3.653200045">
+        <time>2026-11-15T18:33:32.054Z</time>
+        <extensions>
+          <navius:speed mps="22.003"/>
+          <navius:acc m="2.76"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.653242995" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399959782" lon="-3.652919216">
+        <time>2026-11-15T18:33:33.084Z</time>
+        <extensions>
+          <navius:speed mps="22.010"/>
+          <navius:acc m="2.80"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.652972693" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399946480" lon="-3.652696090">
+        <time>2026-11-15T18:33:34.137Z</time>
+        <extensions>
+          <navius:speed mps="22.400"/>
+          <navius:acc m="2.74"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.652696356" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399968030" lon="-3.652411301">
+        <time>2026-11-15T18:33:35.191Z</time>
+        <extensions>
+          <navius:speed mps="22.317"/>
+          <navius:acc m="2.59"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.652419757" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399951831" lon="-3.652153901">
+        <time>2026-11-15T18:33:36.174Z</time>
+        <extensions>
+          <navius:speed mps="22.291"/>
+          <navius:acc m="2.81"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.652161790" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399945430" lon="-3.651907781">
+        <time>2026-11-15T18:33:37.300Z</time>
+        <extensions>
+          <navius:speed mps="22.253"/>
+          <navius:acc m="2.54"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.651866295" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399933185" lon="-3.651630416">
+        <time>2026-11-15T18:33:38.464Z</time>
+        <extensions>
+          <navius:speed mps="22.310"/>
+          <navius:acc m="2.56"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.651560829" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399933915" lon="-3.651387137">
+        <time>2026-11-15T18:33:39.481Z</time>
+        <extensions>
+          <navius:speed mps="22.307"/>
+          <navius:acc m="3.03"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.651293939" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399945350" lon="-3.651167706">
+        <time>2026-11-15T18:33:40.374Z</time>
+        <extensions>
+          <navius:speed mps="22.241"/>
+          <navius:acc m="2.98"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.651059591" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399922114" lon="-3.650888241">
+        <time>2026-11-15T18:33:41.418Z</time>
+        <extensions>
+          <navius:speed mps="22.207"/>
+          <navius:acc m="3.44"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.650785615" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399935030" lon="-3.650637488">
+        <time>2026-11-15T18:33:42.428Z</time>
+        <extensions>
+          <navius:speed mps="22.352"/>
+          <navius:acc m="3.32"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.650520563" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399901101" lon="-3.650400601">
+        <time>2026-11-15T18:33:43.300Z</time>
+        <extensions>
+          <navius:speed mps="22.196"/>
+          <navius:acc m="4.07"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.650291725" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399916068" lon="-3.650105466">
+        <time>2026-11-15T18:33:44.337Z</time>
+        <extensions>
+          <navius:speed mps="22.178"/>
+          <navius:acc m="4.06"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.650019587" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399882615" lon="-3.649875515">
+        <time>2026-11-15T18:33:45.307Z</time>
+        <extensions>
+          <navius:speed mps="22.248"/>
+          <navius:acc m="4.20"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.649765032" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399895141" lon="-3.649568693">
+        <time>2026-11-15T18:33:46.245Z</time>
+        <extensions>
+          <navius:speed mps="22.434"/>
+          <navius:acc m="3.59"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.649518874" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399862378" lon="-3.649348031">
+        <time>2026-11-15T18:33:47.264Z</time>
+        <extensions>
+          <navius:speed mps="22.279"/>
+          <navius:acc m="4.12"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.649251459" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399900346" lon="-3.649004183">
+        <time>2026-11-15T18:33:48.173Z</time>
+        <extensions>
+          <navius:speed mps="22.388"/>
+          <navius:acc m="3.90"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.649012912" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399911128" lon="-3.648808544">
+        <time>2026-11-15T18:33:49.263Z</time>
+        <extensions>
+          <navius:speed mps="22.372"/>
+          <navius:acc m="3.89"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.648726865" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399902103" lon="-3.648527684">
+        <time>2026-11-15T18:33:50.323Z</time>
+        <extensions>
+          <navius:speed mps="22.335"/>
+          <navius:acc m="3.81"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.648448691" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399920295" lon="-3.648253526">
+        <time>2026-11-15T18:33:51.358Z</time>
+        <extensions>
+          <navius:speed mps="22.380"/>
+          <navius:acc m="3.91"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.648177078" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399931649" lon="-3.647974064">
+        <time>2026-11-15T18:33:52.345Z</time>
+        <extensions>
+          <navius:speed mps="22.622"/>
+          <navius:acc m="3.80"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.647918061" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399905385" lon="-3.647754253">
+        <time>2026-11-15T18:33:53.467Z</time>
+        <extensions>
+          <navius:speed mps="22.405"/>
+          <navius:acc m="3.93"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.647623616" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399892045" lon="-3.647474375">
+        <time>2026-11-15T18:33:54.555Z</time>
+        <extensions>
+          <navius:speed mps="22.177"/>
+          <navius:acc m="4.55"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.647338094" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399877277" lon="-3.647185520">
+        <time>2026-11-15T18:33:55.633Z</time>
+        <extensions>
+          <navius:speed mps="22.126"/>
+          <navius:acc m="4.74"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.647055196" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399934312" lon="-3.646988339">
+        <time>2026-11-15T18:33:56.606Z</time>
+        <extensions>
+          <navius:speed mps="22.126"/>
+          <navius:acc m="4.02"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.646803257" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399948412" lon="-3.646729091">
+        <time>2026-11-15T18:33:57.609Z</time>
+        <extensions>
+          <navius:speed mps="22.066"/>
+          <navius:acc m="4.28"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.646567946" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399896359" lon="-3.646557660">
+        <time>2026-11-15T18:33:58.624Z</time>
+        <extensions>
+          <navius:speed mps="21.351"/>
+          <navius:acc m="5.44"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.646370190" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399937000" lon="-3.646346865">
+        <time>2026-11-15T18:33:59.683Z</time>
+        <extensions>
+          <navius:speed mps="19.654"/>
+          <navius:acc m="4.55"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.646208984" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399916041" lon="-3.646178117">
+        <time>2026-11-15T18:34:00.840Z</time>
+        <extensions>
+          <navius:speed mps="17.598"/>
+          <navius:acc m="4.79"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.646084563" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399887288" lon="-3.646113187">
+        <time>2026-11-15T18:34:02.029Z</time>
+        <extensions>
+          <navius:speed mps="15.171"/>
+          <navius:acc m="5.64"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.646014309" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399889293" lon="-3.646086834">
+        <time>2026-11-15T18:34:03.072Z</time>
+        <extensions>
+          <navius:speed mps="12.440"/>
+          <navius:acc m="6.05"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.646000000" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+      <trkpt lat="40.399901745" lon="-3.646082057">
+        <time>2026-11-15T18:34:04.048Z</time>
+        <extensions>
+          <navius:speed mps="10.015"/>
+          <navius:acc m="6.20"/>
+          <navius:fix ok="1"/>
+          <navius:sol lat="40.400000000" lon="-3.646000000" hdg="90.0"/>
+        </extensions>
+      </trkpt>
+    </trkseg>
+  </trk>
+</gpx>

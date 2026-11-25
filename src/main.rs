@@ -38,11 +38,13 @@ mod nav_proc;
 mod nav_tile_cache;
 mod nav_tracker;
 mod nav_tts;
+mod gps_reproductor;
 mod qrc;
 mod satellite_model;
 mod sim_gps_feed;
 mod sim_canal;
 
+use gps_reproductor::GpsReproductor;
 use i18n_units::{NavI18n, NavUnits};
 use nav_http::NavHttp;
 use nav_osk::NavOsk;
@@ -96,6 +98,15 @@ fn main() {
         cstr!("Navius"),
         1, 0,
         cstr!("SimGpsFeed"),
+    );
+    // Lector del Fichero de simulación (historia 3.1): el Reproductor GPS.
+    // NO es un adaptador del puerto (no expone `pos_*`): convierte un GPX en la
+    // tanda que come `SimGpsFeed`. QML lo instancia sólo con la puerta de
+    // depuración abierta y es el único que decide cuándo entra en la cola.
+    qml_register_type::<GpsReproductor>(
+        cstr!("Navius"),
+        1, 0,
+        cstr!("GpsReproductor"),
     );
     // Canal TLS de emparejamiento con el diseñador (historia 2.3). Solo se
     // activa desde la pantalla de Debug con la puerta de 2.2 abierta.

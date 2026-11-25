@@ -6,6 +6,12 @@ name = "navius"
 version = "1.0.17"
 authors = ["Eduardo García-Mádico Portabella <woodyst@gmail.com>"]
 edition = "2021"
+# Suelo del toolchain, escrito y no supuesto: `quick-xml 0.42` (lector del
+# Fichero, 3.1) declara `rust-version = "1.86"`, y antes ni el Cargo.toml ni el
+# APKBUILD lo decían — el build pasaba por casualidad en la máquina de turno y
+# en un chroot más viejo el fallo habría sido un error del compilador a mitad
+# del crate y no un mensaje claro. Cargo lo comprueba al arrancar.
+rust-version = "1.86"
 build = "src/build.rs"
 
 [dependencies]
@@ -19,6 +25,14 @@ flate2    = { version = "1",   features = ["rust_backend"] }
 rd-core   = { path = "vendor/rd-core" }
 # 2.3: reto-firma del canal (los tipos se usan directamente en sim_canal.rs).
 ed25519-dalek = "2"
+# 3.1 (AD-11): lector del Fichero en streaming pull, nunca DOM. Sólo el parser:
+# `default = []`, sin `serde` ni `async-tokio` (lo que no se usa no entra en el
+# .apk; el umbral de tamaño lo vigila FR-44). Las features por defecto de 0.42
+# ya son cero, así que se deja tal cual y se ve en el diff si alguien las toca.
+# `cargo vendor` de esta crate queda aplazado al empaquetado de publicación (D2
+# del 25/11): el build de pmbootstrap compila con red y el `Cargo.lock` va
+# commiteado porque el build es `--locked`.
+quick-xml = "0.42"
 
 [build-dependencies]
 cpp_build = "0.5"

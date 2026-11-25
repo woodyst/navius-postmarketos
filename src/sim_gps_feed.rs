@@ -125,7 +125,12 @@ fn reloj_ms() -> i64 {
 const MAX_POR_BOMBEO: usize = 64;
 /// Techo de ticks en cola: una tanda del tamaño de una emisión entera cabe de
 /// sobra (1 h a 1 Hz = 3600); un productor desbocado no puede tumbar la app.
-const MAX_TICKS: usize = 20_000;
+///
+/// `pub(crate)` desde la 3.1: el lector del Fichero (`gps_reproductor`)
+/// rechaza por el mismo techo y no puede tener su propio literal (dos fuentes
+/// del mismo límite derivan el día que alguien toque una). La superficie del
+/// puerto (propiedades y métodos) no cambia: ésta es una constante interna.
+pub(crate) const MAX_TICKS: usize = 20_000;
 
 /// `f64 -> i64` sin la saturación silenciosa del cast (`1e19 as i64` se queda
 /// en i64::MAX y el plazo desborda al sumar): fuera de rango, se rechaza.
@@ -164,13 +169,13 @@ fn generar_secuencia(lat: f64, lon: f64, n: i32, cada_ms: i32) -> Vec<Tick> {
 // magnitudes del puerto.
 // ---------------------------------------------------------------------------
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct Tick {
-    t_ms: i64,
-    lat: f64,
-    lon: f64,
-    kmh: f64,
-    acc: f64,
-    has_fix: bool,
+pub(crate) struct Tick {
+    pub(crate) t_ms: i64,
+    pub(crate) lat: f64,
+    pub(crate) lon: f64,
+    pub(crate) kmh: f64,
+    pub(crate) acc: f64,
+    pub(crate) has_fix: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -933,7 +938,11 @@ fn parsear_tick(j: &mut Json) -> Result<Tick, String> {
     Ok(t)
 }
 
-fn parsear_ticks(texto: &str) -> Result<Vec<Tick>, String> {
+/// `pub(crate)` desde la 3.1: la prueba de la tanda del Reproductor la mete por
+/// el MISMO parser que `cargar_ticks`/`encolar_tanda`, en vez de mirar
+/// subcadenas del JSON (un formato que sólo se parece no es el que come el
+/// feed). El puerto no se toca: es una función interna.
+pub(crate) fn parsear_ticks(texto: &str) -> Result<Vec<Tick>, String> {
     let mut j = Json::nuevo(texto);
     // Cadena vacía NO es «cola vacía»: vaciar se pide con `[]`. Si se aceptara,
     // un descuido del productor limpiaría la reproducción en silencio.
