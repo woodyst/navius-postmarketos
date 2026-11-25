@@ -41,6 +41,17 @@ ApplicationWindow {
     // así que GpsSource no distingue una de otra: sólo cambia su target. Sin la
     // opción activa no se crea temporizador ni cola: el objeto sólo existe.
     SimGpsFeed     { id: simFeed }
+    // Reproductor del Fichero (3.1): lee el GPX del disco en streaming y lo
+    // convierte en la tanda que come `SimGpsFeed`. No es un adaptador del
+    // puerto (no expone `pos_*`): la entrega la sigue haciendo la cola única
+    // del feed. Vive junto a `simFeed`, pero SÓLO existe con la puerta de
+    // depuración abierta (AD-19): apagada no hay objeto, ni fichero abierto,
+    // ni temporizador, ni superficie (se accede por `reproductorGps.item`).
+    Loader {
+        id: reproductorGps
+        active: root.simGpsRealActivo
+        sourceComponent: Component { GpsReproductor { } }
+    }
     // Canal TLS con el diseñador (2.3). La escucha nace con «Sim GPS real» y
     // muere al desactivarla (AD-19): sin puerta abierta no hay puerto abierto.
     SimCanal       { id: canal }
@@ -177,6 +188,58 @@ ApplicationWindow {
     property bool simGpsRealBloqueado: false
     readonly property var fuenteGps: root.simGpsRealActivo ? simFeed : satModel
 
+    // ── Productor de la cola (3.1): canal o fichero, nunca los dos ─────────
+    // Un solo productor a la vez (regla de hierro de la historia): pedir el
+    // segundo mientras el primero está activo se rechaza con mensaje, no se
+    // mezcla. El fichero lo dice esta bandera; el canal, su sesión (escuchar no
+    // es emitir: la escucha vive mientras la puerta está abierta).
+    property bool _reproduceFicheroActivo: false
+    // Resumen del último Fichero abierto, para el ack de Debug del humo.
+    property var _reproduceResumen: null
+    // Último rechazo o aviso del Reproductor. Viaja en el ack porque el ack se
+    // reescribe con el eco del comando en el mismo turno y el mensaje se
+    // perdería (el mismo motivo por el que el banco de 2.4 se mira en la
+    // bitácora). Vacío = la última vez fue bien.
+    property string _reproduceAviso: ""
+
+    function _canalOcupaLaCola() {
+        if (!canal.escuchando) return false
+        try {
+            var e = JSON.parse(canal.estado_json())
+            return e.sesion_id !== null && e.sesion_id !== undefined && e.sesion_id !== ""
+        } catch (err) {
+            // Falla CERRADO: un estado ilegible no puede dejar entrar el Fichero
+            // sobre una sesión viva (serían dos productores en la misma cola,
+            // que es la regla de hierro de la historia). Antes devolvía false y
+            // el peor caso —no saber— se resolvía mezclando.
+            console.warn("canal: estado ilegible, se da la cola por ocupada:", err)
+            return true
+        }
+    }
+
+    // Suelta el Fichero y deja de ser el productor: cierra el descriptor
+    // (`cerrar()` del Reproductor), vacía la cola como un corte del canal y
+    // limpia el resumen. Es la vía sin GUI para parar una reproducción, y la
+    // misma que se usa al cerrar la puerta de depuración.
+    function _reproduceParar(motivo) {
+        if (reproductorGps.item !== null)
+            reproductorGps.item.cerrar()
+        if (root._reproduceFicheroActivo) {
+            simFeed.cargar_ticks("[]")
+            root._reproduceFicheroActivo = false
+        }
+        root._reproduceResumen = null
+        root._reproduceAviso = ""
+        if (motivo) console.warn("[reproduce] parado: " + motivo)
+    }
+
+    function _reproduceTexto() {
+        if (!root._reproduceResumen) return " fich=-"
+        var r = root._reproduceResumen
+        return " fich=" + r.n + "/" + r.ticks_entregables + "/h" + r.huecos
+                + "/a" + (r.avisos ? r.avisos.length : 0)
+    }
+
     // Única puerta de escritura de la fuente (UI, source_set, restaurar).
     function aplicarFuenteGpsSimReal(v) {
         if (root.simGpsRealBloqueado) return
@@ -216,6 +279,13 @@ ApplicationWindow {
         // Plan nuevo (primer tick de una tanda o re-emisión): cargar + iniciar
         // es lo que fija el ancla del feed y, con ella, el pre-buffer de 2 s.
         function onEmision_iniciada(tanda) {
+            // Un solo productor de la cola (3.1): si hay un Fichero
+            // reproduciéndose, la tanda del canal NO entra (no se mezcla). La
+            // sesión del diseñador no se toca: la exclusividad es de la cola.
+            if (root._reproduceFicheroActivo) {
+                console.warn("canal: la cola está ocupada por el Fichero; tanda descartada")
+                return
+            }
             const err = simFeed.cargar_ticks(tanda)
             if (err.length > 0)
                 console.warn("canal: el feed rechazó la tanda:", err)
@@ -223,6 +293,13 @@ ApplicationWindow {
         }
         // Tick que sigue: se añade a la cola sin re-anclar.
         function onTicks_llegados(tanda) {
+            // Un solo productor (3.1): con un Fichero en la cola, la tanda del
+            // canal no se encola. No basta con guardar `onEmision_iniciada`:
+            // por aquí pasan los ticks de continuación de la misma emisión.
+            if (root._reproduceFicheroActivo) {
+                console.warn("canal: la cola está ocupada por el Fichero; tick descartado")
+                return
+            }
             const err = simFeed.encolar_tanda(tanda)
             if (err.length > 0)
                 console.warn("canal: el feed rechazó un tick:", err)
@@ -237,6 +314,12 @@ ApplicationWindow {
         // `detener()`, que invalidaría el puerto: tras un corte, Navius tiene
         // que reaccionar como ante una pérdida real de señal.
         function onEmision_cortada() {
+            // Un solo productor (3.1): el corte del canal no vacía la cola del
+            // Fichero (ni el último fix que esté en pie).
+            if (root._reproduceFicheroActivo) {
+                console.warn("canal: la cola está ocupada por el Fichero; corte ignorado")
+                return
+            }
             simFeed.cargar_ticks("[]")
         }
         // Plan nuevo dentro de la misma emisión (2.6: cambio de ritmo o salto).
@@ -244,6 +327,12 @@ ApplicationWindow {
         // entregados: el coche no volvió a nacer, sólo cambió de paso, y esa cifra
         // es la que el diseñador usa para ver el progreso y medir el ritmo.
         function onEmision_reanclada(tanda) {
+            // Un solo productor (3.1): un plan nuevo del canal no re-ancla la
+            // cola mientras manda el Fichero.
+            if (root._reproduceFicheroActivo) {
+                console.warn("canal: la cola está ocupada por el Fichero; re-anclaje descartado")
+                return
+            }
             const err = simFeed.recargar(tanda)
             if (err.length > 0)
                 console.warn("canal: el feed rechazó el plan nuevo:", err)
@@ -253,6 +342,13 @@ ApplicationWindow {
         // las tres llama a `detener()`: cambiar de ritmo o saltar de punto no
         // desconecta el GPS, y el último fix tiene que seguir en pie.
         function onControl_reproduccion(accion) {
+            // Un solo productor (3.1): pausar/reanudar/vaciar del diseñador son
+            // verbos sobre la cola y la cola es del Fichero mientras dura.
+            if (root._reproduceFicheroActivo) {
+                console.warn("canal: la cola está ocupada por el Fichero; control \"" + accion
+                             + "\" descartado")
+                return
+            }
             if (accion === "pausar") {
                 simFeed.pausar()
             } else if (accion === "reanudar") {
@@ -278,7 +374,15 @@ ApplicationWindow {
         repeat: true
         running: root.simGpsRealActivo
         triggeredOnStart: true
-        onTriggered: canal.entregados_feed = simFeed.entregados
+        onTriggered: {
+            canal.entregados_feed = simFeed.entregados
+            // 3.1: cuando la cola del fichero se agota, el Fichero deja de ser
+            // el productor y el canal vuelve a poder entrar. Se mira aquí (y no
+            // con un `Binding`) por el mismo motivo que el contador: dentro de
+            // una entrega del feed no se toca el objeto.
+            if (root._reproduceFicheroActivo && simFeed.pausado_por_cola)
+                root._reproduceFicheroActivo = false
+        }
     }
 
     onSimGpsRealActivoChanged: {
@@ -293,6 +397,12 @@ ApplicationWindow {
             // Corte inmediato: el diseñador pierde el canal en el mismo instante
             // en que el dispositivo recupera el hardware (AC4/AD-19).
             canal.desactivar()
+            // 3.1: cerrar la puerta suelta el Fichero y el productor; el Loader
+            // destruye el objeto (y con él se cierra el descriptor). Se para
+            // por la misma vía que el comando `reproduce parar`: así el último
+            // aviso no se queda pegado al siguiente ack atribuyendo un motivo
+            // que ya no es.
+            root._reproduceParar("puerta de depuración apagada")
             // Parar la fuente planada SIEMPRE antes de reanimar el hardware;
             // ambos emiten position_changed al parar (clear_data del hardware,
             // invalidación del feed) y hay que soltarlos con la fuente nueva ya
@@ -10467,6 +10577,12 @@ ApplicationWindow {
     //        puerta abierta y una sesión; `carga off` lo para.
     //   echo "source_set sim" > $D/navius_cmd  → fuente GPS = la del diseñador (2.2)
     //   echo "source_set hardware" > $D/navius_cmd → fuente GPS = hardware del dispositivo
+    //   echo "reproduce /tmp/x.gpx" > $D/navius_cmd → Reproductor GPS (3.1): abre
+    //        el Fichero del disco y lo mete en la cola del feed. Rechaza si el
+    //        canal tiene sesión (un solo productor) y deja `fich=` en el ack.
+    //   echo "reproduce parar" > $D/navius_cmd → suelta el Fichero (cerrar el
+    //        descriptor), vacía la cola como un corte y deja `fich=-`. Es la
+    //        forma de parar una reproducción sin apagar la puerta de Debug.
     //   (el dedup es por contenido idéntico: para repetir una orden pon una
     //    primera línea con epoch, ver «Formato batch» más abajo)
     // Fine control (repeat with timestamp suffix to re-send):
@@ -10519,6 +10635,12 @@ ApplicationWindow {
         xhr.open("PUT", _ackPath)
         xhr.send(root._tsLocal() + " CMD: " + msg
                  + " src=" + (root.simGpsRealActivo ? "diseñador" : "dispositivo")
+                 // 3.1: qué Fichero se abrió y con qué cuenta (n/entregables/
+                 // huecos/avisos). Es plano de control de Debug: con la puerta
+                 // cerrada no hay reproductor y esto dice `fich=-`.
+                 + root._reproduceTexto()
+                 + (root._reproduceAviso.length > 0
+                    ? " rep=\"" + root._reproduceAviso + "\"" : "")
                  // Testigo del feed para el humo (D7): plano de control, no de
                  // navegación. Barato: el ack ya solo corre con debugMode.
                  + " feed=" + simFeed.estado()
@@ -10526,6 +10648,10 @@ ApplicationWindow {
                  // (2.7): sin esto el banco no puede decir si una tanda llegó o si
                  // se fue por el sumidero antes de mirar el feed.
                  + (canal.escuchando ? " masa=" + canal.masa_json() : "")
+                 // 3.1: ¿hay sesión con el diseñador? Es lo que decide si el
+                 // Fichero puede entrar en la cola (un solo productor). Va en
+                 // el ack para que un «reproduce» rechazado se explique solo.
+                 + (canal.escuchando ? " sesion=" + (root._canalOcupaLaCola() ? "1" : "0") : "")
                  // PIN vigente solo mientras hay escucha abierta y ventana
                  // abierta (2.3): fuera de Debug no se escribe jamás.
                  + (canal.escuchando ? " pin=" + canal.pin_vigente_texto() : "")
@@ -10747,6 +10873,86 @@ ApplicationWindow {
             // Sesión bloqueada por entorno «sin simulador»: no se aplica; el
             // ack lleva la fuente actual (`src=`), que sigue siendo la del
             // dispositivo (`aplicarFuenteGpsSimReal` sale sin tocar nada).
+        }
+        else if (/^reproduce(\s|$)/i.test(cmd)) {
+            // 3.1: reproducir un Fichero del disco sin diseñador ni red. Es la
+            // vía sin GUI de 3.2 (el teléfono no tiene inyección de toques) y
+            // el orquestador sigue siendo QML: abrir → tanda → cola del feed.
+            // El canal y el Fichero no se mezclan: si hay sesión con el
+            // diseñador, se rechaza sin tocar lo que el diseñador está viendo.
+            var rutaRep = cmd.replace(/^reproduce\s*/i, "").trim()
+            // `reproduce parar` suelta el Fichero sin apagar la puerta de
+            // depuración (antes no había forma de parar una reproducción salvo
+            // cerrar la puerta).
+            var esParar = /^(parar|stop|detener)$/i.test(rutaRep)
+            if (esParar) {
+                if (!root.simGpsRealActivo) {
+                    root._reproduceAviso = ""
+                    root._writeAck("reproduce parar: la puerta de depuración está apagada")
+                } else {
+                    root._reproduceParar("orden de Debug")
+                    root._writeAck("reproduce parar: fich=- (fichero cerrado y cola vacía)")
+                }
+            } else if (rutaRep === "") {
+                root._reproduceAviso = ""
+                root._writeAck("reproduce: falta la ruta (reproduce /ruta/al/fichero.gpx)")
+            } else if (!root.simGpsRealActivo) {
+                // El aviso de la vez anterior no se hereda: el ack publica el
+                // `rep=` de ESTE turno o nada.
+                root._reproduceAviso = ""
+                root._writeAck("reproduce: la puerta de depuración está apagada (source_set sim)")
+            } else if (root._canalOcupaLaCola()) {
+                root._reproduceAviso = "la cola está ocupada por el canal"
+                root._writeAck("reproduce: " + root._reproduceAviso)
+            } else if (reproductorGps.item === null) {
+                root._reproduceAviso = ""
+                root._writeAck("reproduce: el reproductor no está disponible")
+            } else {
+                var crudoRep = reproductorGps.item.abrir(rutaRep)
+                var resRep = null
+                try { resRep = JSON.parse(crudoRep) } catch (e) { resRep = null }
+                if (resRep === null) {
+                    root._reproduceAviso = ""
+                    root._writeAck("reproduce: respuesta ilegible del reproductor: " + crudoRep)
+                } else if (!resRep.ok) {
+                    // Rechazo del contrato: qué pasó y qué hacer, y Navius sigue.
+                    root._reproduceAviso = resRep.error + " · " + resRep.que_hacer
+                    console.warn("[reproduce] " + root._reproduceAviso)
+                    root._writeAck("reproduce: " + root._reproduceAviso)
+                } else {
+                    // `_reproduceResumen` NO se asigna aquí: el ack lo publica
+                    // como `fich=` y describiría un plan que aún no está en la
+                    // cola si `ticks_json` o `cargar_ticks` fallan. Se pone al
+                    // final, cuando la tanda ya está dentro.
+                    var tandaRep = reproductorGps.item.ticks_json(0, resRep.ticks_entregables)
+                    if (tandaRep.charAt(0) !== "[") {
+                        var malRep = null
+                        try { malRep = JSON.parse(tandaRep) } catch (e) { malRep = null }
+                        var porque = (malRep && malRep.error) ? malRep.error : tandaRep
+                        root._reproduceAviso = "el fichero no dio tanda: " + porque
+                        console.warn("[reproduce] " + root._reproduceAviso)
+                        root._writeAck("reproduce: " + root._reproduceAviso)
+                    } else {
+                        var errRep = simFeed.cargar_ticks(tandaRep)
+                        if (errRep.length > 0) {
+                            // La cola del feed no se toca: se queda como estaba.
+                            root._reproduceAviso = "el feed rechazó la tanda: " + errRep
+                            console.warn("[reproduce] " + root._reproduceAviso)
+                            root._writeAck("reproduce: " + root._reproduceAviso)
+                        } else {
+                            simFeed.iniciar()
+                            root._reproduceResumen = resRep
+                            root._reproduceFicheroActivo = true
+                            root._reproduceAviso = ""
+                            root._writeAck("reproduce " + rutaRep + " → " + resRep.n
+                                           + " trkpts de " + resRep.duracion_ms + " ms, "
+                                           + resRep.ticks_entregables + " ticks, "
+                                           + resRep.huecos + " huecos, "
+                                           + (resRep.avisos ? resRep.avisos.length : 0) + " avisos")
+                        }
+                    }
+                }
+            }
         }
         else if (/^carga\s/i.test(cmd) || cmd.toLowerCase() === "carga") {
             // Banco de carga del canal (spec 2.4): `carga <canal> <kiB>` encharca
