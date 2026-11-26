@@ -142,6 +142,23 @@ pub enum TipoCtl {
     /// prioridad por encima de `tick` es lo que permite aplicarla antes del
     /// siguiente tick, adelantándose a lo que ya iba en vuelo.
     Reproduccion = 17,
+    /// 3.2 (D4): metadatos del push de un Fichero (nombre, tamaño, sha256 y
+    /// versión declarada). Por `ctl`: no es contenido, es una declaración.
+    FilePush = 18,
+    /// 3.2 (D4): trozo de un Fichero por offset. **El único tipo por `file`**:
+    /// es el contenido que reanuda por offset y que por eso va por la cola
+    /// descartable, sin bloquear `tick` ni `ctl`.
+    FileTrozo = 19,
+    /// 3.2 (D2): acuse del teléfono con `estado` y `desde` — dos acuses
+    /// alrededor del sha256 (`aceptando` antes de los bytes, `listo` o
+    /// `rechazado` después). Por `ctl`: es estado de la transferencia.
+    FileReady = 20,
+    /// 3.2 (D3): decisión del panel del teléfono. Por `ctl`; el panel que la
+    /// produce es la 3.2b.
+    PanelDecision = 21,
+    /// 3.2 (D1): arranque de una sesión local. Por `ctl`; estrena
+    /// `modo:"local"` (`"stream"` ⇒ `control_rechazado`).
+    SessionStart = 22,
 }
 
 impl TipoCtl {
@@ -164,6 +181,11 @@ impl TipoCtl {
             15 => TipoCtl::ProgresoSesion,
             16 => TipoCtl::EmitioFin,
             17 => TipoCtl::Reproduccion,
+            18 => TipoCtl::FilePush,
+            19 => TipoCtl::FileTrozo,
+            20 => TipoCtl::FileReady,
+            21 => TipoCtl::PanelDecision,
+            22 => TipoCtl::SessionStart,
             _ => return None,
         })
     }
@@ -179,6 +201,14 @@ impl TipoCtl {
     pub fn canal_exigido(self) -> Option<Canal> {
         match self {
             TipoCtl::Tick => Some(Canal::Tick),
+            // 3.2 (D4): el contenido del Fichero es lo único que viaja por
+            // `file`. `file_push`, sus acuses y el arranque son estado de la
+            // sesión y van por `ctl`.
+            TipoCtl::FileTrozo => Some(Canal::File),
+            TipoCtl::FilePush => Some(Canal::Ctl),
+            TipoCtl::FileReady => Some(Canal::Ctl),
+            TipoCtl::PanelDecision => Some(Canal::Ctl),
+            TipoCtl::SessionStart => Some(Canal::Ctl),
             TipoCtl::Relleno => None,
             _ => Some(Canal::Ctl),
         }
@@ -465,8 +495,26 @@ mod pruebas {
         // no cambia de número.
         assert_eq!(TipoCtl::Reproduccion as u8, 17);
         assert_eq!(TipoCtl::desde_u8(17), Some(TipoCtl::Reproduccion));
+        // 3.2 (D4): el hueco real tras el 17, en el orden del contrato. Se
+        // añaden al final y no se reutiliza ningún número: un canal viejo que
+        // viera el 18 como «desconocido» tiene que seguir cortando, no
+        // interpretarlo como otra cosa.
+        assert_eq!(TipoCtl::FilePush as u8, 18);
+        assert_eq!(TipoCtl::FileTrozo as u8, 19);
+        assert_eq!(TipoCtl::FileReady as u8, 20);
+        assert_eq!(TipoCtl::PanelDecision as u8, 21);
+        assert_eq!(TipoCtl::SessionStart as u8, 22);
+        for (n, t) in [
+            (18, TipoCtl::FilePush),
+            (19, TipoCtl::FileTrozo),
+            (20, TipoCtl::FileReady),
+            (21, TipoCtl::PanelDecision),
+            (22, TipoCtl::SessionStart),
+        ] {
+            assert_eq!(TipoCtl::desde_u8(n), Some(t));
+        }
         // Y lo que no está en el registro sigue siendo error de protocolo.
-        assert_eq!(TipoCtl::desde_u8(18), None);
+        assert_eq!(TipoCtl::desde_u8(23), None);
         assert_eq!(TipoCtl::desde_u8(0), None);
     }
 
@@ -484,6 +532,17 @@ mod pruebas {
             Some(Canal::Ctl),
             "una orden de ritmo por `tick` no es posición: es protocolo roto"
         );
+        // 3.2 (D4): sólo el contenido del Fichero va por `file`; los metadatos,
+        // los acuses, el panel y el arranque son estado de sesión (`ctl`).
+        assert_eq!(TipoCtl::FileTrozo.canal_exigido(), Some(Canal::File));
+        for t in [
+            TipoCtl::FilePush,
+            TipoCtl::FileReady,
+            TipoCtl::PanelDecision,
+            TipoCtl::SessionStart,
+        ] {
+            assert_eq!(t.canal_exigido(), Some(Canal::Ctl), "{t:?}");
+        }
         assert_eq!(TipoCtl::Hello.canal_exigido(), Some(Canal::Ctl));
         assert_eq!(TipoCtl::Relleno.canal_exigido(), None, "el banco encharca cualquiera");
     }

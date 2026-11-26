@@ -8,6 +8,7 @@ pub mod banco;
 pub mod quadro;
 pub mod mensajes;
 pub mod emision;
+pub mod fichero;
 pub mod pares;
 pub mod rechazo;
 pub mod clave;
@@ -30,7 +31,14 @@ pub use emision::{
     RelojSesion, Ritmo, Sonda, Veredicto, SONDAS, TOPE_CTL, TOPE_FILE, TOPE_MIRROR, TOPE_TEL,
     TOPE_TICK, TROZO_MAX,
 };
-pub use mensajes::{CodigoError, Entrada, Mensaje, Relleno, RespuestaReloj, Sobre, SondaReloj};
+pub use mensajes::{
+    CodigoError, Entrada, FilePush, FileReady, FileTrozo, Mensaje, PanelDecision, Relleno,
+    RespuestaReloj, SessionStart, Sobre, SondaReloj,
+};
+pub use fichero::{
+    ficha_de_ruta, DecisionPanel, EstadoTransferencia, Ficha, PlanEnvio, Recepcion, RechazoFichero,
+    TROZO_DATOS,
+};
 pub use streaming::{
     EfectoControl, EmisionFin, EmisorTicks, Entrega, Orden, ProgresoSesion, Rechazo,
     ReceptorTicks, Reproduccion, Tick as TickCanal, INFORMES_QUIETO, MAX_PERDIDOS_LISTA,

@@ -492,6 +492,17 @@ impl RolDispositivo {
             // Relleno del banco de carga: no es un mensaje de la sesión. Se
             // deja pasar sin decisión ni aviso (cientos por segundo).
             Mensaje::Relleno(_) => Salida::new(),
+            // 3.2: los tipos del Fichero los resuelve el armazón ANTES de esta
+            // máquina (igual que 14/16/17): el codec ya comprobó el canal y
+            // aquí no hay nada que decidir de fases. Si llegaran aquí —una
+            // entrada construida a mano, un armazón futuro— se dejan pasar en
+            // silencio: cortar por un `file_trozo` tiraría el emparejamiento
+            // vivo por un mensaje que no toca la sesión.
+            Mensaje::FilePush(_)
+            | Mensaje::FileTrozo(_)
+            | Mensaje::FileReady(_)
+            | Mensaje::PanelDecision(_)
+            | Mensaje::SessionStart(_) => Salida::new(),
             Mensaje::SessionEnd(f) => {
                 let id_local = match &self.fase {
                     Fase::Sesion { sesion_id, .. } => Some(sesion_id.clone()),
@@ -1197,6 +1208,15 @@ impl RolDisenador {
             // se ignora en silencio, como las sondas de reloj de arriba: antes de
             // saber con quién se habla no se contesta nada.
             Mensaje::ProgresoSesion(_) => Salida::new(),
+            // 3.2: el fichero (push, trozos, acuses, panel y arranque local) lo
+            // resuelve el armazón antes de llegar aquí. Se deja pasar sin
+            // cortar: un `file_ready` no es «mensaje inesperado», y cerrar por
+            // él tiraría una sesión viva por un acuse.
+            Mensaje::FilePush(_)
+            | Mensaje::FileTrozo(_)
+            | Mensaje::FileReady(_)
+            | Mensaje::PanelDecision(_)
+            | Mensaje::SessionStart(_) => Salida::new(),
             otro => Salida::new()
                 .con(Suceso::Rechazo {
                     motivo: Motivo::Protocolo,
@@ -2851,5 +2871,97 @@ mod pruebas {
     fn sin_socket_se_abre_cuando_toca_y_no_antes() {
         assert_eq!(orden_del_socket(true, 1_000, 1_000, false, 0), OrdenSocket::Abrir);
         assert_eq!(orden_del_socket(true, 1_000, 1_002, false, 0), OrdenSocket::Nada);
+    }
+
+    /// 3.2: un `file_trozo` por su canal no puede cortar. Antes del registro el
+    /// codec lo tomaba por «tipo desconocido» (`protocolo` + cierre) y, si
+    /// llegaba a la máquina, el `otro => cerrar` de las dos fases hacía lo
+    /// mismo. Ahora el armazón lo resuelve antes, y esta prueba fija las dos
+    /// mitades: el codec lo entrega y la máquina no lo toma por inesperado.
+    #[test]
+    fn un_file_trozo_por_su_canal_no_corta_el_emparejamiento() {
+        use crate::enlace::canal::mensajes::SessionStart;
+        use crate::enlace::canal::quadro::{descuadrar, encuadrar};
+        use crate::enlace::canal::{Absorcion, Canal, TipoCtl};
+
+        let mut e = Esc::nuevo();
+        e.abrir_ventana();
+        let mut rd = RolDispositivo::nuevo();
+        let mut rz = RolDisenador::nuevo();
+        let mut dx = CtxDispositivo {
+            claves: &e.cd,
+            pares: &mut e.pd,
+            nombre: "epo2",
+            version_navius: "1.0.17",
+            ahora: AH,
+            ahora_ms: AH * 1000,
+            ventana_pin: &mut e.ventana,
+            sesion: &mut e.sesion,
+        };
+        let mut zx = CtxDisenador {
+            claves: &e.cz,
+            pares: &mut e.pz,
+            nombre: "despacho",
+            version: "0.1",
+            ahora: AH,
+            ahora_ms: AH * 1000,
+        };
+        // Abrir la sesión de verdad (PIN + reto + firma): el caso que importa
+        // es «con el emparejamiento vivo».
+        rd.tratar(Mensaje::Hello(rz.hello(&zx)).into(), &mut dx);
+        let s = rd.tratar(Mensaje::PairBegin(rz.pair_begin(&zx, PIN)).into(), &mut dx);
+        let r = respuesta(&paso_disenador(&mut rz, &mut zx, &s.mensajes));
+        let s = rd.tratar(Mensaje::AuthResponde(r).into(), &mut dx);
+        assert!(matches!(&s.sucesos[..], [Suceso::SesionAbierta { .. }]), "{:?}", s.sucesos);
+
+        // El cuadro viaja por `file` y el codec lo reconoce (antes era
+        // `ErrorCuadro::Protocolo` por tipo fuera del registro).
+        let mut bytes = encuadrar(
+            TipoCtl::FileTrozo,
+            Canal::File,
+            1,
+            br#"{"nombre":"traza.gpx","offset":0,"datos":"AAE="}"#,
+        );
+        let cuadro = match descuadrar(&mut bytes) {
+            Absorcion::Cuadro(c) => *c,
+            otro => panic!("el codec debía entregar el trozo, llegó {otro:?}"),
+        };
+        let entrada = Mensaje::analizar_cuadro(&cuadro).expect("trozo por su canal");
+        let sal = rd.tratar(entrada, &mut dx);
+        assert!(!sal.cerrar, "un file_trozo no cierra la conexión");
+        assert!(
+            !sal.sucesos.iter().any(|x| matches!(x, Suceso::Rechazo { .. })),
+            "no se rechaza como inesperado: {:?}",
+            sal.sucesos
+        );
+        assert!(sal.mensajes.is_empty());
+
+        // Y la misma verdad en el otro rol: un `file_ready` no le corta la
+        // sesión al diseñador.
+        let sal = rz.tratar(
+            Mensaje::FileReady(crate::enlace::canal::mensajes::FileReady::aceptando("traza.gpx", 0))
+                .into(),
+            &mut zx,
+        );
+        assert!(!sal.cerrar);
+        assert!(!sal.sucesos.iter().any(|x| matches!(x, Suceso::Rechazo { .. })));
+
+        // El arranque local también lo resuelve el armazón: la máquina no lo
+        // toma por «inesperado».
+        let sal = rd.tratar(
+            Mensaje::SessionStart(SessionStart {
+                sesion_id: "s".into(),
+                modo: SessionStart::MODO_LOCAL.into(),
+                fichero: "traza.gpx".into(),
+                fichero_hash: "a".repeat(64),
+                semilla: None,
+                cadencia_hz: None,
+                hora_inicio_utc: None,
+                modelo_resumen: None,
+            })
+            .into(),
+            &mut dx,
+        );
+        assert!(!sal.cerrar);
     }
 }

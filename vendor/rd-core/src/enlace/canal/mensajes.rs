@@ -7,6 +7,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::clave::{b64, desde_b64};
+use super::fichero::{DecisionPanel, EstadoTransferencia};
 use super::quadro::{Canal, Cuadro, TipoCtl};
 use super::streaming::{EmisionFin, ProgresoSesion, Reproduccion, Tick};
 
@@ -169,6 +171,159 @@ pub struct Relleno {
     pub relleno: String,
 }
 
+/// 3.2 (D4): `file_push`, del diseñador al teléfono. Declara el Fichero antes
+/// de mandar un byte: nombre, tamaño, sha256 y la versión que se ve en la
+/// cabecera (informativa: la de verdad se decide al cerrar, D3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FilePush {
+    pub nombre: String,
+    pub tam: u64,
+    pub sha256: String,
+    #[serde(default)]
+    pub version_fichero: String,
+}
+
+/// 3.2 (D4): `file_trozo`, el único mensaje que viaja por `file`. Los datos van
+/// en base64 porque la carga del cuadro es JSON UTF-8 y un GPX no tiene por
+/// qué serlo; el offset es el del byte 0 del fichero.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileTrozo {
+    /// Nombre con el que aterriza en el teléfono (el acuse puede haberlo
+    /// renombrado a `nombre (2).gpx`).
+    pub nombre: String,
+    pub offset: u64,
+    pub datos: String,
+}
+
+impl FileTrozo {
+    pub fn nuevo(nombre: impl Into<String>, offset: u64, datos: &[u8]) -> Self {
+        FileTrozo {
+            nombre: nombre.into(),
+            offset,
+            datos: b64(datos),
+        }
+    }
+
+    /// Los bytes del trozo, ya decodificados. Un base64 roto es de quien
+    /// llama (y se contesta `protocolo`), no un pánico.
+    pub fn bytes(&self) -> Result<Vec<u8>, String> {
+        desde_b64(&self.datos).ok_or_else(|| "los datos del trozo no son base64".to_string())
+    }
+}
+
+/// 3.2 (D2): `file_ready`, del teléfono al diseñador. Dos acuses alrededor del
+/// sha256: `aceptando` con el `desde` (0 o el offset del `.parcial`) y luego
+/// `listo` o `rechazado` con el motivo. El nombre es el que quedó en el
+/// dispositivo (puede ser `nombre (2).gpx`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileReady {
+    pub nombre: String,
+    pub estado: EstadoTransferencia,
+    #[serde(default)]
+    pub desde: u64,
+    /// Presente con `listo` y versión mayor: «se lista con aviso».
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aviso_version: Option<String>,
+    /// Presente con `rechazado`: token estable (`sha256`, `version`, …).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motivo: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub que_hacer: Option<String>,
+    /// Queda listado en **Sim GPS real** (contrato §4).
+    #[serde(default)]
+    pub lista: bool,
+}
+
+impl FileReady {
+    pub fn aceptando(nombre: impl Into<String>, desde: u64) -> Self {
+        FileReady {
+            nombre: nombre.into(),
+            estado: EstadoTransferencia::Aceptando,
+            desde,
+            aviso_version: None,
+            motivo: None,
+            que_hacer: None,
+            lista: false,
+        }
+    }
+
+    pub fn listo(
+        nombre: impl Into<String>,
+        desde: u64,
+        aviso_version: Option<String>,
+    ) -> Self {
+        FileReady {
+            nombre: nombre.into(),
+            estado: EstadoTransferencia::Listo,
+            desde,
+            aviso_version,
+            motivo: None,
+            que_hacer: None,
+            lista: true,
+        }
+    }
+
+    pub fn rechazado(
+        nombre: impl Into<String>,
+        motivo: impl Into<String>,
+        que_hacer: impl Into<String>,
+    ) -> Self {
+        FileReady {
+            nombre: nombre.into(),
+            estado: EstadoTransferencia::Rechazado,
+            desde: 0,
+            aviso_version: None,
+            motivo: Some(motivo.into()),
+            que_hacer: Some(que_hacer.into()),
+            // Un rechazo no deja fila que listar.
+            lista: false,
+        }
+    }
+
+    pub fn es_listo(&self) -> bool {
+        self.estado == EstadoTransferencia::Listo
+    }
+}
+
+/// 3.2 (D3): `panel_decision`, del teléfono al diseñador. El panel que lo
+/// produce es la 3.2b; el tipo se declara aquí para no inventar números luego.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PanelDecision {
+    pub nombre: String,
+    pub decision: DecisionPanel,
+}
+
+/// 3.2 (D1): `session_start` con `modo:"local"`. Los campos del contrato que
+/// todavía no gobiernan nada en la 3.2a se aceptan opcionales: el arranque
+/// local sólo necesita saber qué Fichero y con qué hash.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionStart {
+    pub sesion_id: String,
+    pub modo: String,
+    /// Nombre del Fichero en el dispositivo (el que dejó el acuse).
+    #[serde(default)]
+    pub fichero: String,
+    /// sha256 del Fichero que se quiere arrancar: se coteja antes de tocar la
+    /// cola (el nombre solo no basta: el directorio es la lista y puede haber
+    /// un `nombre (2)`).
+    #[serde(default)]
+    pub fichero_hash: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub semilla: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cadencia_hz: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hora_inicio_utc: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modelo_resumen: Option<String>,
+}
+
+impl SessionStart {
+    /// El único modo que esta historia estrena: reproduce un Fichero del
+    /// dispositivo. `stream` era el de la 2.5 y aquí ⇒ `control_rechazado`.
+    pub const MODO_LOCAL: &'static str = "local";
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Mensaje {
     Hello(Hello),
@@ -198,6 +353,16 @@ pub enum Mensaje {
     /// 2.6: orden de reproducción del diseñador (`pause`/`resume`/`speed`/
     /// `seek`/`stop`). Sólo por `ctl`.
     Reproduccion(Reproduccion),
+    /// 3.2: metadatos del push de un Fichero (tipo 18, por `ctl`).
+    FilePush(FilePush),
+    /// 3.2: trozo de un Fichero (tipo 19, **sólo** por `file`).
+    FileTrozo(FileTrozo),
+    /// 3.2: acuse del teléfono (tipo 20, por `ctl`).
+    FileReady(FileReady),
+    /// 3.2: decisión del panel (tipo 21, por `ctl`).
+    PanelDecision(PanelDecision),
+    /// 3.2: arranque de la sesión local (tipo 22, por `ctl`).
+    SessionStart(SessionStart),
 }
 
 /// Un cuadro listo para emitir: tipo, canal y carga. La `secuencia` la pone el
@@ -251,6 +416,8 @@ impl Mensaje {
         match self {
             Mensaje::Relleno(_) => Canal::Mirror,
             Mensaje::Tick(_) => Canal::Tick,
+            // 3.2 (D4): el contenido del Fichero es lo único que va por `file`.
+            Mensaje::FileTrozo(_) => Canal::File,
             _ => Canal::Ctl,
         }
     }
@@ -276,6 +443,11 @@ impl Mensaje {
             ProgresoSesion(m) => (TipoCtl::ProgresoSesion, serde_json::to_string(m).unwrap()),
             EmisionFin(m) => (TipoCtl::EmitioFin, serde_json::to_string(m).unwrap()),
             Reproduccion(m) => (TipoCtl::Reproduccion, serde_json::to_string(m).unwrap()),
+            FilePush(m) => (TipoCtl::FilePush, serde_json::to_string(m).unwrap()),
+            FileTrozo(m) => (TipoCtl::FileTrozo, serde_json::to_string(m).unwrap()),
+            FileReady(m) => (TipoCtl::FileReady, serde_json::to_string(m).unwrap()),
+            PanelDecision(m) => (TipoCtl::PanelDecision, serde_json::to_string(m).unwrap()),
+            SessionStart(m) => (TipoCtl::SessionStart, serde_json::to_string(m).unwrap()),
         };
         Sobre {
             tipo: t,
@@ -347,6 +519,11 @@ impl Mensaje {
             TipoCtl::Reproduccion => {
                 Reproduccion(serde_json::from_str(s).map_err(*decidir)?)
             }
+            TipoCtl::FilePush => FilePush(serde_json::from_str(s).map_err(*decidir)?),
+            TipoCtl::FileTrozo => FileTrozo(serde_json::from_str(s).map_err(*decidir)?),
+            TipoCtl::FileReady => FileReady(serde_json::from_str(s).map_err(*decidir)?),
+            TipoCtl::PanelDecision => PanelDecision(serde_json::from_str(s).map_err(*decidir)?),
+            TipoCtl::SessionStart => SessionStart(serde_json::from_str(s).map_err(*decidir)?),
         })
     }
 }
@@ -443,6 +620,32 @@ mod pruebas {
                 factor_x100: 150,
             }),
             Mensaje::Reproduccion(Reproduccion::velocidad(150, 77)),
+            // 3.2: los cinco tipos nuevos, con los datos que viajan de verdad
+            // (incluido un trozo binario que no es UTF-8).
+            Mensaje::FilePush(FilePush {
+                nombre: "traza.gpx".into(),
+                tam: 77_123,
+                sha256: "a".repeat(64),
+                version_fichero: "1.0".into(),
+            }),
+            Mensaje::FileTrozo(FileTrozo::nuevo("traza.gpx", 12_000, &[0xff, 0x00, 0x80])),
+            Mensaje::FileReady(FileReady::aceptando("traza.gpx", 12_000)),
+            Mensaje::FileReady(FileReady::listo("traza (2).gpx", 77_123, Some("v2".into()))),
+            Mensaje::FileReady(FileReady::rechazado("traza.gpx", "sha256", "reenvía el Fichero")),
+            Mensaje::PanelDecision(PanelDecision {
+                nombre: "traza.gpx".into(),
+                decision: DecisionPanel::CerrarSinDecidir,
+            }),
+            Mensaje::SessionStart(SessionStart {
+                sesion_id: "20261126-120000-abcd".into(),
+                modo: "local".into(),
+                fichero: "traza.gpx".into(),
+                fichero_hash: "b".repeat(64),
+                semilla: Some(7),
+                cadencia_hz: Some(1.0),
+                hora_inicio_utc: Some("2026-11-26T12:00:00Z".into()),
+                modelo_resumen: Some("77 trkpts".into()),
+            }),
         ];
         for m in casos {
             let (t, carga) = m.serializar();
@@ -547,6 +750,96 @@ mod pruebas {
         let e = Mensaje::analizar_cuadro(&cuadro(Canal::Ctl)).expect("el progreso por ctl");
         assert!(matches!(e.mensaje, Mensaje::ProgresoSesion(_)));
         assert!(Mensaje::analizar_cuadro(&cuadro(Canal::Tick)).is_err());
+    }
+
+    /// 3.2 (D4): el trozo es el único que viaja por `file`; los metadatos, los
+    /// acuses, el panel y el arranque van por `ctl`. Un trozo por `ctl` (o un
+    /// `file_push` por `file`) no se interpreta a medias.
+    #[test]
+    fn el_fichero_declara_su_canal() {
+        use super::super::quadro::Cuadro;
+        let cuadro = |tipo, canal| Cuadro {
+            version: 1,
+            tipo,
+            canal,
+            secuencia: 4,
+            carga: br#"{"nombre":"traza.gpx","offset":0,"datos":"AAE="}"#.to_vec(),
+        };
+        let e = Mensaje::analizar_cuadro(&cuadro(TipoCtl::FileTrozo, Canal::File))
+            .expect("el trozo por file");
+        assert_eq!(e.canal, Canal::File);
+        assert!(matches!(e.mensaje, Mensaje::FileTrozo(_)));
+        let e = Mensaje::analizar_cuadro(&cuadro(TipoCtl::FileTrozo, Canal::Ctl)).unwrap_err();
+        assert!(e.contains("le toca file"), "{e}");
+
+        let push = Mensaje::FilePush(FilePush {
+            nombre: "traza.gpx".into(),
+            tam: 10,
+            sha256: "a".repeat(64),
+            version_fichero: String::new(),
+        });
+        let (tipo, carga) = push.serializar();
+        assert_eq!(tipo, TipoCtl::FilePush);
+        assert_eq!(push.canal(), Canal::Ctl);
+        let c = |canal| Cuadro {
+            version: 1,
+            tipo,
+            canal,
+            secuencia: 5,
+            carga: carga.clone(),
+        };
+        assert!(Mensaje::analizar_cuadro(&c(Canal::Ctl)).is_ok());
+        assert!(Mensaje::analizar_cuadro(&c(Canal::File)).is_err());
+
+        // Y el canal por defecto de los cinco: sólo el trozo sale por `file`.
+        let trozo = Mensaje::FileTrozo(FileTrozo::nuevo("traza.gpx", 0, b"x"));
+        assert_eq!(trozo.canal(), Canal::File);
+        assert_eq!(trozo.sobre().canal, Canal::File);
+        for m in [
+            Mensaje::FileReady(FileReady::aceptando("traza.gpx", 0)),
+            Mensaje::PanelDecision(PanelDecision {
+                nombre: "traza.gpx".into(),
+                decision: DecisionPanel::Iniciar,
+            }),
+            Mensaje::SessionStart(SessionStart {
+                sesion_id: "s".into(),
+                modo: "local".into(),
+                fichero: "traza.gpx".into(),
+                fichero_hash: "a".repeat(64),
+                semilla: None,
+                cadencia_hz: None,
+                hora_inicio_utc: None,
+                modelo_resumen: None,
+            }),
+        ] {
+            assert_eq!(m.canal(), Canal::Ctl, "{m:?}");
+        }
+    }
+
+    /// Los literales que viajan son los del contrato; el `estado` del acuse,
+    /// en minúsculas. Si esto cambia, el otro extremo (otro programa) no lo
+    /// adivina.
+    #[test]
+    fn los_literales_del_fichero_son_los_del_contrato() {
+        let (_, carga) = Mensaje::FileReady(FileReady::aceptando("traza.gpx", 42)).serializar();
+        let s = String::from_utf8(carga).unwrap();
+        assert!(s.contains("\"estado\":\"aceptando\""), "{s}");
+        assert!(s.contains("\"desde\":42"), "{s}");
+        let (_, carga) = Mensaje::PanelDecision(PanelDecision {
+            nombre: "traza.gpx".into(),
+            decision: DecisionPanel::CerrarSinDecidir,
+        })
+        .serializar();
+        assert!(String::from_utf8(carga)
+            .unwrap()
+            .contains("\"decision\":\"cerrar_sin_decidir\""));
+        // El trozo va y vuelve con bytes que no son UTF-8.
+        let t = FileTrozo::nuevo("traza.gpx", 7, &[0x00, 0xff, 0xfe]);
+        let (tipo, carga) = Mensaje::FileTrozo(t).serializar();
+        match Mensaje::analizar(tipo, &carga).unwrap() {
+            Mensaje::FileTrozo(v) => assert_eq!(v.bytes().unwrap(), vec![0x00, 0xff, 0xfe]),
+            otro => panic!("se esperaba un trozo, llegó {otro:?}"),
+        }
     }
 
     /// El canal por defecto de cada mensaje nuevo es el del contrato: el tick
