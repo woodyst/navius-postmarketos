@@ -2334,49 +2334,73 @@ impl SimCanalQObj {
             Rechazo(rd_core::enlace::canal::RechazoFichero),
         }
 
+        // ¿La conexión sigue en el mapa? Puede no estar: el C++ puede haber
+        // avisado de su caída entre el cuadro y este trozo. Antes se salía en
+        // silencio y el diseñador se quedaba esperando un acuse que ya no podía
+        // llegar; ahora se deja rastro y se contesta lo que procede (nada por el
+        // cable, porque no hay cable: el registro de rechazos y la bitácora).
+        let mut sin_conexion = false;
         let (accion, quitar) = {
             let mut e = self.estado.borrow_mut();
-            let Some(con) = e.conexiones.get_mut(&id) else { return };
-            match con.fichero.as_mut() {
-                None => (
-                    Accion::Rechazo(rd_core::enlace::canal::RechazoFichero::nuevo(
-                        "protocolo",
-                        "no hay una transferencia abierta",
-                        "empieza con file_push",
-                    )),
-                    false,
-                ),
-                Some(t) if t.nombre() != trozo.nombre => (
-                    Accion::Rechazo(rd_core::enlace::canal::RechazoFichero::nuevo(
-                        "protocolo",
-                        format!(
-                            "trozo para «{}» con la transferencia de «{}» abierta",
-                            trozo.nombre,
-                            t.nombre()
-                        ),
-                        "vuelve a enviar el Fichero",
-                    )),
-                    false,
-                ),
-                Some(t) => match t.aceptar(trozo.offset, &datos) {
-                    Ok(Evento::Sigue { .. }) => (Accion::Nada, false),
-                    Ok(Evento::Listo { nombre, version, aviso_version }) => {
-                        let tam = t.ficha().tam;
-                        (Accion::Listo { nombre, tam, version, aviso_version }, true)
-                    }
-                    Err(r) => {
-                        // sha256/versión/contenido dejan la transferencia sin
-                        // sentido (el parcial ya se borró) y un fallo de disco
-                        // la deja sin fichero abierto. Un `protocolo` conserva
-                        // el parcial y la transferencia para reanudar. El mapa
-                        // es una función con prueba (`suelta_la_transferencia`):
-                        // si el núcleo renombra un motivo, la prueba lo dice.
-                        let quitar = suelta_la_transferencia(&r.motivo);
-                        (Accion::Rechazo(r), quitar)
-                    }
+            match e.conexiones.get_mut(&id) {
+                None => {
+                    sin_conexion = true;
+                    (Accion::Nada, false)
+                }
+                Some(con) => match con.fichero.as_mut() {
+                    None => (
+                        Accion::Rechazo(rd_core::enlace::canal::RechazoFichero::nuevo(
+                            "protocolo",
+                            "no hay una transferencia abierta",
+                            "empieza con file_push",
+                        )),
+                        false,
+                    ),
+                    Some(t) if t.nombre() != trozo.nombre => (
+                        Accion::Rechazo(rd_core::enlace::canal::RechazoFichero::nuevo(
+                            "protocolo",
+                            format!(
+                                "trozo para «{}» con la transferencia de «{}» abierta",
+                                trozo.nombre,
+                                t.nombre()
+                            ),
+                            "vuelve a enviar el Fichero",
+                        )),
+                        false,
+                    ),
+                    Some(t) => match t.aceptar(trozo.offset, &datos) {
+                        Ok(Evento::Sigue { .. }) => (Accion::Nada, false),
+                        Ok(Evento::Listo { nombre, version, aviso_version }) => {
+                            let tam = t.ficha().tam;
+                            (Accion::Listo { nombre, tam, version, aviso_version }, true)
+                        }
+                        Err(r) => {
+                            // sha256/versión/contenido dejan la transferencia sin
+                            // sentido (el parcial ya se borró) y un fallo de disco
+                            // la deja sin fichero abierto. Un `protocolo` conserva
+                            // el parcial y la transferencia para reanudar. El mapa
+                            // es una función con prueba (`suelta_la_transferencia`):
+                            // si el núcleo renombra un motivo, la prueba lo dice.
+                            let quitar = suelta_la_transferencia(&r.motivo);
+                            (Accion::Rechazo(r), quitar)
+                        }
+                    },
                 },
             }
         };
+        if sin_conexion {
+            eprintln!(
+                "[canal] file_trozo de «{}» (conexión {id}): la conexión ya no está, sin acuse que mandar",
+                trozo.nombre
+            );
+            let ip = self.con_ip(id);
+            self.rechazar(
+                &ip,
+                Motivo::Protocolo,
+                Some("file_trozo de una conexión que ya no existe"),
+            );
+            return;
+        }
         if quitar {
             if let Some(con) = self.estado.borrow_mut().conexiones.get_mut(&id) {
                 con.fichero = None;
