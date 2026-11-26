@@ -2170,13 +2170,17 @@ impl SimCanalQObj {
 
     /// ¿Esta conexión tiene una sesión autenticada? El Fichero sólo se acepta
     /// del diseñador que ya probó quién es (misma puerta que los ticks).
+    ///
+    /// La fuente de verdad es el ROL de esa conexión (`RolDispositivo::sesion`
+    /// sale de su `Fase::Sesion`, que sólo se alcanza al verificar la firma del
+    /// reto). `Estado::sesion_conexion` es un puntero **derivado** —dice quién
+    /// sostiene la sesión global, para revocar y para las lecturas de la
+    /// pantalla— y no se pregunta aquí a propósito: una sesión global viva
+    /// puede estar reservada a un par caído (§5) mientras la conexión que
+    /// acaba de entrar todavía no ha firmado nada, y aceptar «hay sesión» por
+    /// eso sería dejar entrar Ficheros a quien no ha probado quién es.
     fn con_sesion(&self, id: u64) -> bool {
-        self.estado
-            .borrow()
-            .conexiones
-            .get(&id)
-            .map(|c| c.rol.sesion().is_some())
-            .unwrap_or(false)
+        con_sesion(&self.estado.borrow(), id)
     }
 
     /// Error que **no** corta la sesión: una orden o una transferencia que no
@@ -2837,6 +2841,17 @@ fn motivo_para_no_arrancar(
     None
 }
 
+/// La puerta del Fichero, sobre el estado plano: sin Qt no hay objeto al que
+/// preguntar, y esto es lo que hay que poder probar en el ordenador. Ver
+/// `SimCanalQObj::con_sesion` para por qué se pregunta al rol de la conexión y
+/// no a `Estado::sesion_conexion`.
+fn con_sesion(e: &Estado, id: u64) -> bool {
+    e.conexiones
+        .get(&id)
+        .map(|c| c.rol.sesion().is_some())
+        .unwrap_or(false)
+}
+
 /// §5 en el teléfono: se cae una conexión y hay que decidir qué pasa con la
 /// sesión global. Está separado del objeto Qt porque todo lo que toca es dato
 /// plano (`Estado`, `Conexion` y la máquina de rd-core), y porque es la mitad
@@ -2880,11 +2895,19 @@ fn caida_de_conexion(e: &mut Estado, id: u64, ahora: i64, ahora_ms: i64) -> bool
 #[cfg(test)]
 mod pruebas {
     use super::{
-        caida_de_conexion, escapa_json, lista_json, motivo_para_no_arrancar, texto_emision,
-        Conexion, Estado, Masa,
+        caida_de_conexion, con_sesion, escapa_json, lista_json, motivo_para_no_arrancar,
+        texto_emision, Conexion, Estado, Masa,
     };
     use rd_core::enlace::canal::streaming::{ProgresoSesion, ReceptorTicks, RETARDO_SIN_MEDIR};
-    use rd_core::enlace::canal::{ColaEmision, ParClaves, RolDispositivo, SesionGlobal};
+    use rd_core::enlace::canal::{
+        AlmacenPares, ColaEmision, CtxDisenador, CtxDispositivo, Mensaje, ParClaves,
+        RolDisenador, RolDispositivo, Salida, SesionGlobal,
+    };
+
+    /// Un instante cualquiera, en segundos y en ms (AD-6): las dos unidades van
+    /// siempre juntas para que nadie las confunda dentro de la prueba.
+    const AH: i64 = 1_700_000_000;
+    const PIN: &str = "424242";
 
     fn conexion(ip: &str) -> Conexion {
         Conexion {
@@ -3067,5 +3090,185 @@ mod pruebas {
         assert_eq!(escapa_json("salto\n\t"), "salto\\n\\t");
         // Cualquier control, en \uXXXX.
         assert_eq!(escapa_json("\u{1}"), "\\u0001");
+    }
+
+    // ─── 3.2a: la puerta del Fichero, con sesiones de verdad ───────────────
+
+    /// Lo mismo que hace el shim en `tratar`: la conexión se sale del mapa
+    /// mientras corre la máquina (el contexto presta el resto del estado), y al
+    /// volver se apunta quién sostiene la sesión global. Repetirlo aquí es a
+    /// propósito: lo que se prueba es justo esa contabilidad.
+    fn tratar(e: &mut Estado, id: u64, m: Mensaje, ahora: i64) -> Salida {
+        let mut con = e.conexiones.remove(&id).expect("la conexión existe");
+        let sal = {
+            let mut dx = CtxDispositivo {
+                claves: e.clave.as_ref().expect("clave del dispositivo"),
+                pares: &mut e.pares,
+                nombre: &e.nombre_dispositivo,
+                version_navius: &e.version,
+                ahora,
+                ahora_ms: ahora * 1000,
+                ventana_pin: &mut e.ventana_pin,
+                sesion: &mut e.sesion,
+            };
+            con.rol.tratar(m.into(), &mut dx)
+        };
+        if con.rol.sesion().is_some() {
+            e.sesion_conexion = Some(id);
+        }
+        e.conexiones.insert(id, con);
+        sal
+    }
+
+    /// Lo mismo que hace el diseñador con lo que le contesta el teléfono: cada
+    /// mensaje entra en su máquina y lo que sale se acumula para el cable.
+    /// Devuelve los mensajes EN ORDEN, que es lo que después se le da al
+    /// teléfono — igual que en el cable.
+    fn paso_disenador(
+        rz: &mut RolDisenador,
+        cz: &ParClaves,
+        pz: &mut AlmacenPares,
+        mensajes: &[Mensaje],
+        ahora: i64,
+    ) -> Vec<Mensaje> {
+        let mut salida = Vec::new();
+        for m in mensajes {
+            let mut zx = CtxDisenador {
+                claves: cz,
+                pares: pz,
+                nombre: "despacho",
+                version: "0.1",
+                ahora,
+                ahora_ms: ahora * 1000,
+            };
+            salida.extend(rz.tratar(m.clone().into(), &mut zx).mensajes);
+        }
+        salida
+    }
+
+    /// El saludo del diseñador, con su huella (D14.4), que es lo único que hace
+    /// falta para que el teléfono le ofrezca reanudar sin PIN.
+    fn saludo(rz: &RolDisenador, cz: &ParClaves, pz: &mut AlmacenPares, ahora: i64) -> Mensaje {
+        let zx = CtxDisenador {
+            claves: cz,
+            pares: pz,
+            nombre: "despacho",
+            version: "0.1",
+            ahora,
+            ahora_ms: ahora * 1000,
+        };
+        Mensaje::Hello(rz.hello(&zx))
+    }
+
+    /// El `auth_responde` que el diseñador saca de los mensajes del teléfono.
+    fn firmar_reto(rz: &mut RolDisenador, cz: &ParClaves, pz: &mut AlmacenPares, reto: &[Mensaje], ahora: i64) -> Mensaje {
+        paso_disenador(rz, cz, pz, reto, ahora)
+            .into_iter()
+            .find(|m| matches!(m, Mensaje::AuthResponde(_)))
+            .expect("el diseñador firma el reto que le mandaron")
+    }
+
+    /// **El escenario del 26/11, con sesiones de verdad.** La puerta del Fichero
+    /// (`con_sesion`) pregunta por el rol de la conexión, y el teléfono abre
+    /// sesión por los dos caminos que usa el diseñador: emparejando con PIN y
+    /// reanudando por reto-firma sin PIN (§5). Lo que esta prueba fija:
+    ///
+    ///  - después de firmar, el `file_push` entra (la puerta abierta);
+    ///  - antes de firmar, no — y la sesión global que el teléfono guarda no es
+    ///    excusa: en la reanudación está viva (reservada al par que se cayó) y
+    ///    la conexión nueva sigue cerrada hasta que firma;
+    ///  - y una tercera conexión que sólo saluda no hereda la puerta abierta.
+    ///
+    /// El humo del 26/11 salió rojo por el orden de escritura del arnés (el
+    /// ejemplo mandaba el `file_push` antes que su propio `auth_responde`), no
+    /// porque la puerta preguntara a quien no debía: los dos criterios que hay
+    /// en el teléfono —`conexiones[id].rol.sesion()`, que es la verdad, y
+    /// `Estado::sesion_conexion`, que es el puntero derivado— coinciden, y aquí
+    /// se exige que sigan coincidiendo.
+    #[test]
+    fn el_fichero_entra_por_la_conexion_que_ya_firmo_y_por_ninguna_otra() {
+        let mut e = Estado::default();
+        e.clave = Some(ParClaves::desde_semilla(b"prueba-3-2a-clave-tfno-000000000"));
+        e.nombre_dispositivo = "epo2".to_string();
+        e.version = "1.0.17".to_string();
+        // La ventana de emparejamiento abierta, como cuando el humano lee el PIN.
+        e.ventana_pin = Some((PIN.to_string(), AH + 60));
+        e.conexiones.insert(1, conexion("127.0.0.1"));
+
+        let cz = ParClaves::desde_semilla(b"prueba-3-2a-clave-pc---000000000");
+        let mut pz = AlmacenPares::default();
+        let mut rz = RolDisenador::nuevo();
+
+        // ── 1. Emparejar con PIN y abrir sesión ───────────────────────────
+        tratar(&mut e, 1, saludo(&rz, &cz, &mut pz, AH), AH);
+        let zx = CtxDisenador {
+            claves: &cz,
+            pares: &mut pz,
+            nombre: "despacho",
+            version: "0.1",
+            ahora: AH,
+            ahora_ms: AH * 1000,
+        };
+        let pair_begin = Mensaje::PairBegin(rz.pair_begin(&zx, PIN));
+        drop(zx);
+        let sal = tratar(&mut e, 1, pair_begin, AH);
+        assert!(
+            sal.mensajes.iter().any(|m| matches!(m, Mensaje::PairOk(_))),
+            "con el PIN bueno el teléfono empareja: {:?}",
+            sal.mensajes
+        );
+        let firma = firmar_reto(&mut rz, &cz, &mut pz, &sal.mensajes, AH);
+        // El `file_push` del 26/11 llegaba en este punto, con el reto fuera y la
+        // firma aún sin llegar. No hay sesión: exactamente lo que el teléfono
+        // contestaba.
+        assert!(
+            !con_sesion(&e, 1),
+            "con el reto fuera y sin firmar no hay sesión para el Fichero"
+        );
+        assert_eq!(e.sesion_conexion, None, "y nadie sostiene la sesión global");
+        tratar(&mut e, 1, firma, AH);
+        assert!(con_sesion(&e, 1), "firmado el reto, la puerta está abierta");
+        assert_eq!(e.sesion_conexion, Some(1), "y el puntero apunta a esa conexión");
+        let sesion = e.sesion.as_ref().expect("sesión abierta").sesion_id.clone();
+
+        // ── 2. El diseñador se cae y vuelve por reto-firma, sin PIN (§5) ──
+        assert!(
+            caida_de_conexion(&mut e, 1, AH, AH * 1000),
+            "la sesión queda reservada al par que se cayó"
+        );
+        assert_eq!(e.sesion_conexion, None, "ya no hay conexión que la sostenga");
+        assert!(
+            e.sesion.as_ref().map(|s| s.reservada()).unwrap_or(false),
+            "pero la sesión sigue viva, esperando"
+        );
+        e.conexiones.insert(2, conexion("127.0.0.1"));
+        let sal = tratar(&mut e, 2, saludo(&rz, &cz, &mut pz, AH + 9), AH + 9);
+        let firma = firmar_reto(&mut rz, &cz, &mut pz, &sal.mensajes, AH + 9);
+        // La sesión global está VIVA en este instante: si la puerta preguntara
+        // «¿hay sesión?» en vez de «¿esta conexión ha firmado?», el Fichero
+        // entraría sin autenticar. Por eso esta aserción va aquí.
+        assert!(e.sesion.is_some(), "la sesión global está viva (reservada)");
+        assert!(
+            !con_sesion(&e, 2),
+            "pero la conexión nueva no ha firmado: el Fichero no entra"
+        );
+        tratar(&mut e, 2, firma, AH + 9);
+        assert!(con_sesion(&e, 2), "firmado el reto, la puerta está abierta");
+        assert_eq!(e.sesion_conexion, Some(2), "el puntero se muda a la conexión nueva");
+        assert_eq!(
+            e.sesion.as_ref().map(|s| s.sesion_id.clone()),
+            Some(sesion),
+            "y es la MISMA sesión (reanudada), no una nueva"
+        );
+
+        // ── 3. Otra conexión que sólo saluda no hereda nada ───────────────
+        e.conexiones.insert(3, conexion("192.168.1.50"));
+        tratar(&mut e, 3, saludo(&rz, &cz, &mut pz, AH + 10), AH + 10);
+        assert!(
+            !con_sesion(&e, 3),
+            "el saludo no abre la puerta del Fichero: sólo la firma del reto"
+        );
+        assert!(con_sesion(&e, 2), "y la sesión sigue donde estaba");
+        assert_eq!(e.sesion_conexion, Some(2));
     }
 }
