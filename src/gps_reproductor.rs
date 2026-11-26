@@ -184,7 +184,14 @@ const MAX_ENTREGABLES: usize = crate::sim_gps_feed::MAX_TICKS;
 /// Tope de bytes del Fichero: el tiempo de lectura no puede quedar sin acotar
 /// por un fichero de cientos de MB. Una hora a 1 Hz son ~1,2 MB; 64 MiB dan
 /// sitio de sobra para los 20.000 ticks del techo (a ~3 KB por trkpt).
-const MAX_BYTES_FICHERO: u64 = 64 * 1024 * 1024;
+///
+/// Es **la constante del núcleo** (`fichero::TAM_MAX`), no un segundo 64 MiB
+/// escrito aquí: el emisor rechaza el `file_push` con ese mismo número, y si
+/// los dos divergieran se transferiría el fichero entero por TLS para
+/// rechazarlo al final en el lector, y además con el motivo equivocado
+/// (`contenido` en vez de `tam`). La prueba
+/// `el_tope_del_fichero_es_el_del_nucleo` fija la igualdad.
+const MAX_BYTES_FICHERO: u64 = rd_core::enlace::canal::fichero::TAM_MAX;
 /// Radio medio terrestre para la distancia del resumen (idéntico al del core,
 /// `modelo::trayecto::RADIO_TIERRA_M`: la misma cifra que muestra el diseñador
 /// para el mismo fichero; con 6.371.008,8 m la distancia no coincidía).
@@ -2091,6 +2098,20 @@ mod pruebas {
             "el lector y la cola tienen que compartir el techo"
         );
         assert_eq!(MAX_ENTREGABLES, 20_000);
+    }
+
+    /// Y el tope del Fichero también es el del núcleo (3.2): el emisor rechaza
+    /// el `file_push` por el mismo número antes de mandar un byte. Si los dos
+    /// literales divergieran, el fichero viajaba entero por TLS para que el
+    /// lector lo rechazara al final y con el motivo equivocado.
+    #[test]
+    fn el_tope_del_fichero_es_el_del_nucleo() {
+        assert_eq!(
+            MAX_BYTES_FICHERO,
+            rd_core::enlace::canal::fichero::TAM_MAX,
+            "el lector y el core tienen que compartir el tope del Fichero"
+        );
+        assert_eq!(MAX_BYTES_FICHERO, 64 * 1024 * 1024);
     }
 
     /// Un fichero con más trkpts que el techo se rechaza **en cuanto se pasa**
