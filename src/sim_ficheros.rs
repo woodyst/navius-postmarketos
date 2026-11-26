@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 
 use rd_core::contrato::{compatibilidad, Compatibilidad};
 use rd_core::enlace::canal::fichero::{
-    self, Ficha, Recepcion, RechazoFichero, EXT,
+    self, motivo, Ficha, Recepcion, RechazoFichero, EXT, NOMBRE_MAX,
 };
 
 /// Subdirectorio de datos donde aterrizan los Ficheros. El mismo sitio que
@@ -27,6 +27,27 @@ pub const SUBDIR: &str = "ficheros_sim";
 
 /// Cabecera de la ficha lateral de un `.gpx` ya listado.
 const FICHA_LATERAL: &str = "NAVIUS-FICHA 1";
+
+/// Motivos de rechazo que **sólo** existen en el teléfono (los del núcleo están
+/// en [`motivo`] y se usan desde ahí, para que renombrar uno no deje al armazón
+/// mirando una cadena que ya nadie emite).
+///
+/// Hay otra conexión con una transferencia abierta **de ese mismo nombre**: los
+/// dos escribirían el mismo `.parcial` y los trozos se intercalarían.
+pub const MOTIVO_ABIERTA: &str = "abierta";
+/// El contenido se verificó pero el lector del Fichero (3.1) no lo acepta.
+pub const MOTIVO_CONTENIDO: &str = "contenido";
+/// El Fichero no declara versión o la declara mal: no se lista (matriz de la
+/// 3.2, «Versión»).
+pub const MOTIVO_VERSION: &str = "version";
+/// No se pudo escribir o mover en el disco del dispositivo.
+pub const MOTIVO_DISCO: &str = "disco";
+
+/// Un `.parcial` sin su `.gpx` es una transferencia que no llegó. No se lista
+/// (la lista es de `.gpx`) y `descartar` exige `.gpx`, así que sin una limpieza
+/// se queda invisible e imborrable para siempre. Se borra sólo cuando es
+/// viejo: mientras la transferencia vive, el `.parcial` también está sin `.gpx`.
+pub const EDAD_HUERFANO_MS: i64 = 24 * 60 * 60 * 1000;
 
 pub fn directorio() -> PathBuf {
     let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
@@ -61,7 +82,12 @@ pub enum Inicio {
 
 /// Aviso de versión para la lista y los acuses. La versión de verdad la decide
 /// el lector al cerrar (D3); esto sólo la pone en palabras para la pantalla.
+/// Sin versión conocida no hay aviso que dar: `compatibilidad("")` es
+/// «malformada» y anunciar un aviso por un dato que no se tiene es ruido.
 pub fn aviso_de_version(version: &str) -> Option<String> {
+    if version.trim().is_empty() {
+        return None;
+    }
     match compatibilidad(version) {
         Compatibilidad::Igual => None,
         _ => Some(format!(
@@ -117,40 +143,67 @@ impl Transferencia {
     /// Arranca (o reanuda) la recepción de `push` en `dir`. Los nombres
     /// ocupados se miran en el directorio: la lista es el directorio (D5), no
     /// una tabla aparte.
-    pub fn empezar(dir: &Path, push: &Ficha) -> Result<Inicio, RechazoFichero> {
+    ///
+    /// `abiertas` son los nombres que **otras** conexiones están transfiriendo
+    /// ahora mismo. Hace falta porque el `.parcial` se nombra por el destino y
+    /// no por la conexión: dos conexiones con el mismo nombre escribirían el
+    /// mismo fichero y los trozos se intercalarían (el sha no cuadraría nunca).
+    pub fn empezar(
+        dir: &Path,
+        push: &Ficha,
+        abiertas: &[String],
+    ) -> Result<Inicio, RechazoFichero> {
         push.validar()?;
         fs::create_dir_all(dir).map_err(|e| {
             RechazoFichero::nuevo(
-                "disco",
+                MOTIVO_DISCO,
                 format!("no se pudo crear «{}»: {e}", dir.display()),
                 "comprueba el espacio y los permisos de ~/.local/share/navius",
             )
         })?;
+        // Un `.parcial` es por nombre, no por conexión: si otra conexión está
+        // escribiendo este mismo nombre, la segunda se rechaza en vez de
+        // intercalar trozos.
+        if abiertas.iter().any(|a| a == &push.nombre) {
+            return Err(RechazoFichero::nuevo(
+                MOTIVO_ABIERTA,
+                format!(
+                    "hay una transferencia abierta con el nombre «{}»",
+                    push.nombre
+                ),
+                "espera a su acuse o vuelve a enviarlo con otro nombre",
+            ));
+        }
 
         // Ningún nombre se pisa (D3): si el mismo contenido ya está, es
         // idempotente; si es otro, se busca `nombre (n).gpx`.
-        let mut ocupados: Vec<String> = fs::read_dir(dir)
-            .map_err(|e| RechazoFichero::nuevo("disco", format!("no se pudo leer el directorio: {e}"), "reintenta"))?
-            .filter_map(|e| e.ok())
-            .filter_map(|e| e.file_name().to_str().map(str::to_string))
-            .filter(|n| n.to_ascii_lowercase().ends_with(EXT))
-            .collect();
-        ocupados.sort();
+        let ocupados = gpx_ocupados(dir);
         // Primero el nombre original: si ya está con el mismo contenido, el
         // segundo envío es idempotente aunque haya un `(2)` de otro fichero.
-        // Sólo si el original es otro contenido se busca un nombre libre.
-        let mut nombre = push.nombre.clone();
-        loop {
-            let ruta = dir.join(&nombre);
-            if !ruta.is_file() {
-                break;
+        let original = dir.join(&push.nombre);
+        if original.is_file() {
+            if let Some(version) = mismo_fichero(&original, push) {
+                return Ok(Inicio::YaEstaba {
+                    nombre: push.nombre.clone(),
+                    version,
+                });
             }
-            if let Some(v) = mismo_fichero(&ruta, push) {
-                return Ok(Inicio::YaEstaba { nombre, version: v });
-            }
-            ocupados.push(nombre);
-            nombre = fichero::nombre_libre(&push.nombre, &ocupados);
         }
+        // Si el original es otro contenido se busca un nombre libre. **Una**
+        // llamada y no un bucle: `nombre_libre` ya recorre los números con su
+        // propio tope y aquí se comprueba que el elegido quepa. Un bucle que
+        // vuelve a preguntar cuando la respuesta no avanza gira para siempre, y
+        // esto corre en el hilo de QML.
+        let nombre = siguiente_nombre_libre(&push.nombre, &ocupados).ok_or_else(|| {
+            RechazoFichero::nuevo(
+                motivo::NOMBRE,
+                format!(
+                    "no queda un nombre libre que quepa para «{}» en el dispositivo",
+                    push.nombre
+                ),
+                "acorta el nombre del Fichero o descarta alguno antes de seguir enviando",
+            )
+        })?;
 
         let destino = dir.join(&nombre);
         let parcial = dir.join(format!("{nombre}.parcial"));
@@ -169,7 +222,7 @@ impl Transferencia {
             let _ = fs::remove_file(&meta);
             escribir_ficha_parcial(&meta, push)?;
             File::create(&parcial).map_err(|e| {
-                RechazoFichero::nuevo("disco", format!("no se pudo crear el parcial: {e}"), "reintenta")
+                RechazoFichero::nuevo(MOTIVO_DISCO, format!("no se pudo crear el parcial: {e}"), "reintenta")
             })?;
         }
 
@@ -178,13 +231,13 @@ impl Transferencia {
             // El sha se recalcula sobre lo que ya había: el acuse final cubre
             // el fichero entero, no sólo la mitad nueva.
             let mut f = File::open(&parcial).map_err(|e| {
-                RechazoFichero::nuevo("disco", format!("no se pudo abrir el parcial: {e}"), "reintenta")
+                RechazoFichero::nuevo(MOTIVO_DISCO, format!("no se pudo abrir el parcial: {e}"), "reintenta")
             })?;
             let mut buf = vec![0u8; 64 * 1024];
             let mut leidos = 0u64;
             loop {
                 let n = f.read(&mut buf).map_err(|e| {
-                    RechazoFichero::nuevo("disco", format!("no se pudo leer el parcial: {e}"), "reintenta")
+                    RechazoFichero::nuevo(MOTIVO_DISCO, format!("no se pudo leer el parcial: {e}"), "reintenta")
                 })?;
                 if n == 0 {
                     break;
@@ -194,7 +247,7 @@ impl Transferencia {
                     let _ = fs::remove_file(&parcial);
                     let _ = fs::remove_file(&meta);
                     return Err(RechazoFichero::nuevo(
-                        "protocolo",
+                        motivo::PROTOCOLO,
                         "el .parcial no cabe en el Fichero anunciado",
                         "vuelve a enviarlo: se empezará de cero",
                     ));
@@ -206,7 +259,7 @@ impl Transferencia {
                 let _ = fs::remove_file(&parcial);
                 let _ = fs::remove_file(&meta);
                 return Err(RechazoFichero::nuevo(
-                    "disco",
+                    MOTIVO_DISCO,
                     "el .parcial cambió mientras se reanudaba",
                     "vuelve a enviarlo",
                 ));
@@ -215,7 +268,7 @@ impl Transferencia {
         let salida = OpenOptions::new()
             .write(true)
             .open(&parcial)
-            .map_err(|e| RechazoFichero::nuevo("disco", format!("no se pudo abrir el parcial: {e}"), "reintenta"))?;
+            .map_err(|e| RechazoFichero::nuevo(MOTIVO_DISCO, format!("no se pudo abrir el parcial: {e}"), "reintenta"))?;
 
         let mut t = Transferencia {
             destino,
@@ -233,7 +286,7 @@ impl Transferencia {
                     Ok(Inicio::Completado { nombre, version, aviso_version })
                 }
                 Ok(_) => Err(RechazoFichero::nuevo(
-                    "protocolo",
+                    motivo::PROTOCOLO,
                     "el .parcial completo no cerró como listo",
                     "vuelve a enviar el Fichero",
                 )),
@@ -250,14 +303,14 @@ impl Transferencia {
             Ok(p) => p,
             Err(fichero::Fallo::FueraDeOrden { esperado, recibido }) => {
                 return Err(RechazoFichero::nuevo(
-                    "protocolo",
+                    motivo::PROTOCOLO,
                     format!("trozo en {recibido} cuando tocaba {esperado}"),
                     "vuelve a enviar el Fichero; el .parcial se conserva para reanudar",
                 ))
             }
             Err(fichero::Fallo::Pasado { tam, .. }) => {
                 return Err(RechazoFichero::nuevo(
-                    "protocolo",
+                    motivo::PROTOCOLO,
                     format!("el trozo se pasa del tamaño anunciado ({tam} B)"),
                     "vuelve a enviar el Fichero",
                 ))
@@ -265,7 +318,7 @@ impl Transferencia {
             Err(fichero::Fallo::Sha256 { .. }) => {
                 self.abortar();
                 return Err(RechazoFichero::nuevo(
-                    "sha256",
+                    motivo::SHA256,
                     "el sha256 del Fichero no cuadra con el anunciado",
                     "vuelve a enviarlo: el .parcial se ha borrado",
                 ));
@@ -274,16 +327,16 @@ impl Transferencia {
 
         let Some(f) = self.salida.as_mut() else {
             return Err(RechazoFichero::nuevo(
-                "protocolo",
+                motivo::PROTOCOLO,
                 "la transferencia ya estaba cerrada",
                 "vuelve a enviar el Fichero",
             ));
         };
         f.seek(SeekFrom::Start(p.desde)).map_err(|e| {
-            RechazoFichero::nuevo("disco", format!("no se pudo posicionar el parcial: {e}"), "reintenta")
+            RechazoFichero::nuevo(MOTIVO_DISCO, format!("no se pudo posicionar el parcial: {e}"), "reintenta")
         })?;
         f.write_all(datos).map_err(|e| {
-            RechazoFichero::nuevo("disco", format!("no se pudo escribir el parcial: {e}"), "comprueba el espacio libre")
+            RechazoFichero::nuevo(MOTIVO_DISCO, format!("no se pudo escribir el parcial: {e}"), "comprueba el espacio libre")
         })?;
 
         if !p.completo {
@@ -299,7 +352,7 @@ impl Transferencia {
         if let Err(fichero::Fallo::Sha256 { .. }) = self.recepcion.verificar() {
             self.abortar();
             return Err(RechazoFichero::nuevo(
-                "sha256",
+                motivo::SHA256,
                 "el sha256 del Fichero no cuadra con el anunciado",
                 "vuelve a enviarlo: el .parcial se ha borrado",
             ));
@@ -336,16 +389,48 @@ impl Transferencia {
             Err(r) => {
                 // Sin versión o malformado: no se lista y no se deja basura.
                 self.abortar();
-                let motivo = if r.mensaje.contains("versión") || r.mensaje.contains("version") {
-                    "version"
+                let razon = if r.mensaje.contains("versión") || r.mensaje.contains("version") {
+                    MOTIVO_VERSION
                 } else {
-                    "contenido"
+                    MOTIVO_CONTENIDO
                 };
-                return Err(RechazoFichero::nuevo(motivo, r.mensaje, r.que_hacer));
+                return Err(RechazoFichero::nuevo(razon, r.mensaje, r.que_hacer));
             }
         };
+        // D3 se comprobó al empezar y han podido pasar minutos: se re-comprueba
+        // justo antes del `rename`, que pisa sin preguntar. Si el nombre
+        // apareció mientras llegaba, el contenido no se tira: se busca otro
+        // libre y el acuse lleva el que de verdad quedó.
+        if self.destino.exists() {
+            let dir = self
+                .destino
+                .parent()
+                .map(|p| p.to_path_buf())
+                .unwrap_or_else(|| PathBuf::from("."));
+            let actual = self.nombre().to_string();
+            let mut ocupados = gpx_ocupados(&dir);
+            ocupados.push(actual.clone());
+            match siguiente_nombre_libre(&actual, &ocupados) {
+                Some(nuevo) => {
+                    eprintln!(
+                        "[ficheros] «{actual}» apareció durante la transferencia: aterriza como «{nuevo}»"
+                    );
+                    self.destino = self.destino.with_file_name(&nuevo);
+                }
+                None => {
+                    self.abortar();
+                    return Err(RechazoFichero::nuevo(
+                        motivo::NOMBRE,
+                        format!(
+                            "«{actual}» apareció durante la transferencia y no queda otro nombre"
+                        ),
+                        "descarta algún Fichero y vuelve a enviarlo",
+                    ));
+                }
+            }
+        }
         fs::rename(&self.parcial, &self.destino).map_err(|e| {
-            RechazoFichero::nuevo("disco", format!("no se pudo renombrar el parcial: {e}"), "comprueba el espacio y los permisos")
+            RechazoFichero::nuevo(MOTIVO_DISCO, format!("no se pudo renombrar el parcial: {e}"), "comprueba el espacio y los permisos")
         })?;
         let _ = fs::remove_file(&self.meta);
         // Ficha lateral para que la lista tenga versión y fecha sin escanear
@@ -373,7 +458,12 @@ impl Transferencia {
 /// La lista del directorio: sólo `.gpx` (los `.parcial` no se listan), con
 /// versión y fecha de la ficha lateral o, si falta, de la cabecera y del
 /// `mtime`. Ordenada por fecha descendente (la más reciente arriba).
+///
+/// Antes de leer se limpian los `.parcial` huérfanos y viejos: es el único
+/// momento en que el directorio se relee (D5: sin watcher ni sondeo), y así la
+/// basura de una transferencia que no llegó no se queda invisible para siempre.
 pub fn listar(dir: &Path) -> Vec<EnLista> {
+    let _ = limpiar_huerfanos(dir, ahora_ms(), EDAD_HUERFANO_MS);
     let Ok(entradas) = fs::read_dir(dir) else {
         return Vec::new();
     };
@@ -447,6 +537,80 @@ pub fn descartar(dir: &Path, nombre: &str) -> Result<(), String> {
 
 // ── disco: nombres y fichas laterales ──────────────────────────────────────
 
+/// Los `.gpx` que hay en `dir`, ordenados. Es la lista de nombres ocupados para
+/// no pisar ninguno (D3).
+fn gpx_ocupados(dir: &Path) -> Vec<String> {
+    let mut ocupados: Vec<String> = fs::read_dir(dir)
+        .map(|entradas| {
+            entradas
+                .flatten()
+                .filter_map(|e| e.file_name().to_str().map(str::to_string))
+                .filter(|n| n.to_ascii_lowercase().ends_with(EXT))
+                .collect()
+        })
+        .unwrap_or_default();
+    ocupados.sort();
+    ocupados
+}
+
+/// Siguiente nombre libre a partir de `base`, contando `ocupados`. `None` si no
+/// queda ninguno **que quepa**: al abultarse (`nombre (2).gpx`), un nombre de
+/// 120 caracteres se pasa de [`NOMBRE_MAX`], y entonces `ficha`, `sha256_de` y
+/// `descartar` lo rechazarían siempre — se listaría y no se podría tocar.
+fn siguiente_nombre_libre(base: &str, ocupados: &[String]) -> Option<String> {
+    let candidato = fichero::nombre_libre(base, ocupados)?;
+    if !fichero::nombre_valido(&candidato) {
+        return None;
+    }
+    Some(candidato)
+}
+
+/// Limpia los `.parcial` y `.parcial.meta` que no tienen `.gpx` homónimo y son
+/// más viejos que `edad_ms`. Devuelve cuántos borró.
+///
+/// Una transferencia en curso **también** tiene `.parcial` sin `.gpx`, así que
+/// la edad es la que distingue la basura de lo que está a medias: por eso el
+/// plazo se pasa (y se puede probar con un `ahora` de mentira) en vez de
+/// llevarlo dentro.
+pub fn limpiar_huerfanos(dir: &Path, ahora: i64, edad_ms: i64) -> usize {
+    let Ok(entradas) = fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut borrados = 0;
+    for e in entradas.flatten() {
+        let nombre = e.file_name().to_string_lossy().to_string();
+        let base = match nombre.strip_suffix(".parcial.meta") {
+            Some(b) => b,
+            None => match nombre.strip_suffix(".parcial") {
+                Some(b) => b,
+                None => continue,
+            },
+        };
+        if base.is_empty() || dir.join(base).exists() {
+            continue;
+        }
+        let Ok(meta) = e.metadata() else { continue };
+        if !meta.is_file() {
+            continue;
+        }
+        if ahora.saturating_sub(mtime_ms(&meta)) < edad_ms {
+            continue;
+        }
+        if fs::remove_file(e.path()).is_ok() {
+            eprintln!("[ficheros] huérfano borrado: {nombre} (sin «{base}»)");
+            borrados += 1;
+        }
+    }
+    borrados
+}
+
+fn ahora_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
 fn lateral_de(gpx: &Path) -> PathBuf {
     let mut s = gpx.as_os_str().to_os_string();
     s.push(".ficha");
@@ -461,24 +625,37 @@ struct FichaGuardada {
 }
 
 fn formato_ficha(nombre: &str, version: &str, sha256: &str, tam: u64, fecha_ms: i64) -> String {
+    // La versión sale del `<metadata>` del GPX, que es dato de fuera: se le
+    // quitan los controles y se acota igual que hace el núcleo con la cabecera
+    // del `.parcial` (`fichero::cabecera_parcial`). Un `\n` aquí no rompe una
+    // cabecera: parte **esta** ficha en dos y se pierde entera sin aviso, con lo
+    // que la lista se queda sin versión y sin fecha.
+    let version: String = version.chars().filter(|c| !c.is_control()).take(64).collect();
     format!("{FICHA_LATERAL}\n{nombre}\n{version}\n{sha256}\n{tam}\n{fecha_ms}\n")
 }
 
+/// La ficha lateral sólo vale para **su** `.gpx`: el nombre escrito dentro tiene
+/// que ser el del fichero. Si no coincide (una copia, un rename a mano, una
+/// ficha vieja que quedó al lado), publicaría la versión, el sha y la fecha de
+/// otro contenido, que es peor que no saber nada.
 fn leer_ficha_lateral(gpx: &Path) -> Option<FichaGuardada> {
+    let nombre = gpx.file_name()?.to_str()?;
     let texto = fs::read_to_string(lateral_de(gpx)).ok()?;
-    parsear_ficha_lateral(&texto)
+    parsear_ficha_lateral(&texto, nombre)
 }
 
-fn parsear_ficha_lateral(texto: &str) -> Option<FichaGuardada> {
+fn parsear_ficha_lateral(texto: &str, nombre: &str) -> Option<FichaGuardada> {
     let mut l = texto.lines();
     if l.next()? != FICHA_LATERAL {
         return None;
     }
-    // nombre y tamaño se validaron al escribir; para listar sólo hacen falta
-    // versión, sha y fecha.
-    let _nombre = l.next()?.to_string();
+    if l.next()? != nombre {
+        return None;
+    }
     let version = l.next()?.to_string();
     let sha256 = l.next()?.to_string();
+    // El tamaño se validó al escribir; para listar sólo hacen falta versión,
+    // sha y fecha.
     let _tam: u64 = l.next()?.parse().ok()?;
     let fecha_ms: i64 = l.next()?.parse().ok()?;
     Some(FichaGuardada { version, sha256, fecha_ms })
@@ -488,7 +665,7 @@ fn escribir_ficha_parcial(meta: &Path, ficha: &Ficha) -> Result<(), RechazoFiche
     // El formato de la ficha del parcial es del core (`fichero::cabecera_parcial`):
     // el mismo que decide si un `.parcial` se puede reanudar.
     fs::write(meta, fichero::cabecera_parcial(ficha)).map_err(|e| {
-        RechazoFichero::nuevo("disco", format!("no se pudo escribir la ficha del parcial: {e}"), "comprueba el espacio libre")
+        RechazoFichero::nuevo(MOTIVO_DISCO, format!("no se pudo escribir la ficha del parcial: {e}"), "comprueba el espacio libre")
     })
 }
 
@@ -500,6 +677,12 @@ fn leer_ficha_parcial(meta: &Path) -> Result<Ficha, String> {
 
 /// `Some(version)` si el `.gpx` del disco es el mismo Fichero que anuncia
 /// `push` (mismo tamaño y sha): entonces reenviarlo es idempotente.
+///
+/// El sha se compara **antes** que la versión, y no saber la versión no lo
+/// convierte en otro fichero: la lateral puede faltar y el `<metadata>` puede ir
+/// detrás del `trk`. Antes se devolvía `None` en ese caso y un contenido
+/// idéntico se duplicaba como `nombre (2).gpx`, rompiendo la idempotencia de D3
+/// justo cuando no había ficha lateral que leer.
 fn mismo_fichero(ruta: &Path, push: &Ficha) -> Option<String> {
     let meta = fs::metadata(ruta).ok()?;
     if meta.len() != push.tam {
@@ -508,10 +691,13 @@ fn mismo_fichero(ruta: &Path, push: &Ficha) -> Option<String> {
     if fichero::sha256_fichero(ruta).ok()? != push.sha256 {
         return None;
     }
-    leer_ficha_lateral(ruta)
-        .map(|f| f.version)
-        .filter(|v| !v.is_empty())
-        .or_else(|| fichero::version_en_cabecera(&leer_cabeza(ruta)))
+    Some(
+        leer_ficha_lateral(ruta)
+            .map(|f| f.version)
+            .filter(|v| !v.is_empty())
+            .or_else(|| fichero::version_en_cabecera(&leer_cabeza(ruta)))
+            .unwrap_or_default(),
+    )
 }
 
 fn leer_cabeza(ruta: &Path) -> Vec<u8> {
@@ -535,18 +721,21 @@ fn mtime_ms(meta: &fs::Metadata) -> i64 {
 }
 
 #[cfg(test)]
-mod pruebas {
+pub(crate) mod pruebas {
     use super::*;
     use rd_core::enlace::canal::fichero::sha256_lector;
 
-    fn dir_de_prueba(tag: &str) -> PathBuf {
+    /// Molde de las pruebas con disco: un directorio vacío y único por prueba.
+    /// Es `pub(crate)` porque `sim_canal` también lo usa para probar el arranque
+    /// local contra un directorio de verdad (no contra booleanos a mano).
+    pub(crate) fn dir_de_prueba(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("navius-ficheros-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
     }
 
-    fn gpx(version: Option<&str>) -> String {
+    pub(crate) fn gpx(version: Option<&str>) -> String {
         let cab = match version {
             Some(v) => format!("<metadata><extensions><navius:sim version=\"{v}\" cadence_hz=\"1\"/></extensions></metadata>"),
             None => "<metadata><name>sin versión</name></metadata>".to_string(),
@@ -565,7 +754,7 @@ mod pruebas {
         )
     }
 
-    fn ficha_de(nombre: &str, contenido: &str) -> Ficha {
+    pub(crate) fn ficha_de(nombre: &str, contenido: &str) -> Ficha {
         let bytes = contenido.as_bytes();
         Ficha {
             nombre: nombre.into(),
@@ -588,7 +777,7 @@ mod pruebas {
         let d = dir_de_prueba("completo");
         let contenido = gpx(Some("1.0"));
         let f = ficha_de("traza.gpx", &contenido);
-        let (mut t, desde) = match Transferencia::empezar(&d, &f).unwrap() {
+        let (mut t, desde) = match Transferencia::empezar(&d, &f, &[]).unwrap() {
             Inicio::Transferir(t, desde) => (t, desde),
             otro => panic!("{otro:?}"),
         };
@@ -615,12 +804,12 @@ mod pruebas {
         let d = dir_de_prueba("idempotente");
         let contenido = gpx(Some("1.0"));
         let f = ficha_de("traza.gpx", &contenido);
-        match Transferencia::empezar(&d, &f).unwrap() {
+        match Transferencia::empezar(&d, &f, &[]).unwrap() {
             Inicio::Transferir(mut t, _) => empujar(&mut t, contenido.as_bytes()),
             otro => panic!("{otro:?}"),
         }
         // Segundo envío idéntico: listo sin transferir.
-        match Transferencia::empezar(&d, &f).unwrap() {
+        match Transferencia::empezar(&d, &f, &[]).unwrap() {
             Inicio::YaEstaba { nombre, version } => {
                 assert_eq!(nombre, "traza.gpx");
                 assert_eq!(version, "1.0");
@@ -630,7 +819,7 @@ mod pruebas {
         // Otro GPX con el mismo nombre: no se pisa, va a `(2)`.
         let otro = gpx(Some("1.0")).replace("40.0001", "41.0001");
         let f2 = ficha_de("traza.gpx", &otro);
-        let nombres = match Transferencia::empezar(&d, &f2).unwrap() {
+        let nombres = match Transferencia::empezar(&d, &f2, &[]).unwrap() {
             Inicio::Transferir(t, _) => t.nombre().to_string(),
             otro => panic!("{otro:?}"),
         };
@@ -649,7 +838,7 @@ mod pruebas {
         let f = ficha_de("traza.gpx", &contenido);
         let mitad = contenido.len() / 2;
         {
-            let (mut t, _) = match Transferencia::empezar(&d, &f).unwrap() {
+            let (mut t, _) = match Transferencia::empezar(&d, &f, &[]).unwrap() {
                 Inicio::Transferir(t, desde) => (t, desde),
                 otro => panic!("{otro:?}"),
             };
@@ -657,7 +846,7 @@ mod pruebas {
             // la conexión se cae: se suelta `t` sin finalizar
         }
         assert!(d.join("traza.gpx.parcial").is_file());
-        let (mut t, desde) = match Transferencia::empezar(&d, &f).unwrap() {
+        let (mut t, desde) = match Transferencia::empezar(&d, &f, &[]).unwrap() {
             Inicio::Transferir(t, desde) => (t, desde),
             otro => panic!("debería reanudar: {otro:?}"),
         };
@@ -678,14 +867,14 @@ mod pruebas {
         let nuevo = viejo.replace("40.0001", "42.0001");
         let f_viejo = ficha_de("traza.gpx", &viejo);
         {
-            let (mut t, _) = match Transferencia::empezar(&d, &f_viejo).unwrap() {
+            let (mut t, _) = match Transferencia::empezar(&d, &f_viejo, &[]).unwrap() {
                 Inicio::Transferir(t, desde) => (t, desde),
                 otro => panic!("{otro:?}"),
             };
             t.aceptar(0, &viejo.as_bytes()[..10]).unwrap();
         }
         let f_nuevo = ficha_de("traza.gpx", &nuevo);
-        let (_, desde) = match Transferencia::empezar(&d, &f_nuevo).unwrap() {
+        let (_, desde) = match Transferencia::empezar(&d, &f_nuevo, &[]).unwrap() {
             Inicio::Transferir(t, desde) => (t, desde),
             otro => panic!("{otro:?}"),
         };
@@ -699,7 +888,7 @@ mod pruebas {
         let d = dir_de_prueba("desorden");
         let contenido = gpx(Some("1.0"));
         let f = ficha_de("traza.gpx", &contenido);
-        let (mut t, _) = match Transferencia::empezar(&d, &f).unwrap() {
+        let (mut t, _) = match Transferencia::empezar(&d, &f, &[]).unwrap() {
             Inicio::Transferir(t, desde) => (t, desde),
             otro => panic!("{otro:?}"),
         };
@@ -717,7 +906,7 @@ mod pruebas {
         let contenido = gpx(Some("1.0"));
         let mut f = ficha_de("traza.gpx", &contenido);
         f.sha256 = "0".repeat(64);
-        let (mut t, _) = match Transferencia::empezar(&d, &f).unwrap() {
+        let (mut t, _) = match Transferencia::empezar(&d, &f, &[]).unwrap() {
             Inicio::Transferir(t, desde) => (t, desde),
             otro => panic!("{otro:?}"),
         };
@@ -736,7 +925,7 @@ mod pruebas {
         let d = dir_de_prueba("sin-version");
         let contenido = gpx(None);
         let f = ficha_de("sin.gpx", &contenido);
-        let (mut t, _) = match Transferencia::empezar(&d, &f).unwrap() {
+        let (mut t, _) = match Transferencia::empezar(&d, &f, &[]).unwrap() {
             Inicio::Transferir(t, desde) => (t, desde),
             otro => panic!("{otro:?}"),
         };
@@ -757,7 +946,7 @@ mod pruebas {
         for (nombre, version) in [("viejo.gpx", "1.0"), ("nuevo.gpx", "1.0")] {
             let contenido = gpx(Some(version));
             let f = ficha_de(nombre, &contenido);
-            match Transferencia::empezar(&d, &f).unwrap() {
+            match Transferencia::empezar(&d, &f, &[]).unwrap() {
                 Inicio::Transferir(mut t, _) => empujar(&mut t, contenido.as_bytes()),
                 otro => panic!("{otro:?}"),
             }
@@ -790,7 +979,7 @@ mod pruebas {
         let d = dir_de_prueba("ficha");
         let contenido = gpx(Some("1.0"));
         let f = ficha_de("traza.gpx", &contenido);
-        match Transferencia::empezar(&d, &f).unwrap() {
+        match Transferencia::empezar(&d, &f, &[]).unwrap() {
             Inicio::Transferir(mut t, _) => empujar(&mut t, contenido.as_bytes()),
             otro => panic!("{otro:?}"),
         }
@@ -814,5 +1003,149 @@ mod pruebas {
         assert_eq!(fa.nombre, fb.nombre);
         assert_ne!(fa.sha256, fb.sha256);
         assert!(!fa.coincide(&fb));
+    }
+
+    /// Dos conexiones con el mismo nombre no escriben el mismo `.parcial`: la
+    /// segunda se rechaza (los trozos se intercalarían y el sha no cuadraría
+    /// nunca).
+    #[test]
+    fn un_segundo_push_sobre_un_nombre_abierto_se_rechaza() {
+        let d = dir_de_prueba("abierta");
+        let contenido = gpx(Some("1.0"));
+        let f = ficha_de("traza.gpx", &contenido);
+        let abiertas = vec!["traza.gpx".to_string()];
+        let e = Transferencia::empezar(&d, &f, &abiertas).unwrap_err();
+        assert_eq!(e.motivo, MOTIVO_ABIERTA);
+        assert!(e.mensaje.contains("traza.gpx"), "{}", e.mensaje);
+        assert!(!d.join("traza.gpx.parcial").exists(), "no se abre nada");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// Un nombre que ya está al tope (120) y que al abultarse se pasa no se
+    /// acepta: se listaría y `ficha`/`descartar` lo rechazarían siempre. Se dice
+    /// qué hacer (acortar) en vez de dejar un fichero inmanejable.
+    #[test]
+    fn un_nombre_que_no_cabe_al_abultarse_se_rechaza() {
+        let d = dir_de_prueba("nombre-largo");
+        let largo = format!("{}.gpx", "x".repeat(NOMBRE_MAX - EXT.len()));
+        assert!(fichero::nombre_valido(&largo));
+        // El nombre está ocupado por otro contenido: habría que abultarlo.
+        fs::write(d.join(&largo), b"otro").unwrap();
+        let contenido = gpx(Some("1.0"));
+        let f = ficha_de(&largo, &contenido);
+        let e = Transferencia::empezar(&d, &f, &[]).unwrap_err();
+        assert_eq!(e.motivo, motivo::NOMBRE);
+        assert!(e.que_hacer.contains("acorta"), "{}", e.que_hacer);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// Si el nombre aparece **durante** la transferencia, el `rename` no lo
+    /// pisa: se aterriza en el siguiente libre y el acuse lo dice.
+    #[test]
+    fn un_gpx_que_aparece_durante_la_transferencia_no_se_pisa() {
+        let d = dir_de_prueba("rename");
+        let contenido = gpx(Some("1.0"));
+        let f = ficha_de("traza.gpx", &contenido);
+        let (mut t, _) = match Transferencia::empezar(&d, &f, &[]).unwrap() {
+            Inicio::Transferir(t, desde) => (t, desde),
+            otro => panic!("{otro:?}"),
+        };
+        t.aceptar(0, &contenido.as_bytes()[..20]).unwrap();
+        // Otro proceso deja un `traza.gpx` mientras llega el resto.
+        fs::write(d.join("traza.gpx"), b"el que llego antes").unwrap();
+        let resto = &contenido.as_bytes()[20..];
+        let ev = t.aceptar(20, resto).unwrap();
+        let Evento::Listo { nombre, .. } = ev else {
+            panic!("debía cerrar: {ev:?}")
+        };
+        assert_eq!(nombre, "traza (2).gpx", "no se pisa el que apareció");
+        assert_eq!(fs::read(d.join("traza.gpx")).unwrap(), b"el que llego antes");
+        assert_eq!(fs::read(d.join("traza (2).gpx")).unwrap(), contenido.as_bytes());
+        assert_eq!(listar(&d).len(), 2);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// Los `.parcial`/`.parcial.meta` sin su `.gpx` se borran cuando son
+    /// viejos: si no, no se listan y `descartar` no los toca, así que se quedan
+    /// en el disco para siempre. Los de una transferencia en curso (frescos) se
+    /// respetan, y un `.parcial` con su `.gpx` tampoco es basura.
+    #[test]
+    fn los_parciales_huerfanos_y_viejos_se_limpian() {
+        let d = dir_de_prueba("huerfanos");
+        fs::write(d.join("perdido.gpx.parcial"), b"basura").unwrap();
+        fs::write(d.join("perdido.gpx.parcial.meta"), b"basura").unwrap();
+        fs::write(d.join("vivo.gpx"), b"<gpx/>").unwrap();
+        fs::write(d.join("vivo.gpx.parcial"), b"resto").unwrap();
+        fs::write(d.join("encurso.gpx.parcial"), b"a medias").unwrap();
+
+        // Con la hora de ahora no se toca nada: puede haber una transferencia
+        // viva (la del `.parcial` sin `.gpx` es exactamente eso).
+        assert_eq!(limpiar_huerfanos(&d, ahora_ms(), EDAD_HUERFANO_MS), 0);
+        assert_eq!(listar(&d).len(), 1, "la lista no limpia lo fresco");
+        assert!(d.join("encurso.gpx.parcial").is_file());
+
+        // Un día después, lo que no tiene `.gpx` homónimo se va (también el
+        // `encurso`: se le acabó el plazo). El `.parcial` de un fichero que sí
+        // está no se toca: es la cabecera de una reanudación, no basura.
+        let dentro_de_un_dia = ahora_ms() + EDAD_HUERFANO_MS;
+        assert_eq!(limpiar_huerfanos(&d, dentro_de_un_dia, EDAD_HUERFANO_MS), 3);
+        assert!(!d.join("perdido.gpx.parcial").exists());
+        assert!(!d.join("perdido.gpx.parcial.meta").exists());
+        assert!(!d.join("encurso.gpx.parcial").exists());
+        assert!(d.join("vivo.gpx.parcial").is_file(), "su .gpx existe");
+        assert!(d.join("vivo.gpx").is_file());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// La ficha lateral lleva la versión del `<metadata>`, que es dato de
+    /// fuera: se sanea al escribir (un `\n` partiría la ficha) y sólo vale para
+    /// **su** `.gpx` (si el nombre no coincide, no se publica nada de ella).
+    #[test]
+    fn la_ficha_lateral_sanea_y_solo_vale_para_su_gpx() {
+        let d = dir_de_prueba("lateral");
+        let contenido = gpx(Some("1.0"));
+        fs::write(d.join("traza.gpx"), &contenido).unwrap();
+        fs::write(
+            lateral_de(&d.join("traza.gpx")),
+            formato_ficha("traza.gpx", "1.0\n2.0", &"a".repeat(64), 10, 5),
+        )
+        .unwrap();
+        let f = leer_ficha_lateral(&d.join("traza.gpx")).expect("la ficha se lee entera");
+        assert_eq!(f.version, "1.02.0", "el salto no parte la ficha");
+        assert_eq!(f.fecha_ms, 5);
+
+        // La ficha de otro nombre no se usa aunque esté al lado.
+        fs::write(
+            lateral_de(&d.join("traza.gpx")),
+            formato_ficha("otra.gpx", "9.9", &"b".repeat(64), 10, 5),
+        )
+        .unwrap();
+        assert!(leer_ficha_lateral(&d.join("traza.gpx")).is_none());
+        let fila = &listar(&d)[0];
+        assert_eq!(fila.version, "1.0", "sin ficha buena, la cabecera");
+        assert_eq!(fila.sha256, "", "y sin sha inventado");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// El mismo contenido sin versión conocida **es** el mismo fichero: se
+    /// compara el sha antes que la versión. Antes se devolvía «otro» y se
+    /// duplicaba como `nombre (2).gpx` justo cuando faltaba la ficha lateral.
+    #[test]
+    fn el_mismo_contenido_sin_version_conocida_no_se_duplica() {
+        let d = dir_de_prueba("sin-version");
+        let contenido = gpx(None);
+        let f = ficha_de("traza.gpx", &contenido);
+        fs::write(d.join("traza.gpx"), &contenido).unwrap();
+        assert_eq!(mismo_fichero(&d.join("traza.gpx"), &f), Some(String::new()));
+        assert_eq!(aviso_de_version(""), None, "sin versión no hay aviso que dar");
+        match Transferencia::empezar(&d, &f, &[]).unwrap() {
+            Inicio::YaEstaba { nombre, version } => {
+                assert_eq!(nombre, "traza.gpx");
+                assert_eq!(version, "");
+            }
+            otro => panic!("idéntico no se duplica: {otro:?}"),
+        }
+        assert_eq!(listar(&d).len(), 1);
+        let _ = fs::remove_dir_all(&d);
     }
 }

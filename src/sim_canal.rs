@@ -31,7 +31,7 @@ use rd_core::enlace::canal::clave::pin_seis_digitos;
 use rd_core::enlace::canal::mensajes::{
     ErrorCtl, EstadoDispositivo, FilePush, FileReady, FileTrozo, Hello, Relleno, SessionStart,
 };
-use rd_core::enlace::canal::fichero::Ficha;
+use rd_core::enlace::canal::fichero::{self, Ficha};
 use crate::sim_ficheros::{self, Evento, Inicio, Transferencia};
 use rd_core::enlace::canal::streaming::{
     EfectoControl, EmisionFin, Entrega as EntregaFeed, ProgresoSesion, Rechazo, ReceptorTicks,
@@ -2183,6 +2183,15 @@ impl SimCanalQObj {
         con_sesion(&self.estado.borrow(), id)
     }
 
+    /// El id de la sesión que **esta** conexión sostiene, si ha firmado ya.
+    fn sesion_de(&self, id: u64) -> Option<String> {
+        self.estado
+            .borrow()
+            .conexiones
+            .get(&id)
+            .and_then(|c| c.rol.sesion().map(|s| s.to_string()))
+    }
+
     /// Error que **no** corta la sesión: una orden o una transferencia que no
     /// se puede atender no es un canal roto (`control_rechazado`).
     fn error_control(&mut self, id: u64, motivo: &str, detalle: &str, que_hacer: &str) {
@@ -2229,7 +2238,19 @@ impl SimCanalQObj {
         if let Some(con) = self.estado.borrow_mut().conexiones.get_mut(&id) {
             con.fichero = None;
         }
-        let respuesta = match Transferencia::empezar(&dir, &ficha) {
+        // Los nombres que **otras** conexiones están transfiriendo ahora mismo:
+        // el `.parcial` es por nombre, así que dos conexiones con el mismo
+        // nombre escribirían el mismo fichero. Esta conexión no cuenta (un push
+        // nuevo suyo reemplaza al anterior, que es el caso de un reintento).
+        let abiertas: Vec<String> = self
+            .estado
+            .borrow()
+            .conexiones
+            .iter()
+            .filter(|(otro, _)| **otro != id)
+            .filter_map(|(_, c)| c.fichero.as_ref().map(|t| t.nombre().to_string()))
+            .collect();
+        let respuesta = match Transferencia::empezar(&dir, &ficha, &abiertas) {
             Ok(Inicio::Transferir(t, desde)) => {
                 let nombre = t.nombre().to_string();
                 if let Some(con) = self.estado.borrow_mut().conexiones.get_mut(&id) {
@@ -2347,11 +2368,10 @@ impl SimCanalQObj {
                         // sha256/versión/contenido dejan la transferencia sin
                         // sentido (el parcial ya se borró) y un fallo de disco
                         // la deja sin fichero abierto. Un `protocolo` conserva
-                        // el parcial y la transferencia para reanudar.
-                        let quitar = matches!(
-                            r.motivo.as_str(),
-                            "sha256" | "version" | "contenido" | "disco"
-                        );
+                        // el parcial y la transferencia para reanudar. El mapa
+                        // es una función con prueba (`suelta_la_transferencia`):
+                        // si el núcleo renombra un motivo, la prueba lo dice.
+                        let quitar = suelta_la_transferencia(&r.motivo);
                         (Accion::Rechazo(r), quitar)
                     }
                 },
@@ -2398,23 +2418,23 @@ impl SimCanalQObj {
     /// físico del Reproductor y la cola es de la 3.2b, por la señal
     /// `fichero_iniciado`; aquí no se toca el feed.
     fn on_session_start(&mut self, id: u64, arranque: SessionStart) {
-        if !self.con_sesion(id) {
-            self.error_control(
-                id,
-                "sin_sesion",
-                "el arranque local llega de un diseñador que aún no se ha autenticado",
-                "abre la sesión del canal antes de arrancar un Fichero",
-            );
+        let suya = self.sesion_de(id);
+        if let Some(razon) = motivo_de_sesion(suya.as_deref(), &arranque) {
+            let detalle = match suya.as_deref() {
+                Some(s) => format!(
+                    "el arranque dice la sesión «{}» y esta conexión sostiene «{s}»",
+                    arranque.sesion_id
+                ),
+                None => format!("«{}» sin sesión abierta en esta conexión", arranque.fichero),
+            };
+            let que_hacer = match razon {
+                "sin_sesion" => "abre la sesión del canal antes de arrancar un Fichero",
+                _ => "vuelve a pedir el arranque desde la sesión abierta",
+            };
+            self.error_control(id, razon, &detalle, que_hacer);
             return;
         }
         let dir = sim_ficheros::directorio();
-        let existe = sim_ficheros::ficha(&dir, &arranque.fichero).is_some();
-        let hash_ok = if existe && !arranque.fichero_hash.is_empty() {
-            sim_ficheros::sha256_de(&dir, &arranque.fichero).as_deref()
-                == Some(arranque.fichero_hash.as_str())
-        } else {
-            true
-        };
         let cola_ocupada = {
             self.estado
                 .borrow()
@@ -2422,10 +2442,8 @@ impl SimCanalQObj {
                 .values()
                 .any(|c| c.receptor.activo())
         };
-        if let Some((motivo, que_hacer)) =
-            motivo_para_no_arrancar(&arranque.modo, existe, hash_ok, cola_ocupada)
-        {
-            self.error_control(id, motivo, &arranque.fichero, que_hacer);
+        if let Some((razon, que_hacer)) = motivo_de_arranque(&dir, &arranque, cola_ocupada) {
+            self.error_control(id, razon, &arranque.fichero, que_hacer);
             return;
         }
         eprintln!(
@@ -2841,6 +2859,74 @@ fn motivo_para_no_arrancar(
     None
 }
 
+/// La sesión, antes que el fichero: el arranque tiene que venir de una conexión
+/// autenticada y decir **su** sesión. El id se coteja como con `emision_fin`:
+/// un arranque de otra sesión (o repetido tras una reconexión) no puede mover
+/// la cola de esta, y el `sesion_id` se propaga a QML en `fichero_iniciado`.
+///
+/// Está aparte para poder probarlo sin Qt: dentro del objeto, quitar la
+/// comparación no rompía ninguna prueba.
+fn motivo_de_sesion(suya: Option<&str>, arranque: &SessionStart) -> Option<&'static str> {
+    let Some(suya) = suya else {
+        return Some("sin_sesion");
+    };
+    if arranque.sesion_id != suya {
+        return Some("sesion");
+    }
+    None
+}
+
+/// Las dos cosas que se pueden saber del Fichero que anuncia un arranque,
+/// mirando el directorio del dispositivo: si está listado y si su contenido es
+/// el que el arranque dice.
+///
+/// Es una función que sólo necesita el directorio y el `session_start` (como
+/// `motivo_para_no_arrancar`, pero mirando el disco) para poder probarla sobre
+/// un directorio temporal: antes esto vivía dentro del objeto Qt y las pruebas
+/// pasaban booleanos literales, así que un `fichero_hash` vacío arrancaba el
+/// fichero que hubiera con ese nombre sin que nada se quejara.
+fn cotejar_fichero_del_arranque(dir: &std::path::Path, arranque: &SessionStart) -> (bool, bool) {
+    let existe = sim_ficheros::ficha(dir, &arranque.fichero).is_some();
+    if !existe {
+        return (false, false);
+    }
+    // Sin sha256 no hay cotejo posible: el nombre solo no basta (el directorio
+    // es la lista y puede haber un `nombre (2)`). Un hash vacío, corto o con
+    // mayúsculas no se toma por bueno.
+    if !fichero::sha256_valido(&arranque.fichero_hash) {
+        return (true, false);
+    }
+    let hash_ok = sim_ficheros::sha256_de(dir, &arranque.fichero).as_deref()
+        == Some(arranque.fichero_hash.as_str());
+    (true, hash_ok)
+}
+
+/// La regla del arranque local, con el disco delante: es lo que llama
+/// `on_session_start` y lo que se prueba con un directorio temporal.
+fn motivo_de_arranque(
+    dir: &std::path::Path,
+    arranque: &SessionStart,
+    cola_ocupada: bool,
+) -> Option<(&'static str, &'static str)> {
+    let (existe, hash_ok) = cotejar_fichero_del_arranque(dir, arranque);
+    motivo_para_no_arrancar(&arranque.modo, existe, hash_ok, cola_ocupada)
+}
+
+/// ¿Hay que soltar la transferencia de la conexión con este rechazo? Los que
+/// dejan el `.parcial` sin sentido (o sin fichero abierto) sí; `protocolo` no,
+/// porque conserva lo recibido para reanudar y el emisor puede seguir.
+///
+/// El mapa está aquí, con los tokens del núcleo (`fichero::motivo`) y no con
+/// cadenas sueltas: renombrar uno en el núcleo y dejar esto mirando el viejo
+/// dejaría la transferencia abierta en silencio, que es lo que nadie nota
+/// hasta que el diseñador se queda esperando un acuse que no llega.
+fn suelta_la_transferencia(razon: &str) -> bool {
+    razon == fichero::motivo::SHA256
+        || razon == sim_ficheros::MOTIVO_VERSION
+        || razon == sim_ficheros::MOTIVO_CONTENIDO
+        || razon == sim_ficheros::MOTIVO_DISCO
+}
+
 /// La puerta del Fichero, sobre el estado plano: sin Qt no hay objeto al que
 /// preguntar, y esto es lo que hay que poder probar en el ordenador. Ver
 /// `SimCanalQObj::con_sesion` para por qué se pregunta al rol de la conexión y
@@ -2895,8 +2981,9 @@ fn caida_de_conexion(e: &mut Estado, id: u64, ahora: i64, ahora_ms: i64) -> bool
 #[cfg(test)]
 mod pruebas {
     use super::{
-        caida_de_conexion, con_sesion, escapa_json, lista_json, motivo_para_no_arrancar,
-        texto_emision, Conexion, Estado, Masa,
+        caida_de_conexion, con_sesion, escapa_json, lista_json, motivo_de_arranque,
+        motivo_de_sesion, motivo_para_no_arrancar, suelta_la_transferencia, texto_emision,
+        Conexion, Estado, Masa, SessionStart,
     };
     use rd_core::enlace::canal::streaming::{ProgresoSesion, ReceptorTicks, RETARDO_SIN_MEDIR};
     use rd_core::enlace::canal::{
@@ -3049,6 +3136,154 @@ mod pruebas {
         assert_eq!(m, "fichero_no_encontrado");
         let (m, _) = motivo_para_no_arrancar("local", true, false, false).unwrap();
         assert_eq!(m, "hash", "el nombre solo no basta: el directorio puede tener un (2)");
+    }
+
+    /// Lo de arriba con el disco delante: el `session_start` se coteja contra el
+    /// directorio de verdad, no contra booleanos escritos a mano. Es lo que
+    /// faltaba para que un `fichero_hash` vacío (o inventado) no arrancase el
+    /// fichero que hubiera con ese nombre.
+    #[test]
+    fn el_arranque_local_se_coteja_contra_el_directorio() {
+        use crate::sim_ficheros;
+        use crate::sim_ficheros::pruebas::{dir_de_prueba, gpx};
+
+        let d = dir_de_prueba("arranque");
+        let contenido = gpx(Some("1.0"));
+        std::fs::write(d.join("traza.gpx"), &contenido).unwrap();
+        let sha = sim_ficheros::sha256_de(&d, "traza.gpx").expect("hash del listado");
+
+        let arranque = |modo: &str, fichero: &str, hash: &str| SessionStart {
+            sesion_id: "s".into(),
+            modo: modo.into(),
+            fichero: fichero.into(),
+            fichero_hash: hash.into(),
+            semilla: None,
+            cadencia_hz: None,
+            hora_inicio_utc: None,
+            modelo_resumen: None,
+        };
+
+        // Lo bueno: listado y con su sha, no hay motivo.
+        assert_eq!(
+            motivo_de_arranque(&d, &arranque("local", "traza.gpx", &sha), false),
+            None
+        );
+        // Sin hash no se arranca: antes `hash_ok` era `true` cuando el campo
+        // venía vacío, y arrancaba lo que hubiera con ese nombre.
+        for malo in ["", "ABC", &"A".repeat(64), &"0".repeat(64)] {
+            let m = motivo_de_arranque(&d, &arranque("local", "traza.gpx", malo), false);
+            assert_eq!(m.map(|(m, _)| m), Some("hash"), "hash «{malo}»");
+        }
+        // El que no está en el directorio no se arranca aunque el sha cuadre.
+        let m = motivo_de_arranque(&d, &arranque("local", "otro.gpx", &sha), false);
+        assert_eq!(m.map(|(m, _)| m), Some("fichero_no_encontrado"));
+        // Un `.parcial` no es un Fichero listado.
+        std::fs::write(d.join("a-medias.gpx.parcial"), &contenido).unwrap();
+        let m = motivo_de_arranque(&d, &arranque("local", "a-medias.gpx.parcial", &sha), false);
+        assert_eq!(m.map(|(m, _)| m), Some("fichero_no_encontrado"));
+        // Y las otras dos reglas siguen donde estaban.
+        let m = motivo_de_arranque(&d, &arranque("stream", "traza.gpx", &sha), false);
+        assert_eq!(m.map(|(m, _)| m), Some("modo_no_soportado"));
+        let m = motivo_de_arranque(&d, &arranque("local", "traza.gpx", &sha), true);
+        assert_eq!(m.map(|(m, _)| m), Some("cola_ocupada"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// El arranque tiene que venir de la sesión que **esta** conexión sostiene:
+    /// sin sesión no hay arranque, y el id de otra sesión (o el vacío que manda
+    /// el diseñador con `unwrap_or("")` si no la tiene) se rechaza en vez de
+    /// propagarse a QML.
+    #[test]
+    fn el_arranque_tiene_que_venir_de_la_sesion_de_su_conexion() {
+        let arranque = |id: &str| SessionStart {
+            sesion_id: id.into(),
+            modo: SessionStart::MODO_LOCAL.into(),
+            fichero: "traza.gpx".into(),
+            fichero_hash: "a".repeat(64),
+            semilla: None,
+            cadencia_hz: None,
+            hora_inicio_utc: None,
+            modelo_resumen: None,
+        };
+        assert_eq!(motivo_de_sesion(Some("7d1a"), &arranque("7d1a")), None);
+        assert_eq!(motivo_de_sesion(None, &arranque("7d1a")), Some("sin_sesion"));
+        assert_eq!(motivo_de_sesion(Some("7d1a"), &arranque("")), Some("sesion"));
+        assert_eq!(motivo_de_sesion(Some("7d1a"), &arranque("otra")), Some("sesion"));
+    }
+
+    /// El mapa que decide soltar la transferencia (`suelta_la_transferencia`),
+    /// fijado motivo a motivo. Sin esto, renombrar un motivo en el núcleo dejaba
+    /// la transferencia abierta para siempre y ninguna prueba se quejaba: el
+    /// diseñador se queda esperando un acuse que no llega.
+    #[test]
+    fn la_transferencia_se_suelta_con_los_motivos_que_lo_piden() {
+        use crate::sim_ficheros::pruebas::{dir_de_prueba, ficha_de, gpx};
+        use crate::sim_ficheros::{
+            Evento, Inicio, Transferencia, MOTIVO_ABIERTA, MOTIVO_CONTENIDO, MOTIVO_DISCO,
+            MOTIVO_VERSION,
+        };
+        use rd_core::enlace::canal::fichero::motivo;
+
+        // Los que dejan el `.parcial` sin sentido o la transferencia sin fichero
+        // abierto: se suelta.
+        for m in [
+            motivo::SHA256,
+            MOTIVO_VERSION,
+            MOTIVO_CONTENIDO,
+            MOTIVO_DISCO,
+        ] {
+            assert!(suelta_la_transferencia(m), "«{m}» tiene que soltar");
+        }
+        // Los que conservan la transferencia (para reanudar) o que ni llegan a
+        // abrirla: no se suelta nada.
+        for m in [
+            motivo::PROTOCOLO,
+            motivo::NOMBRE,
+            motivo::TAM,
+            motivo::RUTA,
+            MOTIVO_ABIERTA,
+        ] {
+            assert!(!suelta_la_transferencia(m), "«{m}» no debe soltar");
+        }
+
+        // Y no es teoría: los motivos que producen las transferencias de verdad
+        // caen donde dice el mapa.
+        let d = dir_de_prueba("suelta");
+        let contenido = gpx(Some("1.0"));
+
+        // sha256 que no cuadra → se suelta.
+        let mut f = ficha_de("traza.gpx", &contenido);
+        f.sha256 = "0".repeat(64);
+        let mut t = match Transferencia::empezar(&d, &f, &[]).unwrap() {
+            Inicio::Transferir(t, _) => t,
+            otro => panic!("{otro:?}"),
+        };
+        let e = t.aceptar(0, contenido.as_bytes()).unwrap_err();
+        assert!(suelta_la_transferencia(&e.motivo), "{}", e.motivo);
+
+        // trozo fuera de orden → se conserva para reanudar.
+        let f = ficha_de("otra.gpx", &contenido);
+        let mut t = match Transferencia::empezar(&d, &f, &[]).unwrap() {
+            Inicio::Transferir(t, _) => t,
+            otro => panic!("{otro:?}"),
+        };
+        t.aceptar(0, &contenido.as_bytes()[..10]).unwrap();
+        let e = t.aceptar(999, b"x").unwrap_err();
+        assert!(!suelta_la_transferencia(&e.motivo), "{}", e.motivo);
+
+        // sin versión → se suelta (`version`).
+        let sin_version = gpx(None);
+        let f = ficha_de("sin.gpx", &sin_version);
+        let mut t = match Transferencia::empezar(&d, &f, &[]).unwrap() {
+            Inicio::Transferir(t, _) => t,
+            otro => panic!("{otro:?}"),
+        };
+        match t.aceptar(0, sin_version.as_bytes()) {
+            Err(e) => assert!(suelta_la_transferencia(&e.motivo), "{}", e.motivo),
+            Ok(Evento::Listo { .. }) => panic!("sin versión no se lista"),
+            Ok(otro) => panic!("{otro:?}"),
+        }
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// 3.2a: la lista se publica como JSON válido con las claves que consume

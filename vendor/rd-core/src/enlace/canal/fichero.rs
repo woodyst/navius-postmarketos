@@ -18,7 +18,6 @@
 use std::io::{self, Read};
 use std::path::Path;
 
-use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -26,6 +25,26 @@ use sha2::{Digest, Sha256};
 /// en los dos extremos: un `file_push` que lo pase se rechaza antes de escribir
 /// un byte, no cuando el lector lo descubra al final.
 pub const TAM_MAX: u64 = 64 * 1024 * 1024;
+
+/// Los tokens estables de [`RechazoFichero::motivo`], que es lo que viaja en
+/// `file_ready.motivo` y lo que el armazón lee para decidir si la transferencia
+/// sigue teniendo sentido (por ejemplo: un `sha256` que no cuadra no se
+/// reanuda). Están escritos una vez y los dos extremos usan **la misma**
+/// constante: si mañana uno se renombra, se renombra en los dos sitios o no
+/// compila; el lado que decide soltar la transferencia no se queda mirando una
+/// cadena que ya nadie emite.
+pub mod motivo {
+    /// El nombre no es un `.gpx` simple (barras, `..`, controles, largo).
+    pub const NOMBRE: &str = "nombre";
+    /// Tamaño fuera de rango (0 o por encima de [`super::TAM_MAX`]).
+    pub const TAM: &str = "tam";
+    /// El sha256 anunciado no son 64 hex minúsculos, o no cuadra al cerrar.
+    pub const SHA256: &str = "sha256";
+    /// La ruta local no se pudo abrir o mirar (sólo el diseñador).
+    pub const RUTA: &str = "ruta";
+    /// Orden de offsets, `.parcial` que no cabe, mensaje sin transferencia…
+    pub const PROTOCOLO: &str = "protocolo";
+}
 
 /// Bytes de GPX por trozo. No es `TROZO_MAX` porque el trozo viaja en JSON con
 /// los datos en base64: 12 000 B crudos son 16 000 B codificados, y con la
@@ -109,36 +128,43 @@ impl Ficha {
     /// escapa del directorio, un tamaño dentro del tope y un sha256 bien
     /// formado. La versión **no** se valida aquí (D3: se decide al cerrar).
     pub fn validar(&self) -> Result<(), RechazoFichero> {
+        self.validar_nombre_y_tam()?;
+        if !sha256_valido(&self.sha256) {
+            return Err(RechazoFichero::nuevo(
+                motivo::SHA256,
+                "el Fichero anuncia un sha256 que no son 64 dígitos hexadecimales",
+                "vuelve a enviarlo desde el diseñador",
+            ));
+        }
+        Ok(())
+    }
+
+    /// La mitad de [`Ficha::validar`] que no necesita el sha256, que es justo la
+    /// que se puede mirar **antes** de leer un solo byte del fichero.
+    pub fn validar_nombre_y_tam(&self) -> Result<(), RechazoFichero> {
         if !nombre_valido(&self.nombre) {
             return Err(RechazoFichero::nuevo(
-                "nombre",
+                motivo::NOMBRE,
                 format!("«{}» no es un nombre de Fichero válido", self.nombre),
                 "usa un nombre de fichero .gpx sin barras ni «..»",
             ));
         }
         if self.tam == 0 {
             return Err(RechazoFichero::nuevo(
-                "tam",
+                motivo::TAM,
                 "el Fichero anuncia 0 bytes",
                 "un Fichero de simulación vacío no reproduce nada; revisa la exportación",
             ));
         }
         if self.tam > TAM_MAX {
             return Err(RechazoFichero::nuevo(
-                "tam",
+                motivo::TAM,
                 format!(
                     "el Fichero ocupa {} bytes y el tope son {} MiB",
                     self.tam,
                     TAM_MAX / (1024 * 1024)
                 ),
                 "reproduce un tramo más corto: expórtalo en varios Ficheros desde el diseñador",
-            ));
-        }
-        if !sha256_valido(&self.sha256) {
-            return Err(RechazoFichero::nuevo(
-                "sha256",
-                "el Fichero anuncia un sha256 que no son 64 dígitos hexadecimales",
-                "vuelve a enviarlo desde el diseñador",
             ));
         }
         Ok(())
@@ -202,29 +228,44 @@ pub fn sha256_fichero(ruta: &Path) -> io::Result<String> {
 
 /// Construye la ficha de un Fichero local leyéndolo una sola vez: tamaño,
 /// sha256 y (si la cabecera está a la vista) la versión declarada.
+///
+/// El nombre y el tamaño se miran **antes** de abrir y de leer: un fichero de
+/// 2 GB no se hashea para descubrir al final que no cabe. Es la misma regla que
+/// la 3.1 dejó escrita para el lector («el tiempo se acota ANTES de leer»), y
+/// aquí el que paga la cuenta es el hilo del diseñador, que es el que pulsó
+/// «enviar».
 pub fn ficha_de_ruta(ruta: &Path) -> Result<Ficha, RechazoFichero> {
-    let mut f = std::fs::File::open(ruta).map_err(|e| {
-        RechazoFichero::nuevo(
-            "ruta",
-            format!("no se pudo abrir «{}»: {e}", ruta.display()),
-            "comprueba que la ruta existe y que el diseñador puede leerla",
-        )
-    })?;
-    let tam = f
-        .metadata()
-        .map_err(|e| {
-            RechazoFichero::nuevo(
-                "ruta",
-                format!("no se pudo mirar el tamaño de «{}»: {e}", ruta.display()),
-                "comprueba que es un fichero normal",
-            )
-        })?
-        .len();
     let nombre = ruta
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or_default()
         .to_string();
+    // Sin abrir ni leer: `metadata` no trae el contenido y el tope se decide con
+    // lo que ya se sabe (nombre y tamaño).
+    let tam = std::fs::metadata(ruta)
+        .map_err(|e| {
+            RechazoFichero::nuevo(
+                motivo::RUTA,
+                format!("no se pudo mirar «{}»: {e}", ruta.display()),
+                "comprueba que la ruta existe y que el diseñador puede leerla",
+            )
+        })?
+        .len();
+    Ficha {
+        nombre: nombre.clone(),
+        tam,
+        sha256: String::new(),
+        version_fichero: String::new(),
+    }
+    .validar_nombre_y_tam()?;
+
+    let mut f = std::fs::File::open(ruta).map_err(|e| {
+        RechazoFichero::nuevo(
+            motivo::RUTA,
+            format!("no se pudo abrir «{}»: {e}", ruta.display()),
+            "comprueba que la ruta existe y que el diseñador puede leerla",
+        )
+    })?;
     let mut h = Sha256::new();
     let mut buf = vec![0u8; 64 * 1024];
     // Sólo se guarda el principio para olfatear `navius:sim`; el hash cubre
@@ -233,7 +274,7 @@ pub fn ficha_de_ruta(ruta: &Path) -> Result<Ficha, RechazoFichero> {
     loop {
         let n = f.read(&mut buf).map_err(|e| {
             RechazoFichero::nuevo(
-                "ruta",
+                motivo::RUTA,
                 format!("no se pudo leer «{}»: {e}", ruta.display()),
                 "vuelve a intentarlo; si persiste, exporta el Fichero otra vez",
             )
@@ -279,24 +320,26 @@ pub fn version_en_cabecera(bytes: &[u8]) -> Option<String> {
 /// (o el primero libre) si ya hay otro con ese nombre. **No se pisa** (D3), y
 /// la cuenta la decide quien conoce el directorio: los nombres ocupados se
 /// pasan.
-pub fn nombre_libre(nombre: &str, ocupados: &[String]) -> String {
+///
+/// `None` cuando no queda ninguno: el tope de la cuenta vive aquí y no en el
+/// llamador, porque devolver el nombre original (que está ocupado) hacía que el
+/// bucle de quien lo pedía no terminase nunca — y ese bucle corre en el hilo de
+/// la interfaz del teléfono.
+pub fn nombre_libre(nombre: &str, ocupados: &[String]) -> Option<String> {
     if !ocupados.iter().any(|o| o == nombre) {
-        return nombre.to_string();
+        return Some(nombre.to_string());
     }
     let (tallo, extension) = match nombre.rsplit_once('.') {
         Some((t, e)) if !t.is_empty() => (t.to_string(), format!(".{e}")),
         _ => (nombre.to_string(), String::new()),
     };
-    // Hay un número libre seguro: `ocupados` es finito. El tope evita un bucle
-    // infinito si alguien pasara una lista que no lo es (imposible, pero un
-    // bucle colgado en el hilo de la interfaz no se diagnostica).
     for n in 2..10_000u32 {
         let candidato = format!("{tallo} ({n}){extension}");
         if !ocupados.iter().any(|o| o == &candidato) {
-            return candidato;
+            return Some(candidato);
         }
     }
-    nombre.to_string()
+    None
 }
 
 /// Cabecera del `.parcial`: la ficha de la transferencia. Las líneas van en
@@ -359,19 +402,6 @@ pub fn reanudar_desde(guardada: Option<&Ficha>, nueva: &Ficha, datos: u64) -> u6
         Some(g) if g.coincide(nueva) && datos <= nueva.tam => datos,
         _ => 0,
     }
-}
-
-/// Codifica los bytes de un trozo para el JSON del mensaje. Base64 estándar:
-/// el payload del cuadro tiene que ser UTF-8 (los mensajes del contrato son
-/// JSON) y un GPX no lo es necesariamente.
-pub fn codificar_datos(datos: &[u8]) -> String {
-    base64::engine::general_purpose::STANDARD.encode(datos)
-}
-
-pub fn decodificar_datos(datos: &str) -> Result<Vec<u8>, String> {
-    base64::engine::general_purpose::STANDARD
-        .decode(datos)
-        .map_err(|e| format!("los datos del trozo no son base64: {e}"))
 }
 
 /// Resultado de aceptar un trozo.
@@ -521,6 +551,8 @@ impl PlanEnvio {
 mod pruebas {
     use super::*;
     use crate::enlace::canal::emision::TROZO_MAX;
+    use crate::enlace::canal::mensajes::{FileTrozo, Mensaje};
+    use crate::enlace::canal::quadro::{Canal, TipoCtl};
 
     fn ficha(nombre: &str, datos: &[u8]) -> Ficha {
         Ficha {
@@ -573,9 +605,15 @@ mod pruebas {
     #[test]
     fn el_nombre_libre_no_pisa_y_cuenta() {
         let ocupados = vec!["ruta.gpx".to_string(), "ruta (2).gpx".to_string()];
-        assert_eq!(nombre_libre("otra.gpx", &ocupados), "otra.gpx");
-        assert_eq!(nombre_libre("ruta.gpx", &ocupados), "ruta (3).gpx");
-        assert_eq!(nombre_libre("ruta.gpx", &[]), "ruta.gpx");
+        assert_eq!(nombre_libre("otra.gpx", &ocupados).as_deref(), Some("otra.gpx"));
+        assert_eq!(nombre_libre("ruta.gpx", &ocupados).as_deref(), Some("ruta (3).gpx"));
+        assert_eq!(nombre_libre("ruta.gpx", &[]).as_deref(), Some("ruta.gpx"));
+        // Sin hueco no se devuelve el nombre ocupado (eso hacía girar al
+        // llamador para siempre): se dice que no hay.
+        let lleno: Vec<String> = (0..10_000u32)
+            .map(|n| if n == 0 { "ruta.gpx".to_string() } else { format!("ruta ({n}).gpx") })
+            .collect();
+        assert_eq!(nombre_libre("ruta.gpx", &lleno), None);
     }
 
     /// La reanudación se decide por la ficha, no por el nombre del `.parcial`:
@@ -666,23 +704,27 @@ mod pruebas {
     /// El mayor trozo posible, con el nombre más largo, cabe en el cuadro.
     /// Es la cuenta que relaciona `TROZO_DATOS` con `TROZO_MAX`: si se rompe,
     /// el emisor encola un cuadro que la cola rechaza a mitad de transferencia.
+    ///
+    /// Se mide sobre `Mensaje::FileTrozo::sobre().carga`, que es **lo que sale al
+    /// cable** (JSON con los datos en base64 y el nombre dentro), no sobre un
+    /// JSON montado a mano en la prueba: si el formato del mensaje engorda, la
+    /// cuenta tiene que enterarse.
     #[test]
     fn el_trozo_mas_grande_cabe() {
         let nombre = format!("{}.gpx", "x".repeat(NOMBRE_MAX - EXT.len()));
         let datos = vec![0xA5u8; TROZO_DATOS];
-        let carga = format!(
-            "{{\"nombre\":\"{nombre}\",\"offset\":{},\"datos\":\"{}\"}}",
-            u64::MAX,
-            codificar_datos(&datos)
-        );
+        let sobre = Mensaje::FileTrozo(FileTrozo::nuevo(&nombre, u64::MAX, &datos)).sobre();
+        assert_eq!(sobre.tipo, TipoCtl::FileTrozo);
+        assert_eq!(sobre.canal, Canal::File, "el trozo sólo viaja por `file`");
         assert!(
-            carga.len() <= TROZO_MAX,
+            sobre.carga.len() <= TROZO_MAX,
             "payload de {} B contra un tope de {TROZO_MAX} B",
-            carga.len()
+            sobre.carga.len()
         );
         // Y no es un tope falso: un trozo más grande de datos sí se pasa.
-        let grande = codificar_datos(&vec![0u8; TROZO_DATOS + 1024]);
-        assert!(grande.len() > TROZO_MAX - 200);
+        let grande = Mensaje::FileTrozo(FileTrozo::nuevo(&nombre, 0, &vec![0u8; TROZO_DATOS + 1024]))
+            .sobre();
+        assert!(grande.carga.len() > TROZO_MAX);
     }
 
     /// El plan recorre el fichero entero sin saltarse ni repetir un byte, y
@@ -733,6 +775,43 @@ mod pruebas {
         assert_eq!(f.tam, contenido.len() as u64);
         assert_eq!(f.sha256, hex(&Sha256::digest(contenido)));
         assert_eq!(f.version_fichero, "1.0");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// El tope se mira **antes** de leer: un fichero enorme se rechaza por su
+    /// tamaño sin hashearlo entero (la misma regla que la 3.1 dejó escrita).
+    /// Disperso, para no escribir 64 MiB en la prueba.
+    #[test]
+    fn un_fichero_que_no_cabe_se_rechaza_sin_leerlo() {
+        let dir = std::env::temp_dir().join(format!("rd-ficha-grande-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ruta = dir.join("enorme.gpx");
+        std::fs::File::create(&ruta).unwrap().set_len(TAM_MAX + 1).unwrap();
+        let t = std::time::Instant::now();
+        let e = ficha_de_ruta(&ruta).unwrap_err();
+        let coste = t.elapsed();
+        assert_eq!(e.motivo, motivo::TAM);
+        assert!(e.mensaje.contains("MiB"), "{}", e.mensaje);
+        assert!(coste < std::time::Duration::from_secs(1), "tardó {coste:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Y el orden se puede ver, no sólo suponer: un fichero con el tamaño
+    /// pasado y **sin permiso de lectura** sale por `tam`, no por `ruta`. Si
+    /// alguien volviera a abrirlo antes de mirar el tamaño, el motivo pasaría a
+    /// ser `ruta`.
+    #[cfg(unix)]
+    #[test]
+    fn el_tamano_se_mira_antes_de_abrir() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("rd-ficha-orden-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ruta = dir.join("sin-permiso.gpx");
+        std::fs::File::create(&ruta).unwrap().set_len(TAM_MAX + 1).unwrap();
+        std::fs::set_permissions(&ruta, std::fs::Permissions::from_mode(0o200)).unwrap();
+        let e = ficha_de_ruta(&ruta).unwrap_err();
+        std::fs::set_permissions(&ruta, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(e.motivo, motivo::TAM, "{}", e.mensaje);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

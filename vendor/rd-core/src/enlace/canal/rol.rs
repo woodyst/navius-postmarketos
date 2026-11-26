@@ -1208,15 +1208,17 @@ impl RolDisenador {
             // se ignora en silencio, como las sondas de reloj de arriba: antes de
             // saber con quién se habla no se contesta nada.
             Mensaje::ProgresoSesion(_) => Salida::new(),
-            // 3.2: el fichero (push, trozos, acuses, panel y arranque local) lo
-            // resuelve el armazón antes de llegar aquí. Se deja pasar sin
-            // cortar: un `file_ready` no es «mensaje inesperado», y cerrar por
-            // él tiraría una sesión viva por un acuse.
-            Mensaje::FilePush(_)
-            | Mensaje::FileTrozo(_)
-            | Mensaje::FileReady(_)
-            | Mensaje::PanelDecision(_)
-            | Mensaje::SessionStart(_) => Salida::new(),
+            // 3.2: los acuses del Fichero (`file_ready`, `panel_decision`) los
+            // **manda el teléfono**: al diseñador le llegan y se resuelven en el
+            // armazón antes de esta máquina (`canal_cliente.rs`). Aquí se dejan
+            // pasar sin cortar: cerrar por un acuse tiraría una sesión viva.
+            Mensaje::FileReady(_) | Mensaje::PanelDecision(_) => Salida::new(),
+            // Y los del otro sentido (`file_push`, `file_trozo`, `session_start`)
+            // los manda ESTE extremo: recibirlos es un emisor confundido y es
+            // `protocolo`. Antes se dejaban pasar con los acuses y así se perdió
+            // la guarda de dirección sin que ninguna prueba la echara de menos.
+            // No se enumeran: caen en `otro`, que es exactamente «protocolo y
+            // cerrar», el mismo trato que cualquier mensaje que no toca aquí.
             otro => Salida::new()
                 .con(Suceso::Rechazo {
                     motivo: Motivo::Protocolo,
@@ -2963,5 +2965,73 @@ mod pruebas {
             &mut dx,
         );
         assert!(!sal.cerrar);
+    }
+
+    /// 3.2: la dirección del Fichero, en el rol que faltaba. `file_push`,
+    /// `file_trozo` y `session_start` viajan **del diseñador al teléfono**;
+    /// recibirlos es un emisor confundido, y la máquina del diseñador tiene que
+    /// cortar por `protocolo` como con cualquier mensaje que no le toca. Los dos
+    /// acuses y la decisión del panel sí son suyos y no cortan.
+    #[test]
+    fn el_disenador_rechaza_lo_que_solo_viaja_en_el_otro_sentido() {
+        use crate::enlace::canal::mensajes::{FilePush, FileReady, PanelDecision, SessionStart};
+        use crate::enlace::canal::{DecisionPanel, Motivo};
+
+        let mut e = Esc::nuevo();
+        let mut rz = RolDisenador::nuevo();
+        let mut zx = CtxDisenador {
+            claves: &e.cz,
+            pares: &mut e.pz,
+            nombre: "despacho",
+            version: "0.1",
+            ahora: AH,
+            ahora_ms: AH * 1000,
+        };
+        let del_otro_sentido = [
+            Mensaje::FilePush(FilePush {
+                nombre: "traza.gpx".into(),
+                tam: 10,
+                sha256: "a".repeat(64),
+                version_fichero: "1.0".into(),
+            }),
+            Mensaje::FileTrozo(crate::enlace::canal::mensajes::FileTrozo::nuevo(
+                "traza.gpx",
+                0,
+                b"x",
+            )),
+            Mensaje::SessionStart(SessionStart {
+                sesion_id: "s".into(),
+                modo: SessionStart::MODO_LOCAL.into(),
+                fichero: "traza.gpx".into(),
+                fichero_hash: "a".repeat(64),
+                semilla: None,
+                cadencia_hz: None,
+                hora_inicio_utc: None,
+                modelo_resumen: None,
+            }),
+        ];
+        for m in del_otro_sentido {
+            let sal = rz.tratar(m.clone().into(), &mut zx);
+            assert!(sal.cerrar, "{m:?} debía cortar: se manda, no se recibe");
+            assert!(
+                sal.sucesos
+                    .iter()
+                    .any(|s| matches!(s, Suceso::Rechazo { motivo: Motivo::Protocolo, .. })),
+                "{m:?}: el motivo es protocolo, {:?}",
+                sal.sucesos
+            );
+        }
+        // Los del sentido bueno: el diseñador los recibe y no cortan nada.
+        for m in [
+            Mensaje::FileReady(FileReady::aceptando("traza.gpx", 0)),
+            Mensaje::PanelDecision(PanelDecision {
+                nombre: "traza.gpx".into(),
+                decision: DecisionPanel::CerrarSinDecidir,
+            }),
+        ] {
+            let sal = rz.tratar(m.clone().into(), &mut zx);
+            assert!(!sal.cerrar, "{m:?} es del teléfono: no puede cortar");
+            assert!(!sal.sucesos.iter().any(|s| matches!(s, Suceso::Rechazo { .. })), "{m:?}");
+        }
     }
 }
