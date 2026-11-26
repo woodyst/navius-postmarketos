@@ -177,7 +177,17 @@ impl Transferencia {
 
         // Ningún nombre se pisa (D3): si el mismo contenido ya está, es
         // idempotente; si es otro, se busca `nombre (n).gpx`.
-        let ocupados = gpx_ocupados(dir);
+        let mut ocupados = gpx_ocupados(dir);
+        // Un nombre que **otra** conexión está escribiendo tampoco está libre:
+        // su `.parcial` es de ese nombre, y aterrizar ahí sería intercalar
+        // trozos con la otra transferencia (el caso del `(2)` abierto: el
+        // nombre base está ocupado por otro contenido, así que este envío
+        // buscaría el `(2)` y es justo el que otro está rellenando).
+        for abierta in abiertas {
+            if !ocupados.iter().any(|o| o == abierta) {
+                ocupados.push(abierta.clone());
+            }
+        }
         // Primero el nombre original: si ya está con el mismo contenido, el
         // segundo envío es idempotente aunque haya un `(2)` de otro fichero.
         let original = dir.join(&push.nombre);
@@ -204,6 +214,16 @@ impl Transferencia {
                 "acorta el nombre del Fichero o descarta alguno antes de seguir enviando",
             )
         })?;
+        // Cinturón y tirantes: `ocupados` ya lleva los nombres abiertos, así que
+        // esto no debería dispararse; si algún día se cambia la búsqueda, la
+        // transferencia se rechaza en vez de escribir el `.parcial` de otra.
+        if abiertas.iter().any(|a| a == &nombre) {
+            return Err(RechazoFichero::nuevo(
+                MOTIVO_ABIERTA,
+                format!("hay una transferencia abierta con el nombre «{nombre}»"),
+                "espera a su acuse o vuelve a enviarlo con otro nombre",
+            ));
+        }
 
         let destino = dir.join(&nombre);
         let parcial = dir.join(format!("{nombre}.parcial"));
@@ -1021,8 +1041,34 @@ pub(crate) mod pruebas {
         let _ = fs::remove_dir_all(&d);
     }
 
-    /// Un nombre que ya está al tope (120) y que al abultarse se pasa no se
-    /// acepta: se listaría y `ficha`/`descartar` lo rechazarían siempre. Se dice
+    /// El caso que se escapa a la comprobación por el nombre base: éste está
+    /// ocupado por otro contenido, así que el envío buscaría el `(2)` — y es
+    /// justo el que otra conexión está rellenando. Tampoco se aterriza ahí: se
+    /// busca el siguiente libre.
+    #[test]
+    fn el_nombre_libre_tampoco_es_uno_que_otra_conexion_escribe() {
+        let d = dir_de_prueba("abierta-2");
+        let contenido = gpx(Some("1.0"));
+        // El nombre base está en el disco con otro contenido: tocaría el `(2)`.
+        fs::write(d.join("traza.gpx"), b"el otro").unwrap();
+        let f = ficha_de("traza.gpx", &contenido);
+        let abiertas = vec!["traza (2).gpx".to_string()];
+        let nombre = match Transferencia::empezar(&d, &f, &abiertas).unwrap() {
+            Inicio::Transferir(t, desde) => {
+                assert_eq!(desde, 0);
+                t.nombre().to_string()
+            }
+            otro => panic!("{otro:?}"),
+        };
+        assert_eq!(nombre, "traza (3).gpx", "el (2) lo está escribiendo otra conexión");
+        assert!(d.join("traza (3).gpx.parcial").is_file(), "el parcial va al nombre elegido");
+        assert!(!d.join("traza (2).gpx.parcial").exists(), "no se toca el parcial ajeno");
+        assert!(!d.join("traza.gpx.parcial").exists(), "ni se abre uno para el nombre ocupado");
+        assert_eq!(fs::read(d.join("traza.gpx")).unwrap(), b"el otro");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// Un nombre que ya está al tope (120) y que al abultarse se pasa no se    /// acepta: se listaría y `ficha`/`descartar` lo rechazarían siempre. Se dice
     /// qué hacer (acortar) en vez de dejar un fichero inmanejable.
     #[test]
     fn un_nombre_que_no_cabe_al_abultarse_se_rechaza() {
