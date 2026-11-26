@@ -28,7 +28,11 @@ use rd_core::enlace::canal::{
     CUADROS_POR_EVENTO, MAX_BUFER,
 };
 use rd_core::enlace::canal::clave::pin_seis_digitos;
-use rd_core::enlace::canal::mensajes::{ErrorCtl, EstadoDispositivo, Hello, Relleno};
+use rd_core::enlace::canal::mensajes::{
+    ErrorCtl, EstadoDispositivo, FilePush, FileReady, FileTrozo, Hello, Relleno, SessionStart,
+};
+use rd_core::enlace::canal::fichero::Ficha;
+use crate::sim_ficheros::{self, Evento, Inicio, Transferencia};
 use rd_core::enlace::canal::streaming::{
     EfectoControl, EmisionFin, Entrega as EntregaFeed, ProgresoSesion, Rechazo, ReceptorTicks,
     Reproduccion, RETARDO_SIN_MEDIR, PROGRESO_CADA_MS,
@@ -634,6 +638,10 @@ struct Conexion {
     resumen_emision: Option<String>,
     /// Cuánta masa entró por `tick` y qué se hizo de ella (Story 2.7).
     masa: Masa,
+    /// Transferencia de Fichero en curso en esta conexión (3.2a). El
+    /// `.parcial` vive en disco; aquí sólo se guarda para no releer la ficha
+    /// en cada trozo. `None` = no hay push en curso.
+    fichero: Option<Transferencia>,
 }
 
 /// Cuentas de la masa recibida por el canal de datos (Story 2.7, D5).
@@ -780,6 +788,15 @@ pub struct SimCanalQObj {
     /// toca hacer con el feed. `Main.qml` es el único cable entre los dos (D5):
     /// `pausar`, `reanudar` o `vaciar_pendientes`. `parar` no emite nada.
     pub control_reproduccion: qt_signal!(accion: QString),
+    /// 3.2a: un Fichero terminó de aterrizar y verificar su sha256. La 3.2b
+    /// refresca la lista al oírlo (sin watcher ni sondeo, D5); la 3.2a lo deja
+    /// como el único aviso de «hay fila nueva».
+    pub fichero_recibido: qt_signal!(nombre: QString),
+    /// 3.2a: el camino de `session_start` decidió arrancar un Fichero local.
+    /// Es **el único sitio que inicia** (nada arranca solo). La 3.2b conecta
+    /// esta señal al Reproductor y a la cola del feed, con la exclusividad del
+    /// productor que ya vive en `Main.qml`.
+    pub fichero_iniciado: qt_signal!(nombre: QString, sesion_id: QString),
 
     // ── estado interno (no publicado) ──────────────────────────────────────
     /// Todo el estado del protocolo. Un solo hilo (AD-10): el de QML.
@@ -979,6 +996,30 @@ pub struct SimCanalQObj {
             .as_ref()
             .map(|s| s.reservada())
             .unwrap_or(false)
+    }),
+
+    /// 3.2a: la lista de Ficheros del dispositivo, en JSON. La lista **es el
+    /// directorio** (D5): se relee al abrir la sección, al llegar un
+    /// `fichero_recibido` y tras descartar; no hay índice ni sondeo.
+    pub ficheros_json: qt_method!(fn ficheros_json(&self) -> QString {
+        QString::from(lista_json(&sim_ficheros::directorio()))
+    }),
+
+    /// 3.2a: descartar definitivamente un Fichero (D6: borra del dispositivo).
+    /// Devuelve `""` o el motivo en español para el panel de la 3.2b.
+    pub descartar_fichero: qt_method!(fn descartar_fichero(&mut self, nombre: QString) -> QString {
+        if self.ocupado() {
+            return QString::from("el canal está atendiendo; reintenta en un instante");
+        }
+        let nombre = nombre.to_string();
+        match sim_ficheros::descartar(&sim_ficheros::directorio(), &nombre) {
+            Ok(()) => {
+                eprintln!("[canal] Fichero descartado: {nombre}");
+                self.estado_changed();
+                QString::from("")
+            }
+            Err(e) => QString::from(e),
+        }
     }),
 
     /// Estado del banco de carga en texto plano (`""` si no corre). Con la
@@ -1782,6 +1823,7 @@ impl SimCanalQObj {
                 progreso_en_ms: 0,
                 resumen_emision: None,
                 masa: Masa::default(),
+                fichero: None,
             },
         );
         // El dispositivo abre con su `hello` (contrato §4): versionado antes
@@ -1891,7 +1933,7 @@ impl SimCanalQObj {
             // El banco de carga manda cientos de cuadros por segundo y una
             // emisión manda uno por tick: contarlos en la bitácora la haría
             // inservible (y al teléfono, lento). Son datos, no conversación.
-            if !matches!(c.tipo, TipoCtl::Relleno | TipoCtl::Tick) {
+            if !matches!(c.tipo, TipoCtl::Relleno | TipoCtl::Tick | TipoCtl::FileTrozo) {
                 eprintln!(
                     "[canal] con {id} ← {:?} por {} ({} bytes)",
                     c.tipo,
@@ -1945,6 +1987,29 @@ impl SimCanalQObj {
         }
         if let Mensaje::Reproduccion(orden) = &msg.mensaje {
             self.on_control(id, orden.clone());
+            return;
+        }
+        // 3.2a: el Fichero se resuelve AQUÍ, antes de la máquina de fases
+        // (igual que 14/16/17). Si llegara a `rol`, su rama `otro => cerrar`
+        // tiraría una sesión viva por un trozo — que es justo lo que la
+        // historia prohíbe.
+        if let Mensaje::FilePush(push) = &msg.mensaje {
+            self.on_file_push(id, push.clone());
+            return;
+        }
+        if let Mensaje::FileTrozo(trozo) = &msg.mensaje {
+            self.on_file_trozo(id, trozo.clone());
+            return;
+        }
+        if let Mensaje::SessionStart(arranque) = &msg.mensaje {
+            self.on_session_start(id, arranque.clone());
+            return;
+        }
+        if matches!(msg.mensaje, Mensaje::FileReady(_) | Mensaje::PanelDecision(_)) {
+            // Tipos del dispositivo hacia el diseñador: si llegan aquí es un
+            // emisor confundido. No se corta la sesión por un mensaje que no
+            // toca la fase; se anota y se sigue.
+            eprintln!("[canal] mensaje de fichero en dirección contraria: se ignora");
             return;
         }
         self.tratar(id, msg);
@@ -2099,6 +2164,278 @@ impl SimCanalQObj {
                 self.estado_changed();
             }
         }
+    }
+
+    // ── Fichero por el canal `file` (3.2a) ────────────────────────────────
+
+    /// ¿Esta conexión tiene una sesión autenticada? El Fichero sólo se acepta
+    /// del diseñador que ya probó quién es (misma puerta que los ticks).
+    fn con_sesion(&self, id: u64) -> bool {
+        self.estado
+            .borrow()
+            .conexiones
+            .get(&id)
+            .map(|c| c.rol.sesion().is_some())
+            .unwrap_or(false)
+    }
+
+    /// Error que **no** corta la sesión: una orden o una transferencia que no
+    /// se puede atender no es un canal roto (`control_rechazado`).
+    fn error_control(&mut self, id: u64, motivo: &str, detalle: &str, que_hacer: &str) {
+        eprintln!("[canal] fichero: {motivo} — {detalle}");
+        self.enviar(
+            id,
+            &Mensaje::Error(ErrorCtl {
+                code: CodigoError::control_rechazado,
+                mensaje: format!("{motivo}: {detalle}"),
+                que_hacer: que_hacer.to_string(),
+                sesion_en_curso: None,
+            }),
+        );
+    }
+
+    /// `file_push` (18): declarar el Fichero. La decisión de reanudar o no es
+    /// del core (`sim_ficheros` + `fichero.rs`); aquí sólo se contesta el
+    /// primer acuse y se guarda la transferencia en la conexión.
+    fn on_file_push(&mut self, id: u64, push: FilePush) {
+        if !self.con_sesion(id) {
+            let ip = self.con_ip(id);
+            self.rechazar(&ip, Motivo::Protocolo, Some("file_push sin sesión"));
+            self.enviar(
+                id,
+                &Mensaje::Error(ErrorCtl {
+                    code: CodigoError::protocolo,
+                    mensaje: "file_push fuera de sesión".into(),
+                    que_hacer: "abre sesión antes de enviar Ficheros".into(),
+                    sesion_en_curso: None,
+                }),
+            );
+            unsafe { navius_canal_cerrar(id) };
+            return;
+        }
+        let ficha = Ficha {
+            nombre: push.nombre.clone(),
+            tam: push.tam,
+            sha256: push.sha256.clone(),
+            version_fichero: push.version_fichero.clone(),
+        };
+        let dir = sim_ficheros::directorio();
+        // Un push nuevo manda: si el anterior no llegó a nada, no se queda
+        // como transferencia abierta esperando trozos de otro fichero.
+        if let Some(con) = self.estado.borrow_mut().conexiones.get_mut(&id) {
+            con.fichero = None;
+        }
+        let respuesta = match Transferencia::empezar(&dir, &ficha) {
+            Ok(Inicio::Transferir(t, desde)) => {
+                let nombre = t.nombre().to_string();
+                if let Some(con) = self.estado.borrow_mut().conexiones.get_mut(&id) {
+                    // Un push nuevo reemplaza lo que hubiera: como mucho hay una
+                    // transferencia por conexión y el `.parcial` anterior queda
+                    // en disco para su propia reanudación.
+                    con.fichero = Some(t);
+                }
+                eprintln!(
+                    "[canal] fichero «{nombre}»: aceptando desde {desde} ({} B)",
+                    ficha.tam
+                );
+                FileReady::aceptando(nombre, desde)
+            }
+            Ok(Inicio::YaEstaba { nombre, version }) => {
+                eprintln!("[canal] fichero «{nombre}»: ya estaba idéntico ({version}); no se copia");
+                self.fichero_recibido(QString::from(nombre.clone()));
+                FileReady::listo(nombre, ficha.tam, sim_ficheros::aviso_de_version(&version))
+            }
+            Ok(Inicio::Completado { nombre, version, aviso_version }) => {
+                eprintln!("[canal] fichero «{nombre}»: el .parcial estaba completo ({version})");
+                self.fichero_recibido(QString::from(nombre.clone()));
+                FileReady::listo(nombre, ficha.tam, aviso_version)
+            }
+            Err(r) => {
+                eprintln!(
+                    "[canal] fichero «{}» rechazado al empezar: {} ({})",
+                    ficha.nombre, r.motivo, r.mensaje
+                );
+                FileReady::rechazado(ficha.nombre.clone(), r.motivo, r.que_hacer)
+            }
+        };
+        self.enviar(id, &Mensaje::FileReady(respuesta));
+    }
+
+    /// `file_trozo` (19): mover bytes al `.parcial` en orden. El sha256 se
+    /// comprueba al completar; el rename sólo ocurre tras verificarlo. Un
+    /// trozo fuera de orden es `protocolo` **sin cerrar el canal**.
+    fn on_file_trozo(&mut self, id: u64, trozo: FileTrozo) {
+        if !self.con_sesion(id) {
+            let ip = self.con_ip(id);
+            self.rechazar(&ip, Motivo::Protocolo, Some("file_trozo sin sesión"));
+            self.enviar(
+                id,
+                &Mensaje::Error(ErrorCtl {
+                    code: CodigoError::protocolo,
+                    mensaje: "file_trozo fuera de sesión".into(),
+                    que_hacer: "abre sesión antes de enviar Ficheros".into(),
+                    sesion_en_curso: None,
+                }),
+            );
+            unsafe { navius_canal_cerrar(id) };
+            return;
+        }
+        // Base64 roto: es de quien llama y se contesta el rechazo de la
+        // transferencia, no un cierre.
+        let datos = match trozo.bytes() {
+            Ok(d) => d,
+            Err(e) => {
+                self.enviar(
+                    id,
+                    &Mensaje::FileReady(FileReady::rechazado(
+                        trozo.nombre.clone(),
+                        "protocolo",
+                        "reenvía el Fichero; los datos del trozo no son base64",
+                    )),
+                );
+                eprintln!("[canal] trozo ilegible: {e}");
+                return;
+            }
+        };
+
+        enum Accion {
+            Nada,
+            Listo {
+                nombre: String,
+                tam: u64,
+                version: String,
+                aviso_version: Option<String>,
+            },
+            Rechazo(rd_core::enlace::canal::RechazoFichero),
+        }
+
+        let (accion, quitar) = {
+            let mut e = self.estado.borrow_mut();
+            let Some(con) = e.conexiones.get_mut(&id) else { return };
+            match con.fichero.as_mut() {
+                None => (
+                    Accion::Rechazo(rd_core::enlace::canal::RechazoFichero::nuevo(
+                        "protocolo",
+                        "no hay una transferencia abierta",
+                        "empieza con file_push",
+                    )),
+                    false,
+                ),
+                Some(t) if t.nombre() != trozo.nombre => (
+                    Accion::Rechazo(rd_core::enlace::canal::RechazoFichero::nuevo(
+                        "protocolo",
+                        format!(
+                            "trozo para «{}» con la transferencia de «{}» abierta",
+                            trozo.nombre,
+                            t.nombre()
+                        ),
+                        "vuelve a enviar el Fichero",
+                    )),
+                    false,
+                ),
+                Some(t) => match t.aceptar(trozo.offset, &datos) {
+                    Ok(Evento::Sigue { .. }) => (Accion::Nada, false),
+                    Ok(Evento::Listo { nombre, version, aviso_version }) => {
+                        let tam = t.ficha().tam;
+                        (Accion::Listo { nombre, tam, version, aviso_version }, true)
+                    }
+                    Err(r) => {
+                        // sha256/versión/contenido dejan la transferencia sin
+                        // sentido (el parcial ya se borró) y un fallo de disco
+                        // la deja sin fichero abierto. Un `protocolo` conserva
+                        // el parcial y la transferencia para reanudar.
+                        let quitar = matches!(
+                            r.motivo.as_str(),
+                            "sha256" | "version" | "contenido" | "disco"
+                        );
+                        (Accion::Rechazo(r), quitar)
+                    }
+                },
+            }
+        };
+        if quitar {
+            if let Some(con) = self.estado.borrow_mut().conexiones.get_mut(&id) {
+                con.fichero = None;
+            }
+        }
+        match accion {
+            Accion::Nada => {}
+            Accion::Listo { nombre, tam, version, aviso_version } => {
+                eprintln!(
+                    "[canal] fichero «{nombre}» listo ({version}, {tam} B): entra en la lista"
+                );
+                self.enviar(
+                    id,
+                    &Mensaje::FileReady(FileReady::listo(nombre.clone(), tam, aviso_version)),
+                );
+                self.fichero_recibido(QString::from(nombre));
+                self.estado_changed();
+            }
+            Accion::Rechazo(r) => {
+                eprintln!(
+                    "[canal] fichero «{}» rechazado: {} ({})",
+                    trozo.nombre, r.motivo, r.mensaje
+                );
+                self.enviar(
+                    id,
+                    &Mensaje::FileReady(FileReady::rechazado(
+                        trozo.nombre.clone(),
+                        r.motivo,
+                        r.que_hacer,
+                    )),
+                );
+            }
+        }
+    }
+
+    /// `session_start` (22): **el único sitio que inicia**. La 3.2a comprueba
+    /// el modo, que el Fichero esté listado y que su hash coincida, y que la
+    /// cola no la tenga ya el canal (exclusividad del productor). El arranque
+    /// físico del Reproductor y la cola es de la 3.2b, por la señal
+    /// `fichero_iniciado`; aquí no se toca el feed.
+    fn on_session_start(&mut self, id: u64, arranque: SessionStart) {
+        if !self.con_sesion(id) {
+            self.error_control(
+                id,
+                "sin_sesion",
+                "el arranque local llega de un diseñador que aún no se ha autenticado",
+                "abre la sesión del canal antes de arrancar un Fichero",
+            );
+            return;
+        }
+        let dir = sim_ficheros::directorio();
+        let existe = sim_ficheros::ficha(&dir, &arranque.fichero).is_some();
+        let hash_ok = if existe && !arranque.fichero_hash.is_empty() {
+            sim_ficheros::sha256_de(&dir, &arranque.fichero).as_deref()
+                == Some(arranque.fichero_hash.as_str())
+        } else {
+            true
+        };
+        let cola_ocupada = {
+            self.estado
+                .borrow()
+                .conexiones
+                .values()
+                .any(|c| c.receptor.activo())
+        };
+        if let Some((motivo, que_hacer)) =
+            motivo_para_no_arrancar(&arranque.modo, existe, hash_ok, cola_ocupada)
+        {
+            self.error_control(id, motivo, &arranque.fichero, que_hacer);
+            return;
+        }
+        eprintln!(
+            "[canal] session_start local: «{}» (sesión {})",
+            arranque.fichero, arranque.sesion_id
+        );
+        // Nada arranca solo y aquí no se toca `SimGpsFeed`: se avisa del único
+        // sitio que puede iniciar y la 3.2b hace el `abrir → cargar_ticks →
+        // iniciar`, con la exclusividad que ya vive en `Main.qml`.
+        self.fichero_iniciado(
+            QString::from(arranque.fichero),
+            QString::from(arranque.sesion_id),
+        );
+        self.estado_changed();
     }
 
     /// Un `session_progress` por segundo y conexión con emisión en marcha
@@ -2443,6 +2780,63 @@ fn es_hex64(s: &str) -> bool {
     !s.is_empty() && s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit())
 }
 
+/// La lista de Ficheros en el JSON que consume la 3.2b. Se construye a mano
+/// (el móvil no lleva serde, 2.1) y con `escapa_json`, que es lo que impide
+/// que un nombre con comillas rompa el documento entero.
+fn lista_json(dir: &std::path::Path) -> String {
+    let filas: Vec<String> = sim_ficheros::listar(dir)
+        .iter()
+        .map(|f| {
+            format!(
+                "{{\"nombre\":\"{}\",\"version\":\"{}\",\"fecha_ms\":{},\"tam\":{},\"sha256\":\"{}\"}}",
+                escapa_json(&f.nombre),
+                escapa_json(&f.version),
+                f.fecha_ms,
+                f.tam,
+                escapa_json(&f.sha256)
+            )
+        })
+        .collect();
+    format!("[{}]", filas.join(","))
+}
+
+/// Qué impide que un `session_start` local arranque, en el orden en que se
+/// comprueba. Es una función pura para poder probar la regla sin Qt: el
+/// arranque exige `modo:"local"` (D1), el Fichero listado, su hash y la cola
+/// libre (un solo productor; el canal emitiendo la ocupa).
+fn motivo_para_no_arrancar(
+    modo: &str,
+    existe: bool,
+    hash_ok: bool,
+    cola_ocupada: bool,
+) -> Option<(&'static str, &'static str)> {
+    if modo != SessionStart::MODO_LOCAL {
+        return Some((
+            "modo_no_soportado",
+            "el modo «stream» ya no arranca por aquí: usa el camino de la emisión",
+        ));
+    }
+    if cola_ocupada {
+        return Some((
+            "cola_ocupada",
+            "la cola la tiene el canal emitiendo; espera al final de la emisión",
+        ));
+    }
+    if !existe {
+        return Some((
+            "fichero_no_encontrado",
+            "vuelve a enviar el Fichero y espera el acuse «listo» antes de arrancarlo",
+        ));
+    }
+    if !hash_ok {
+        return Some((
+            "hash",
+            "el Fichero del dispositivo no es el que anuncia el arranque; vuelve a enviarlo",
+        ));
+    }
+    None
+}
+
 /// §5 en el teléfono: se cae una conexión y hay que decidir qué pasa con la
 /// sesión global. Está separado del objeto Qt porque todo lo que toca es dato
 /// plano (`Estado`, `Conexion` y la máquina de rd-core), y porque es la mitad
@@ -2485,7 +2879,10 @@ fn caida_de_conexion(e: &mut Estado, id: u64, ahora: i64, ahora_ms: i64) -> bool
 
 #[cfg(test)]
 mod pruebas {
-    use super::{caida_de_conexion, escapa_json, texto_emision, Conexion, Estado, Masa};
+    use super::{
+        caida_de_conexion, escapa_json, lista_json, motivo_para_no_arrancar, texto_emision,
+        Conexion, Estado, Masa,
+    };
     use rd_core::enlace::canal::streaming::{ProgresoSesion, ReceptorTicks, RETARDO_SIN_MEDIR};
     use rd_core::enlace::canal::{ColaEmision, ParClaves, RolDispositivo, SesionGlobal};
 
@@ -2499,6 +2896,7 @@ mod pruebas {
             progreso_en_ms: 0,
             resumen_emision: None,
             masa: Masa::default(),
+            fichero: None,
         }
     }
 
@@ -2612,6 +3010,46 @@ mod pruebas {
         let reservada = caida_de_conexion(&mut e, 7, 1_000, 1_000_000);
         assert!(!reservada, "sin sesión en el rol no hay reserva que anunciar");
         assert_eq!(e.sesion_conexion, None, "la conexión que la sostenió ya no existe");
+    }
+
+    /// 3.2a: el arranque local exige `modo:"local"` (D1), un Fichero listado
+    /// con su hash y la cola libre (un solo productor). Sin esas cuatro cosas
+    /// no se emite `fichero_iniciado`, y el motivo se dice en español.
+    #[test]
+    fn el_arranque_local_exige_modo_fichero_hash_y_cola_libre() {
+        assert_eq!(motivo_para_no_arrancar("local", true, true, false), None);
+        let (m, _) = motivo_para_no_arrancar("stream", true, true, false).unwrap();
+        assert_eq!(m, "modo_no_soportado", "stream no arranca por el camino local");
+        let (m, _) = motivo_para_no_arrancar("local", true, true, true).unwrap();
+        assert_eq!(m, "cola_ocupada", "el canal emitiendo ocupa la cola");
+        let (m, _) = motivo_para_no_arrancar("local", false, true, false).unwrap();
+        assert_eq!(m, "fichero_no_encontrado");
+        let (m, _) = motivo_para_no_arrancar("local", true, false, false).unwrap();
+        assert_eq!(m, "hash", "el nombre solo no basta: el directorio puede tener un (2)");
+    }
+
+    /// 3.2a: la lista se publica como JSON válido con las claves que consume
+    /// la 3.2b (nombre, versión, fecha, tamaño y sha). Aunque el directorio
+    /// esté vacío, es un array y no un objeto roto.
+    #[test]
+    fn la_lista_de_ficheros_es_un_json_valido() {
+        let dir = std::env::temp_dir().join(format!("navius-lista-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(lista_json(&dir), "[]", "vacía es []");
+        // Un nombre con comillas (imposible por `nombre_valido`, pero el JSON
+        // se monta a mano) no puede romper el documento: `escapa_json` lo deja
+        // como `\\\"` dentro de la cadena y el número de comillas sin escapar
+        // no cambia.
+        std::fs::write(dir.join("raro\"o.gpx"), b"x").unwrap();
+        let lleno = lista_json(&dir);
+        assert!(lleno.starts_with("[{\"nombre\":\""), "{lleno}");
+        assert!(lleno.contains(r#"raro\"o.gpx"#), "{lleno}");
+        assert!(lleno.contains("\"fecha_ms\":") && lleno.contains("\"tam\":"));
+        // Cinco pares de comillas estructurales por fila + las claves: basta
+        // con que no quede ninguna comilla suelta dentro del valor.
+        assert!(lleno.ends_with("}]"), "{lleno}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// El JSON de la pantalla de Debug se monta a mano, así que el escapado

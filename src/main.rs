@@ -43,6 +43,7 @@ mod qrc;
 mod satellite_model;
 mod sim_gps_feed;
 mod sim_canal;
+mod sim_ficheros;
 
 use gps_reproductor::GpsReproductor;
 use i18n_units::{NavI18n, NavUnits};
