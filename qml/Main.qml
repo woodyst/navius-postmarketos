@@ -201,6 +201,16 @@ ApplicationWindow {
     // perdería (el mismo motivo por el que el banco de 2.4 se mira en la
     // bitácora). Vacío = la última vez fue bien.
     property string _reproduceAviso: ""
+    // Lo que el comando del turno contesta, además del estado. Va en la MISMA
+    // escritura del acuse que el eco y el estado, porque `_writeAck` reescribe el
+    // fichero entero: antes cada rama de `_execCmd` escribía su acuse y el eco
+    // del final del turno lo borraba, así que el humo leía «CMD: ficheros
+    // src=…» sin la lista ni el panel (las comprobaciones del paso 8 caían todas
+    // por eso, no porque la orden no hiciera nada).
+    property string _ackNota: ""
+    // Cuándo se escribió el último acuse de un comando: es lo que el latido
+    // mira para no pisarlo (ver el `Timer` del latido).
+    property double _ackCmdMs: 0
 
     // ── Ficheros del simulador (3.2b) ───────────────────────────────────────
     // Último Fichero llegado por el cable (para marcarlo en la lista), último
@@ -10800,8 +10810,10 @@ ApplicationWindow {
     //   echo "bear-10"  > $D/navius_cmd   → rotate map bearing -10°
     //   echo "bear0"    > $D/navius_cmd   → reset bearing to north
     //
-    // Response: each processed command is written to $D/navius_ack
+    // Response: cada turno de comandos se escribe en $D/navius_ack
     //   tail -f $D/navius_ack   ← to monitor from SSH
+    // Una sola línea `CMD:` por turno: el eco del comando, lo que el comando
+    // contestó (`_ackNota`) y el estado (fich=, feed=, sesion=, pin=…).
     readonly property string _cmdBase:  dataDirUri + "/debug"
     readonly property string _shotPath: dataDirPath + "/navius_shot.png"
     readonly property string _ackPath:  _cmdBase + "/navius_ack"
@@ -10969,9 +10981,20 @@ ApplicationWindow {
         }
     }
 
+    // Latido del acuse: con la puerta abierta, una línea `CMD: auto` cada 2 s
+    // dice que la app sigue viva aunque nadie mande órdenes. **No pisa el acuse
+    // de un comando**: el acuse explica lo que la orden hizo (la lista, el panel,
+    // el rechazo) y `_writeAck` reescribe el fichero entero, así que un latido
+    // cómodo en mitad de la lectura lo borraba — el humo leía `CMD: auto` donde
+    // esperaba la respuesta y daba por fallado lo que sí había pasado. Cuatro
+    // segundos de gracia cubren la lectura más lenta del humo (3 s); después el
+    // latido vuelve y lo más que se salta son dos latidos.
     Timer {
         interval: 2000; repeat: true; running: appSettings.debugMode
-        onTriggered: root._writeAck("auto")
+        onTriggered: {
+            if (Date.now() - root._ackCmdMs < 4000) return
+            root._writeAck("auto")
+        }
     }
 
     function _execCmd(cmd) {
@@ -11094,23 +11117,23 @@ ApplicationWindow {
             if (esParar) {
                 if (!root.simGpsRealActivo) {
                     root._reproduceAviso = ""
-                    root._writeAck("reproduce parar: la puerta de depuración está apagada")
+                    root._ackNota = "reproduce parar: la puerta de depuración está apagada"
                 } else {
                     root._reproduceParar("orden de Debug")
-                    root._writeAck("reproduce parar: fich=- (fichero cerrado y cola vacía)")
+                    root._ackNota = "reproduce parar: fich=- (fichero cerrado y cola vacía)"
                 }
             } else if (root._reproduceRuta(rutaRep, false)) {
                 // El ack publica el plan que YA está en la cola (`fich=`).
                 var resRep = root._reproduceResumen
-                root._writeAck("reproduce " + rutaRep + " → " + resRep.n
+                root._ackNota = "reproduce " + rutaRep + " → " + resRep.n
                                + " trkpts de " + resRep.duracion_ms + " ms, "
                                + resRep.ticks_entregables + " ticks, "
                                + resRep.huecos + " huecos, "
-                               + (resRep.avisos ? resRep.avisos.length : 0) + " avisos")
+                               + (resRep.avisos ? resRep.avisos.length : 0) + " avisos"
             } else {
                 // El aviso de la vez anterior no se hereda: el ack publica el
                 // `rep=` de ESTE turno o nada.
-                root._writeAck("reproduce: " + root._reproduceAviso)
+                root._ackNota = "reproduce: " + root._reproduceAviso
             }
         }
         else if (/^ficheros(\s|$)/i.test(cmd)) {
@@ -11127,18 +11150,18 @@ ApplicationWindow {
             var verboF = (restoF.split(/\s+/)[0] || "").toLowerCase()
             var nombreF = restoF.replace(/^\S+\s*/, "").trim()
             if (verboF === "" || verboF === "panel" || verboF === "estado") {
-                root._writeAck(root._ficherosTexto())
+                root._ackNota = root._ficherosTexto()
             } else if (verboF === "iniciar" || verboF === "descartar" || verboF === "ahora_no") {
                 if (nombreF === "") {
-                    root._writeAck("ficheros: falta el nombre (ficheros " + verboF + " <nombre>)")
+                    root._ackNota = "ficheros: falta el nombre (ficheros " + verboF + " <nombre>)"
                     return
                 }
                 var hechoF = root._decidirFichero(nombreF, verboF)
-                root._writeAck("ficheros " + verboF + " «" + nombreF + "»: "
-                               + (hechoF ? "hecho" : "no") + " · " + root._ficherosTexto())
+                root._ackNota = "ficheros " + verboF + " «" + nombreF + "»: "
+                               + (hechoF ? "hecho" : "no") + " · " + root._ficherosTexto()
             } else {
-                root._writeAck("ficheros: no conozco «" + verboF
-                               + "» (ficheros | ficheros iniciar|descartar|ahora_no <nombre>)")
+                root._ackNota = "ficheros: no conozco «" + verboF
+                               + "» (ficheros | ficheros iniciar|descartar|ahora_no <nombre>)"
             }
         }
         else if (/^carga\s/i.test(cmd) || cmd.toLowerCase() === "carga") {
@@ -11156,14 +11179,14 @@ ApplicationWindow {
             var partes = cmd.replace(/^carga\s*/i, "").trim().split(/\s+/)
             var cual = (partes[0] || "").toLowerCase()
             if (cual === "off") {
-                root._writeAck("carga off → " + canal.banco_carga("off", 0))
+                root._ackNota = "carga off → " + canal.banco_carga("off", 0)
             } else if (cual === "") {
-                root._writeAck("carga: falta el canal (carga <mirror|tel|file> <kiB> | carga off)")
+                root._ackNota = "carga: falta el canal (carga <mirror|tel|file> <kiB> | carga off)"
             } else if (!/^[0-9]+$/.test(partes[1] || "")) {
-                root._writeAck("carga «" + cual + "» necesita kiB entero (carga mirror 8192)")
+                root._ackNota = "carga «" + cual + "» necesita kiB entero (carga mirror 8192)"
             } else {
-                root._writeAck("carga " + cual + " " + partes[1] + " → "
-                               + canal.banco_carga(cual, parseInt(partes[1], 10)))
+                root._ackNota = "carga " + cual + " " + partes[1] + " → "
+                               + canal.banco_carga(cual, parseInt(partes[1], 10))
             }
         }
         else if (cmd.substring(0, 4).toLowerCase() === "pair") {
@@ -11208,7 +11231,7 @@ ApplicationWindow {
             // Aparta la simulacion N metros a la derecha del sentido de marcha,
             // sin tocar la ruta. "desvio0" vuelve a la ruta.
             var _dv = parseFloat(cmd.substring(6))
-            if (!isNaN(_dv)) { gpsSource.simDesvioM = _dv; _writeAck("desvio " + _dv + " m") }
+            if (!isNaN(_dv)) { gpsSource.simDesvioM = _dv; root._ackNota = "desvio " + _dv + " m" }
         }
         else if (cmd.indexOf("pos") === 0) {
             var posRest2 = cmd.substring(3)
@@ -11263,10 +11286,16 @@ ApplicationWindow {
                     if (cmd0 !== "") cmds.push(cmd0)
                 }
 
+                // Una sola escritura por turno (ver `_ackNota`): primero lo que
+                // contestó el comando, después el eco y el estado. Si el comando
+                // no dijo nada, se ve el eco, como siempre.
+                root._ackNota = ""
                 for (var di = 0; di < cmds.length; di++)
                     root._execCmd(cmds[di])
 
-                root._writeAck(cmds.join("|") || "?")
+                root._writeAck((cmds.join("|") || "?")
+                               + (root._ackNota.length > 0 ? " · " + root._ackNota : ""))
+                root._ackCmdMs = Date.now()
             }
             xhr.open("GET", root._cmdBase + "/navius_cmd")
             xhr.send()
