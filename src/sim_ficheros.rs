@@ -531,6 +531,19 @@ pub fn ficha(dir: &Path, nombre: &str) -> Option<EnLista> {
     listar(dir).into_iter().find(|f| f.nombre == nombre)
 }
 
+/// La ruta absoluta de un Fichero listado, si sigue en el directorio.
+///
+/// QML no compone rutas a mano (el directorio y el nombre válido son de aquí):
+/// la lista y el panel piden la ruta y, si viene vacía, el Fichero ya no está.
+/// No lista el directorio: es una pregunta por un nombre, para un toque.
+pub fn ruta(dir: &Path, nombre: &str) -> Option<PathBuf> {
+    if !fichero::nombre_valido(nombre) {
+        return None;
+    }
+    let ruta = dir.join(nombre);
+    ruta.is_file().then_some(ruta)
+}
+
 /// sha256 del Fichero listado. Se calcula sólo cuando hace falta (arrancar),
 /// no al listar: 64 MiB de hash por cada refresco de pantalla no es barato.
 pub fn sha256_de(dir: &Path, nombre: &str) -> Option<String> {
@@ -1008,6 +1021,13 @@ pub(crate) mod pruebas {
         assert_eq!(sha256_de(&d, "traza.gpx").as_deref(), Some(f.sha256.as_str()));
         assert!(sha256_de(&d, "../traza.gpx").is_none(), "no se sale del directorio");
         assert!(ficha(&d, "no.gpx").is_none());
+        // La ruta que pide QML para arrancar: la del listado, y sólo si sigue
+        // ahí. Un nombre que se sale o un Fichero ya descartado, `None`.
+        assert_eq!(ruta(&d, "traza.gpx"), Some(d.join("traza.gpx")));
+        assert!(ruta(&d, "no.gpx").is_none());
+        assert!(ruta(&d, "../traza.gpx").is_none(), "no se sale del directorio");
+        assert!(descartar(&d, "traza.gpx").is_ok());
+        assert!(ruta(&d, "traza.gpx").is_none(), "descartado no hay a dónde ir");
         let _ = fs::remove_dir_all(&d);
     }
 

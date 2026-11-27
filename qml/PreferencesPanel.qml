@@ -16,6 +16,24 @@ Rectangle {
     // a `simGpsRealActivo`; aquí sólo se lee y se maneja.
     property var    canalRef: null
 
+    // ── Ficheros del simulador (3.2b) ─────────────────────────────────────
+    // Último Fichero que llegó por el cable (D7: puede haber llegado sin panel)
+    // y último aviso de la lista o del panel. La verdad la lleva Main.qml, que
+    // es quien tiene el Reproductor y la cola; aquí sólo se pinta.
+    property string ficheroRecibido: ""
+    property string ficheroAviso: ""
+    // Las dos acciones de la lista suben a Main.qml por la misma puerta que el
+    // panel: la decisión se toma en un solo sitio.
+    signal iniciarFichero(string nombre)
+    signal descartarFichero(string nombre)
+
+    function refrescarFicheros() {
+        if (ficherosSim) ficherosSim.refrescar()
+    }
+    function detalleFichero(nombre) {
+        return ficherosSim ? ficherosSim.detalle(nombre) : ""
+    }
+
     // Escrituras externas de la fuente (orden `source_set` por el canal de
     // Debug; en 2.6 por TLS): Main.qml conecta y aplica D2 (estado + almacén).
     signal solicitarFuenteGpsSimReal(bool activar)
@@ -104,7 +122,16 @@ Rectangle {
     }
 
     // El override del humo vive solo mientras el panel está abierto.
-    onVisibleChanged: if (!visible) panel._smokeDebugAbierto = false
+    onVisibleChanged: {
+        if (!visible) {
+            panel._smokeDebugAbierto = false
+        } else {
+            // 3.2b: la lista de Ficheros se relee al abrir el panel (y al
+            // desplegar la sección, que es `FicherosSim.onVisibleChanged`). Sin
+            // sondeo: con la puerta apagada no hay trabajo periódico.
+            panel.refrescarFicheros()
+        }
+    }
     function abrirSeccionDebug() {
         panel.visible = true
         panel._smokeDebugAbierto = true
@@ -3659,6 +3686,33 @@ Rectangle {
                             }
                         }
                     }
+                }
+            }
+
+            // ── Ficheros del simulador (3.2b) ───────────────────────────
+            Rectangle {
+                id: itFicheros
+                // Mismo patrón que «Sim GPS real» y el canal: con la puerta
+                // abierta o con Debug operativo. Apagada la puerta, el objeto
+                // no pinta ni pregunta nada (AD-19).
+                visible: panel.cfg && (panel.cfg.debugMode || panel.simGpsRealActivo)
+                width: parent.width
+                height: ficherosSim.implicitHeight + units.gu(4)
+                color: pal.bgCard
+                FicherosSim {
+                    id: ficherosSim
+                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: units.gu(2) }
+                    textScale: panel.textScale
+                    canalRef: panel.canalRef
+                    recibidoPorRed: panel.ficheroRecibido
+                    aviso: panel.ficheroAviso
+                    colorTexto:     pal.fgPrimary
+                    colorTextoSub:  pal.fgSecondary
+                    colorBorde:     pal.divider
+                    colorAcento:    pal.accent
+                    colorPeligro:   "#EF5350"
+                    onIniciarFichero:   function(nombre) { panel.iniciarFichero(nombre) }
+                    onDescartarFichero: function(nombre) { panel.descartarFichero(nombre) }
                 }
             }
 

@@ -29,9 +29,10 @@ use rd_core::enlace::canal::{
 };
 use rd_core::enlace::canal::clave::pin_seis_digitos;
 use rd_core::enlace::canal::mensajes::{
-    ErrorCtl, EstadoDispositivo, FilePush, FileReady, FileTrozo, Hello, Relleno, SessionStart,
+    ErrorCtl, EstadoDispositivo, FilePush, FileReady, FileTrozo, Hello, PanelDecision, Relleno,
+    SessionStart,
 };
-use rd_core::enlace::canal::fichero::{self, Ficha};
+use rd_core::enlace::canal::fichero::{self, DecisionPanel, Ficha};
 use crate::sim_ficheros::{self, Evento, Inicio, Transferencia};
 use rd_core::enlace::canal::streaming::{
     EfectoControl, EmisionFin, Entrega as EntregaFeed, ProgresoSesion, Rechazo, ReceptorTicks,
@@ -741,6 +742,11 @@ struct Estado {
     inicializado: bool,
     /// Banco de carga de la prueba de saturación (sólo con la puerta abierta).
     banco: Option<Banco>,
+    /// 3.2b: Ficheros que aterrizaron **por el cable** en esta ejecución. Es lo
+    /// que decide si una decisión del humano se le cuenta al diseñador con
+    /// `panel_decision`: lo que ya estaba en el directorio no es noticia suya.
+    /// Se acota porque la pantalla no los enseña: sólo sirve para preguntar.
+    recibidos_por_red: Vec<String>,
 }
 
 
@@ -1003,6 +1009,80 @@ pub struct SimCanalQObj {
     /// `fichero_recibido` y tras descartar; no hay índice ni sondeo.
     pub ficheros_json: qt_method!(fn ficheros_json(&self) -> QString {
         QString::from(lista_json(&sim_ficheros::directorio()))
+    }),
+
+    /// 3.2b: la ruta absoluta de un Fichero listado (`""` si ya no está o el
+    /// nombre no vale). QML no compone rutas a mano: el directorio manda aquí.
+    pub ruta_fichero: qt_method!(fn ruta_fichero(&self, nombre: QString) -> QString {
+        QString::from(
+            sim_ficheros::ruta(&sim_ficheros::directorio(), &nombre.to_string())
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+        )
+    }),
+
+    /// 3.2b: ¿la cola del feed la tiene el canal **emitiendo**? Es la misma
+    /// pregunta que se hace `session_start` para el arranque local (un solo
+    /// productor) y **no** la de `estado_json`, que dice si hay sesión: con el
+    /// diseñador conectado y quieto un Fichero sí puede sonar — es justo el
+    /// gesto «enviar e iniciar». La respuesta vive en el receptor de ticks
+    /// (`receptor.activo()`), el mismo sitio que mira el arranque local.
+    pub sostiene_la_cola: qt_method!(fn sostiene_la_cola(&self) -> bool {
+        self.estado
+            .borrow()
+            .conexiones
+            .values()
+            .any(|c| c.receptor.activo())
+    }),
+
+    /// 3.2b: contar al diseñador la decisión que tomó el humano (`panel_decision`,
+    /// tipo 21). La acción local —abrir y encolar por el camino de `reproduce`,
+    /// o borrar del dispositivo (D6)— la hace QML, que es donde viven el
+    /// Reproductor y la cola única; esto sólo cuenta lo decidido, y sólo si el
+    /// Fichero llegó por el cable en esta ejecución.
+    ///
+    /// Devuelve `""` o la nota que la pantalla tiene que decir. Que no haya a
+    /// quién contarlo **no** deshace la decisión: se anota y se sigue.
+    pub decidir_fichero: qt_method!(fn decidir_fichero(&mut self, nombre: QString, decision: QString) -> QString {
+        if self.ocupado() {
+            return QString::from("el canal está atendiendo; reintenta en un instante");
+        }
+        let cual = decision.to_string();
+        let Some(cual) = decision_de_texto(&cual) else {
+            return QString::from(format!("«{cual}» no es una decisión del panel"));
+        };
+        let nombre = nombre.to_string();
+        if !decision_se_cuenta(&self.estado.borrow().recibidos_por_red, &nombre) {
+            // Un Fichero que ya estaba en el directorio no es noticia suya.
+            return QString::from("");
+        }
+        let con = {
+            let e = self.estado.borrow();
+            e.sesion_conexion
+                .filter(|id| e.conexiones.contains_key(id))
+                .or_else(|| {
+                    e.conexiones
+                        .iter()
+                        .find(|(_, c)| c.rol.sesion().is_some())
+                        .map(|(id, _)| *id)
+                })
+        };
+        let Some(id) = con else {
+            eprintln!("[canal] panel_decision: «{nombre}» no se cuenta, no hay sesión");
+            return QString::from("el diseñador ya no está: la decisión se queda en el teléfono");
+        };
+        eprintln!(
+            "[canal] panel_decision: «{nombre}» → {}",
+            texto_decision(cual)
+        );
+        self.enviar(
+            id,
+            &Mensaje::PanelDecision(PanelDecision {
+                nombre,
+                decision: cual,
+            }),
+        );
+        QString::from("")
     }),
 
     /// 3.2a: descartar definitivamente un Fichero (D6: borra del dispositivo).
@@ -2207,6 +2287,27 @@ impl SimCanalQObj {
         );
     }
 
+    /// 3.2b: un Fichero acaba de aterrizar **por el cable**. Se apunta para
+    /// poder contarle al diseñador la decisión que se tome (`panel_decision`) y
+    /// se avisa a QML, que refresca la lista y —si el teléfono puede decidir
+    /// (D7)— abre el panel. Aquí no se pregunta nada: nada arranca solo.
+    fn anotar_recibido(&mut self, nombre: &str) {
+        {
+            let mut e = self.estado.borrow_mut();
+            if !e.recibidos_por_red.iter().any(|n| n == nombre) {
+                e.recibidos_por_red.push(nombre.to_string());
+                // La pantalla no los enseña: la lista es el directorio. Con tope
+                // para que un diseñador que reenvíe no deje crecer la memoria
+                // de un objeto que vive toda la sesión.
+                if e.recibidos_por_red.len() > 64 {
+                    e.recibidos_por_red.remove(0);
+                }
+            }
+        }
+        self.fichero_recibido(QString::from(nombre.to_string()));
+        self.estado_changed();
+    }
+
     /// `file_push` (18): declarar el Fichero. La decisión de reanudar o no es
     /// del core (`sim_ficheros` + `fichero.rs`); aquí sólo se contesta el
     /// primer acuse y se guarda la transferencia en la conexión.
@@ -2267,12 +2368,12 @@ impl SimCanalQObj {
             }
             Ok(Inicio::YaEstaba { nombre, version }) => {
                 eprintln!("[canal] fichero «{nombre}»: ya estaba idéntico ({version}); no se copia");
-                self.fichero_recibido(QString::from(nombre.clone()));
+                self.anotar_recibido(&nombre);
                 FileReady::listo(nombre, ficha.tam, sim_ficheros::aviso_de_version(&version))
             }
             Ok(Inicio::Completado { nombre, version, aviso_version }) => {
                 eprintln!("[canal] fichero «{nombre}»: el .parcial estaba completo ({version})");
-                self.fichero_recibido(QString::from(nombre.clone()));
+                self.anotar_recibido(&nombre);
                 FileReady::listo(nombre, ficha.tam, aviso_version)
             }
             Err(r) => {
@@ -2416,8 +2517,7 @@ impl SimCanalQObj {
                     id,
                     &Mensaje::FileReady(FileReady::listo(nombre.clone(), tam, aviso_version)),
                 );
-                self.fichero_recibido(QString::from(nombre));
-                self.estado_changed();
+                self.anotar_recibido(&nombre);
             }
             Accion::Rechazo(r) => {
                 eprintln!(
@@ -2936,6 +3036,36 @@ fn motivo_de_arranque(
     motivo_para_no_arrancar(&arranque.modo, existe, hash_ok, cola_ocupada)
 }
 
+/// La decisión del panel, del texto que manda QML al enum del contrato. Las
+/// palabras de la pantalla («iniciar», «descartar», «ahora_no») viven aquí y
+/// no en el núcleo: lo que viaja sigue siendo el token `snake_case` de
+/// `DecisionPanel`, que es lo que fija el contrato.
+fn decision_de_texto(t: &str) -> Option<DecisionPanel> {
+    match t {
+        "iniciar" => Some(DecisionPanel::Iniciar),
+        "descartar" => Some(DecisionPanel::Descartar),
+        "ahora_no" | "cerrar_sin_decidir" => Some(DecisionPanel::CerrarSinDecidir),
+        _ => None,
+    }
+}
+
+/// El nombre de la decisión para la bitácora del teléfono (lo que lee quien
+/// depura sin GUI: la decisión no deja rastro en el cable de ida).
+fn texto_decision(d: DecisionPanel) -> &'static str {
+    match d {
+        DecisionPanel::Iniciar => "iniciar",
+        DecisionPanel::Descartar => "descartar",
+        DecisionPanel::CerrarSinDecidir => "ahora_no",
+    }
+}
+
+/// ¿Esta decisión se le cuenta al diseñador con `panel_decision`? Sólo las de un
+/// Fichero que llegó **por el cable** en esta ejecución: lo que ya estaba en el
+/// directorio no es noticia suya, y mandarlo sería inventar un origen.
+fn decision_se_cuenta(recibidos_por_red: &[String], nombre: &str) -> bool {
+    recibidos_por_red.iter().any(|n| n == nombre)
+}
+
 /// ¿Hay que soltar la transferencia de la conexión con este rechazo? Los que
 /// dejan el `.parcial` sin sentido (o sin fichero abierto) sí; `protocolo` no,
 /// porque conserva lo recibido para reanudar y el emisor puede seguir.
@@ -3005,9 +3135,10 @@ fn caida_de_conexion(e: &mut Estado, id: u64, ahora: i64, ahora_ms: i64) -> bool
 #[cfg(test)]
 mod pruebas {
     use super::{
-        caida_de_conexion, con_sesion, escapa_json, lista_json, motivo_de_arranque,
-        motivo_de_sesion, motivo_para_no_arrancar, suelta_la_transferencia, texto_emision,
-        Conexion, Estado, Masa, SessionStart,
+        caida_de_conexion, con_sesion, decision_de_texto, decision_se_cuenta, escapa_json,
+        lista_json, motivo_de_arranque, motivo_de_sesion, motivo_para_no_arrancar,
+        suelta_la_transferencia, texto_decision, texto_emision, Conexion, DecisionPanel, Estado,
+        Masa, SessionStart,
     };
     use rd_core::enlace::canal::streaming::{ProgresoSesion, ReceptorTicks, RETARDO_SIN_MEDIR};
     use rd_core::enlace::canal::{
@@ -3308,6 +3439,39 @@ mod pruebas {
             Ok(otro) => panic!("{otro:?}"),
         }
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// 3.2b: las tres palabras del panel son las del contrato, y sólo ésas. La
+    /// traducción vive aquí porque el texto es de la pantalla; lo que viaja es
+    /// el token de `DecisionPanel`.
+    #[test]
+    fn las_tres_decisiones_del_panel_se_traducen_al_contrato() {
+        assert_eq!(decision_de_texto("iniciar"), Some(DecisionPanel::Iniciar));
+        assert_eq!(decision_de_texto("descartar"), Some(DecisionPanel::Descartar));
+        assert_eq!(decision_de_texto("ahora_no"), Some(DecisionPanel::CerrarSinDecidir));
+        // El token del contrato también vale: el arnés del cable lo usa tal cual.
+        assert_eq!(
+            decision_de_texto("cerrar_sin_decidir"),
+            Some(DecisionPanel::CerrarSinDecidir)
+        );
+        for basura in ["", "Iniciar", "cerrar", "iniciar "] {
+            assert!(decision_de_texto(basura).is_none(), "«{basura}» no es una decisión");
+        }
+        // Y el nombre para la bitácora es el de la pantalla, no el enum.
+        assert_eq!(texto_decision(DecisionPanel::Iniciar), "iniciar");
+        assert_eq!(texto_decision(DecisionPanel::Descartar), "descartar");
+        assert_eq!(texto_decision(DecisionPanel::CerrarSinDecidir), "ahora_no");
+    }
+
+    /// 3.2b: sólo se le cuenta al diseñador lo que llegó por el cable. Un
+    /// Fichero que ya estaba en el directorio no es noticia suya, y mandar su
+    /// decisión sería inventar un origen que no tuvo.
+    #[test]
+    fn solo_se_cuenta_lo_que_llego_por_el_cable() {
+        let recibidos = vec!["de-red.gpx".to_string()];
+        assert!(decision_se_cuenta(&recibidos, "de-red.gpx"));
+        assert!(!decision_se_cuenta(&recibidos, "de-antes.gpx"));
+        assert!(!decision_se_cuenta(&[], "de-red.gpx"));
     }
 
     /// 3.2a: la lista se publica como JSON válido con las claves que consume

@@ -202,6 +202,15 @@ ApplicationWindow {
     // bitácora). Vacío = la última vez fue bien.
     property string _reproduceAviso: ""
 
+    // ── Ficheros del simulador (3.2b) ───────────────────────────────────────
+    // Último Fichero llegado por el cable (para marcarlo en la lista), último
+    // aviso de la lista o del panel, y el nombre que ocupa el panel de decisión
+    // ("" = no hay panel). Nada de esto arranca nada: son estado de pantalla.
+    property string _ficheroRecibido: ""
+    property string _ficheroAviso: ""
+    property string _panelFichero: ""
+    property string _panelFicheroDetalle: ""
+
     function _canalOcupaLaCola() {
         if (!canal.escuchando) return false
         try {
@@ -238,6 +247,167 @@ ApplicationWindow {
         var r = root._reproduceResumen
         return " fich=" + r.n + "/" + r.ticks_entregables + "/h" + r.huecos
                 + "/a" + (r.avisos ? r.avisos.length : 0)
+    }
+
+    // 3.1/3.2b: abre un Fichero del disco y lo pone en la cola ÚNICA del feed.
+    // Es el camino de `reproduce <ruta>` y el de «Iniciar» de la lista y del
+    // panel: uno solo, para que el Reproductor y la cola no tengan dos puertas.
+    // Devuelve true si arrancó; si no, `_reproduceAviso` lleva el motivo.
+    //
+    // `desdeFichero` distingue quién lo pide. La orden de Debug exige que el
+    // canal no tenga sesión (`_canalOcupaLaCola`, la regla de la 3.1); un
+    // Fichero de la lista o de un `session_start` sólo cede ante el canal
+    // **emitiendo** (`sostiene_la_cola`), que es la misma pregunta que se hace
+    // el arranque local en el teléfono: con el diseñador conectado y quieto, el
+    // gesto «enviar e iniciar» tiene que poder sonar.
+    function _reproduceRuta(rutaRep, desdeFichero) {
+        root._reproduceAviso = ""
+        if (!rutaRep || rutaRep.length === 0) {
+            root._reproduceAviso = "falta la ruta (reproduce /ruta/al/fichero.gpx)"
+            return false
+        }
+        if (!root.simGpsRealActivo) {
+            // El aviso de la vez anterior no se hereda: el ack publica el
+            // `rep=` de ESTE turno o nada.
+            root._reproduceAviso = "la puerta de depuración está apagada (source_set sim)"
+            return false
+        }
+        var ocupada = desdeFichero ? canal.sostiene_la_cola() : root._canalOcupaLaCola()
+        if (ocupada) {
+            root._reproduceAviso = "la cola está ocupada por el canal"
+            return false
+        }
+        if (reproductorGps.item === null) {
+            root._reproduceAviso = "el reproductor no está disponible"
+            return false
+        }
+        var crudoRep = reproductorGps.item.abrir(rutaRep)
+        var resRep = null
+        try { resRep = JSON.parse(crudoRep) } catch (e) { resRep = null }
+        if (resRep === null) {
+            root._reproduceAviso = "respuesta ilegible del reproductor: " + crudoRep
+            return false
+        }
+        if (!resRep.ok) {
+            // Rechazo del contrato: qué pasó y qué hacer, y Navius sigue.
+            root._reproduceAviso = resRep.error + " · " + resRep.que_hacer
+            console.warn("[reproduce] " + root._reproduceAviso)
+            return false
+        }
+        // `_reproduceResumen` NO se asigna aquí: el ack lo publica como `fich=`
+        // y describiría un plan que aún no está en la cola si `ticks_json` o
+        // `cargar_ticks` fallan. Se pone al final, cuando la tanda ya está.
+        var tandaRep = reproductorGps.item.ticks_json(0, resRep.ticks_entregables)
+        if (tandaRep.charAt(0) !== "[") {
+            var malRep = null
+            try { malRep = JSON.parse(tandaRep) } catch (e) { malRep = null }
+            var porque = (malRep && malRep.error) ? malRep.error : tandaRep
+            root._reproduceAviso = "el fichero no dio tanda: " + porque
+            console.warn("[reproduce] " + root._reproduceAviso)
+            return false
+        }
+        var errRep = simFeed.cargar_ticks(tandaRep)
+        if (errRep.length > 0) {
+            // La cola del feed no se toca: se queda como estaba.
+            root._reproduceAviso = "el feed rechazó la tanda: " + errRep
+            console.warn("[reproduce] " + root._reproduceAviso)
+            return false
+        }
+        simFeed.iniciar()
+        root._reproduceResumen = resRep
+        root._reproduceFicheroActivo = true
+        root._reproduceAviso = ""
+        return true
+    }
+
+    // 3.2b: arranca un Fichero **listado** por el camino de `reproduce`, sin
+    // contar nada a nadie. Devuelve true si arrancó; si no, el motivo queda en
+    // `_reproduceAviso`.
+    function _iniciarFicheroLocal(nombre) {
+        var ruta = canal.ruta_fichero(nombre)
+        if (ruta.length === 0) {
+            root._reproduceAviso = "«" + nombre + "» ya no está en el dispositivo"
+            return false
+        }
+        return root._reproduceRuta(ruta, true)
+    }
+
+    // 3.2b: la ÚNICA puerta de las tres decisiones sobre un Fichero, venga del
+    // panel o de la lista. La acción local es la de siempre —abrir por el camino
+    // de `reproduce`, o borrar del dispositivo (D6)—; la decisión se le cuenta
+    // al diseñador con `panel_decision`, y el canal decide si ese Fichero llegó
+    // por el cable (lo que ya estaba en el directorio no es noticia suya).
+    function _decidirFichero(nombre, decision) {
+        if (!nombre || nombre.length === 0) return false
+        if (decision === "iniciar") {
+            if (!root._iniciarFicheroLocal(nombre)) {
+                // La regla de hierro: si el canal sostiene la cola, el Fichero
+                // no arranca y sigue listado. El panel no se cierra: el aviso se
+                // lee donde se tocó.
+                root._ficheroAviso = root._reproduceAviso
+                return false
+            }
+            root._ficheroAviso = ""
+            root._panelFichero = ""
+            root._contarDecision(nombre, "iniciar")
+            return true
+        }
+        if (decision === "descartar") {
+            var err = canal.descartar_fichero(nombre)
+            if (err.length > 0) {
+                // Falló el borrado: el Fichero sigue en el disco y en la lista,
+                // así que no se cuenta una decisión que no se cumplió.
+                root._ficheroAviso = err
+                return false
+            }
+            root._ficheroAviso = ""
+            root._panelFichero = ""
+            if (root._ficheroRecibido === nombre) root._ficheroRecibido = ""
+            root._contarDecision(nombre, "descartar")
+            prefsPanel.refrescarFicheros()
+            return true
+        }
+        // «Ahora no»: se cierra el panel y el Fichero se queda listado (y
+        // arrancable). No se toca ni el disco ni la cola, y nada arranca solo.
+        root._panelFichero = ""
+        root._ficheroAviso = "«" + nombre + "» " + i18n.tr("se queda en la lista: no se ha iniciado nada.")
+        root._contarDecision(nombre, "ahora_no")
+        return false
+    }
+
+    // `panel_decision` al diseñador. Que no haya a quién contarlo no deshace la
+    // decisión: se avisa y se sigue.
+    function _contarDecision(nombre, decision) {
+        var nota = canal.decidir_fichero(nombre, decision)
+        if (nota.length > 0 && decision !== "ahora_no") root._ficheroAviso = nota
+    }
+
+    // 3.2b: lo que la orden `ficheros` publica en el ack (y el humo lee): qué
+    // hay en el directorio, qué Fichero ocupa el panel y cuál es el último aviso.
+    function _ficherosTexto() {
+        var nombres = []
+        try {
+            var filasF = JSON.parse(canal.ficheros_json())
+            for (var iF = 0; iF < filasF.length; iF++) nombres.push(filasF[iF].nombre)
+        } catch (eF) {}
+        return "ficheros: n=" + nombres.length
+               + " panel=" + (root._panelFichero.length > 0 ? root._panelFichero : "-")
+               + " aviso=\"" + root._ficheroAviso + "\""
+               + " nombres=[" + nombres.join(",") + "]"
+    }
+
+    // 3.2b: el panel de decisión sólo se abre cuando el teléfono PUEDE decidir
+    // (D7). Si se está reproduciendo un Fichero o el canal emite, el Fichero se
+    // acepta y se lista en silencio —perderlo castigaría a Edu por el orden de
+    // sus toques— y se ve en la lista con su marca.
+    function _abrirPanelFichero(nombre) {
+        if (root._reproduceFicheroActivo || canal.sostiene_la_cola()) {
+            root._ficheroAviso = "«" + nombre + "» " + i18n.tr("se ha aceptado y queda en la lista: el teléfono está ocupado.")
+            return
+        }
+        root._panelFicheroDetalle = prefsPanel.detalleFichero(nombre)
+        root._ficheroAviso = ""
+        root._panelFichero = nombre
     }
 
     // Única puerta de escritura de la fuente (UI, source_set, restaurar).
@@ -357,6 +527,26 @@ ApplicationWindow {
                 simFeed.vaciar_pendientes()
             }
         }
+        // 3.2b: un Fichero acaba de aterrizar por el cable (con su sha256 ya
+        // verificado). La lista se relee aquí —es uno de los tres momentos sin
+        // sondeo: al abrir la sección, al llegar esto y tras descartar— y el
+        // panel de decisión se abre SÓLO si el teléfono puede decidir (D7).
+        function onFichero_recibido(nombre) {
+            root._ficheroRecibido = nombre
+            root._ficheroAviso = ""
+            prefsPanel.refrescarFicheros()
+            root._abrirPanelFichero(nombre)
+        }
+        // 3.2b: el teléfono aceptó un `session_start` local («enviar e iniciar»
+        // del diseñador) y es el único sitio que inicia. Se arranca por el mismo
+        // camino que la lista y el panel; aquí no se le cuenta nada al diseñador:
+        // la decisión fue suya.
+        function onFichero_iniciado(nombre, sesion_id) {
+            if (root._iniciarFicheroLocal(nombre)) return
+            root._ficheroAviso = "«" + nombre + "» " + i18n.tr("no arrancó:") + " " + root._reproduceAviso
+            console.warn("[canal] arranque local de «" + nombre + "» (sesión " + sesion_id
+                         + ") no arrancó: " + root._reproduceAviso)
+        }
     }
     // Contador plano de control del feed de vuelta al canal (D5): es lo único
     // que sabe cuántos ticks salieron de verdad por el puerto, y viaja al
@@ -403,6 +593,12 @@ ApplicationWindow {
             // aviso no se queda pegado al siguiente ack atribuyendo un motivo
             // que ya no es.
             root._reproduceParar("puerta de depuración apagada")
+            // 3.2b: la pantalla de Ficheros (lista y panel) muere con la puerta
+            // (AD-19): sin canal no hay nada que decidir ni nada que enseña.
+            root._panelFichero = ""
+            root._panelFicheroDetalle = ""
+            root._ficheroRecibido = ""
+            root._ficheroAviso = ""
             // Parar la fuente planada SIEMPRE antes de reanimar el hardware;
             // ambos emiten position_changed al parar (clear_data del hardware,
             // invalidación del feed) y hay que soltarlos con la fuente nueva ya
@@ -9131,6 +9327,12 @@ ApplicationWindow {
         canalRef:        canal
         simGpsRealBloqueado: root.simGpsRealBloqueado
         simGpsRealActivo: root.simGpsRealActivo
+        ficheroRecibido: root._ficheroRecibido
+        ficheroAviso:    root._ficheroAviso
+        // 3.2b: «Iniciar» y «Descartar definitivamente» de la lista entran por
+        // la misma puerta que las del panel: una sola decisión, un solo sitio.
+        onIniciarFichero:   function(nombre) { root._decidirFichero(nombre, "iniciar") }
+        onDescartarFichero: function(nombre) { root._decidirFichero(nombre, "descartar") }
         onSolicitarFuenteGpsSimReal: (activar) => {
             // UI y orden interna convergen aquí: almacén persistente + estado
             // de sesión por la única vía (D2). Con la sesión bloqueada por el
@@ -10583,6 +10785,10 @@ ApplicationWindow {
     //   echo "reproduce parar" > $D/navius_cmd → suelta el Fichero (cerrar el
     //        descriptor), vacía la cola como un corte y deja `fich=-`. Es la
     //        forma de parar una reproducción sin apagar la puerta de Debug.
+    //   echo "ficheros" > $D/navius_cmd → lista de Ficheros del dispositivo,
+    //        qué ocupa el panel de decisión y último aviso (3.2b). Con
+    //        `iniciar|descartar|ahora_no <nombre>` decide por la MISMA función
+    //        que el panel y la lista: es la vía sin GUI de la 3.2b.
     //   (el dedup es por contenido idéntico: para repetir una orden pon una
     //    primera línea con epoch, ver «Formato batch» más abajo)
     // Fine control (repeat with timestamp suffix to re-send):
@@ -10893,65 +11099,46 @@ ApplicationWindow {
                     root._reproduceParar("orden de Debug")
                     root._writeAck("reproduce parar: fich=- (fichero cerrado y cola vacía)")
                 }
-            } else if (rutaRep === "") {
-                root._reproduceAviso = ""
-                root._writeAck("reproduce: falta la ruta (reproduce /ruta/al/fichero.gpx)")
-            } else if (!root.simGpsRealActivo) {
+            } else if (root._reproduceRuta(rutaRep, false)) {
+                // El ack publica el plan que YA está en la cola (`fich=`).
+                var resRep = root._reproduceResumen
+                root._writeAck("reproduce " + rutaRep + " → " + resRep.n
+                               + " trkpts de " + resRep.duracion_ms + " ms, "
+                               + resRep.ticks_entregables + " ticks, "
+                               + resRep.huecos + " huecos, "
+                               + (resRep.avisos ? resRep.avisos.length : 0) + " avisos")
+            } else {
                 // El aviso de la vez anterior no se hereda: el ack publica el
                 // `rep=` de ESTE turno o nada.
-                root._reproduceAviso = ""
-                root._writeAck("reproduce: la puerta de depuración está apagada (source_set sim)")
-            } else if (root._canalOcupaLaCola()) {
-                root._reproduceAviso = "la cola está ocupada por el canal"
                 root._writeAck("reproduce: " + root._reproduceAviso)
-            } else if (reproductorGps.item === null) {
-                root._reproduceAviso = ""
-                root._writeAck("reproduce: el reproductor no está disponible")
-            } else {
-                var crudoRep = reproductorGps.item.abrir(rutaRep)
-                var resRep = null
-                try { resRep = JSON.parse(crudoRep) } catch (e) { resRep = null }
-                if (resRep === null) {
-                    root._reproduceAviso = ""
-                    root._writeAck("reproduce: respuesta ilegible del reproductor: " + crudoRep)
-                } else if (!resRep.ok) {
-                    // Rechazo del contrato: qué pasó y qué hacer, y Navius sigue.
-                    root._reproduceAviso = resRep.error + " · " + resRep.que_hacer
-                    console.warn("[reproduce] " + root._reproduceAviso)
-                    root._writeAck("reproduce: " + root._reproduceAviso)
-                } else {
-                    // `_reproduceResumen` NO se asigna aquí: el ack lo publica
-                    // como `fich=` y describiría un plan que aún no está en la
-                    // cola si `ticks_json` o `cargar_ticks` fallan. Se pone al
-                    // final, cuando la tanda ya está dentro.
-                    var tandaRep = reproductorGps.item.ticks_json(0, resRep.ticks_entregables)
-                    if (tandaRep.charAt(0) !== "[") {
-                        var malRep = null
-                        try { malRep = JSON.parse(tandaRep) } catch (e) { malRep = null }
-                        var porque = (malRep && malRep.error) ? malRep.error : tandaRep
-                        root._reproduceAviso = "el fichero no dio tanda: " + porque
-                        console.warn("[reproduce] " + root._reproduceAviso)
-                        root._writeAck("reproduce: " + root._reproduceAviso)
-                    } else {
-                        var errRep = simFeed.cargar_ticks(tandaRep)
-                        if (errRep.length > 0) {
-                            // La cola del feed no se toca: se queda como estaba.
-                            root._reproduceAviso = "el feed rechazó la tanda: " + errRep
-                            console.warn("[reproduce] " + root._reproduceAviso)
-                            root._writeAck("reproduce: " + root._reproduceAviso)
-                        } else {
-                            simFeed.iniciar()
-                            root._reproduceResumen = resRep
-                            root._reproduceFicheroActivo = true
-                            root._reproduceAviso = ""
-                            root._writeAck("reproduce " + rutaRep + " → " + resRep.n
-                                           + " trkpts de " + resRep.duracion_ms + " ms, "
-                                           + resRep.ticks_entregables + " ticks, "
-                                           + resRep.huecos + " huecos, "
-                                           + (resRep.avisos ? resRep.avisos.length : 0) + " avisos")
-                        }
-                    }
+            }
+        }
+        else if (/^ficheros(\s|$)/i.test(cmd)) {
+            // 3.2b: la vía sin GUI de la lista y del panel (el teléfono no
+            // tiene inyección de toques fiable por guion). No es una segunda
+            // puerta: `iniciar`, `descartar` y `ahora_no` llaman a
+            // `_decidirFichero`, la MISMA función que el panel y las filas de la
+            // lista; lo único que cambia es de dónde viene el toque.
+            //   ficheros                      → recuento, nombres, panel y aviso
+            //   ficheros iniciar <nombre>     → abre y encola (como la lista)
+            //   ficheros descartar <nombre>   → borra del dispositivo (D6)
+            //   ficheros ahora_no <nombre>    → cierra el panel sin decidir
+            var restoF = cmd.replace(/^ficheros\s*/i, "").trim()
+            var verboF = (restoF.split(/\s+/)[0] || "").toLowerCase()
+            var nombreF = restoF.replace(/^\S+\s*/, "").trim()
+            if (verboF === "" || verboF === "panel" || verboF === "estado") {
+                root._writeAck(root._ficherosTexto())
+            } else if (verboF === "iniciar" || verboF === "descartar" || verboF === "ahora_no") {
+                if (nombreF === "") {
+                    root._writeAck("ficheros: falta el nombre (ficheros " + verboF + " <nombre>)")
+                    return
                 }
+                var hechoF = root._decidirFichero(nombreF, verboF)
+                root._writeAck("ficheros " + verboF + " «" + nombreF + "»: "
+                               + (hechoF ? "hecho" : "no") + " · " + root._ficherosTexto())
+            } else {
+                root._writeAck("ficheros: no conozco «" + verboF
+                               + "» (ficheros | ficheros iniciar|descartar|ahora_no <nombre>)")
             }
         }
         else if (/^carga\s/i.test(cmd) || cmd.toLowerCase() === "carga") {
@@ -11283,6 +11470,24 @@ ApplicationWindow {
 
     // Recepción de contenido compartido: ver sharedUri + Component.onCompleted
     // más arriba (esquema geo:, gestionado por main.rs/el .desktop).
+
+    // 3.2b: la decisión de un Fichero recibido por red. Tres salidas
+    // explícitas y ninguna implícita; se cierra por cualquiera de las tres y
+    // «Ahora no» lo deja listado. Sólo aparece cuando el teléfono puede decidir
+    // (D7): lo decide `_abrirPanelFichero`.
+    PanelFicheroRecibido {
+        id: panelFichero
+        anchors.fill: parent
+        z: 26
+        textScale: appSettings.textScale
+        visible: root._panelFichero.length > 0
+        nombre:  root._panelFichero
+        detalle: root._panelFicheroDetalle
+        aviso:   root._ficheroAviso
+        onIniciar:   root._decidirFichero(root._panelFichero, "iniciar")
+        onDescartar: root._decidirFichero(root._panelFichero, "descartar")
+        onAhoraNo:   root._decidirFichero(root._panelFichero, "ahora_no")
+    }
 
     ServerFallbackDialog {
         id: serverFallbackDialog
