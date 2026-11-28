@@ -56,6 +56,10 @@ Item {
 
     signal iniciarFichero(string nombre)
     signal descartarFichero(string nombre)
+    // 3.3: mirar la trayectoria sin arrancar nada. La señal no hace nada por sí
+    // sola: quien la escucha (Main.qml) es el único que tiene el Reproductor y
+    // el mapa, y por eso el dibujo no vive aquí.
+    signal previsualizarFichero(string nombre)
 
     // Diana táctil ≥ 9 mm con la densidad real del panel: un milímetro lógico
     // son `Screen.pixelDensity / devicePixelRatio` px y `units.gu(7)` son

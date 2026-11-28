@@ -12,6 +12,12 @@ qrc!(qml_resources,
         "qml/OsmScoutDialog.qml",
         "qml/ServerFallbackDialog.qml",
         "qml/FicherosSim.qml",
+        // 3.3: el cartón de la previsualización y su geometría. Van en el qrc
+        // porque `Main.qml` los importa/instancia por nombre: sin estas dos
+        // líneas compila y el `qmllint` pasa, pero la app no carga el import ni
+        // encuentra el componente (el fallo se ve en pantalla, no en el lint).
+        "qml/PrevisualizacionFichero.qml",
+        "qml/PrevFichero.js",
         "qml/PanelFicheroRecibido.qml",
         "qml/RouteRestoreDialog.qml",
         "qml/SatelliteView.qml",
