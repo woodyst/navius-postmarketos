@@ -20,6 +20,9 @@ import "NavSearch.js" as NavSearch
 import "NavAlerts.js" as NavAlerts
 import "NavMessages.js" as NavMessages
 import "NavSettings.js" as NavSettings
+// 3.3: geometría de la previsualización de un Fichero (sin QML dentro, para
+// poder probarla en el ordenador: `tests/prev-fichero.sh`).
+import "PrevFichero.js" as PrevFichero
 
 ApplicationWindow {
     id: root
@@ -221,6 +224,23 @@ ApplicationWindow {
     property string _panelFichero: ""
     property string _panelFicheroDetalle: ""
 
+    // ── Previsualización de un Fichero (3.3) ────────────────────────────────
+    // Ver un Fichero NO es arrancarlo: `abrir` → `ticks_json` → `cerrar` (D4),
+    // y lo que queda es esto —los datos del cartón y tres cadenas GeoJSON ya
+    // calculadas— sin nada en la cola del feed y sin descriptor abierto. Ni
+    // `nav-route-*` ni el guiado se tocan: las capas `sim-prev-*` son otras.
+    property bool   _prevVisible: false
+    property var    _prevDatos: null     // lo que pinta el cartón (null = no hay)
+    property string _prevFix: ""         // GeoJSON del trazo con fix
+    property string _prevHueco: ""       // GeoJSON del desplazamiento del hueco
+    property string _prevMarca: ""       // GeoJSON de las posiciones retenidas
+    property var    _prevCamara: null    // cámara de antes del encuadre (D2)
+    // D5: tope de puntos por trazo. El plugin del mapa (mapbox-gl-qml) no está
+    // en el repo y no se ha medido entregarle 20 000 puntos, así que 2 000 es
+    // la cifra de partida y **hay que medirla en el aparato** (spec 3.3). La
+    // decimación es de paso fijo y nunca tira los extremos de un hueco.
+    readonly property int _prevMaxPuntos: 2000
+
     function _canalOcupaLaCola() {
         if (!canal.escuchando) return false
         try {
@@ -419,6 +439,268 @@ ApplicationWindow {
         root._ficheroAviso = ""
         root._panelFichero = nombre
     }
+
+    // ── 3.3: previsualizar un Fichero ───────────────────────────────────────
+    //
+    // Camino: `abrir` (que ya devuelve TODO el cartón: n, entregables,
+    // duración, distancia, hora de inicio, huecos, avisos) → `ticks_json` (la
+    // secuencia entregada, con `has_fix` por tick) → `cerrar` **siempre** (D4:
+    // ver no deja un descriptor abierto ni un «por si acaso» que enrede con la
+    // reproducción; «Iniciar» vuelve a abrir, y esa lectura es < 1 s).
+    //
+    // Aquí no se llama a `simFeed.cargar_ticks` ni a `iniciar()`: ver no produce
+    // ticks. Lo único que sale de aquí es una capa más en el mapa y un cartón.
+    function _previsualizarFichero(nombre) {
+        var problema = null
+        if (!nombre || nombre.length === 0) {
+            problema = { error: "falta el nombre del Fichero",
+                         que_hacer: "escribe el nombre tal y como aparece en la lista de Ficheros" }
+        } else if (!root.simGpsRealActivo) {
+            problema = { error: "la puerta de depuración está apagada",
+                         que_hacer: "enciende «Sim GPS real» (o manda source_set sim) y vuelve a intentarlo" }
+        } else if (reproductorGps.item === null) {
+            problema = { error: "el reproductor no está disponible",
+                         que_hacer: "vuelve a encender «Sim GPS real» para que se cree" }
+        }
+        if (problema !== null) {
+            root._prevFijarRechazo(nombre || "", problema.error, problema.que_hacer)
+            return false
+        }
+
+        var ruta = canal.ruta_fichero(nombre)
+        if (ruta.length === 0) {
+            root._prevFijarRechazo(nombre, "«" + nombre + "» ya no está en el dispositivo",
+                "refresca la lista: si se borró, envíalo otra vez desde el diseñador")
+            return false
+        }
+
+        var crudo = reproductorGps.item.abrir(ruta)
+        var res = null
+        try { res = JSON.parse(crudo) } catch (e) { res = null }
+        if (res === null) {
+            reproductorGps.item.cerrar()
+            root._prevFijarRechazo(nombre, "respuesta ilegible del reproductor",
+                "vuelve a intentarlo; si se repite, mira la bitácora del teléfono")
+            return false
+        }
+        if (res.ok !== true) {
+            // El rechazo del lector ya trae su «qué hacer»: se copia, no se
+            // reescribe. Y se cierra por si el lector abrió a medias.
+            reproductorGps.item.cerrar()
+            root._prevFijarRechazo(nombre, res.error,
+                                   res.que_hacer || "revisa el Fichero en el diseñador")
+            return false
+        }
+
+        var tanda = reproductorGps.item.ticks_json(0, res.ticks_entregables)
+        reproductorGps.item.cerrar()      // D4: ver no deja nada cargado
+        var ticks = null
+        try { ticks = JSON.parse(tanda) } catch (e) { ticks = null }
+        if (ticks === null || typeof ticks.length !== "number") {
+            root._prevFijarRechazo(nombre,
+                (ticks && ticks.error) ? ticks.error : "la tanda del Fichero no llegó entera",
+                (ticks && ticks.que_hacer) ? ticks.que_hacer
+                                           : "vuelve a intentarlo: la tanda se lee del fichero otra vez")
+            return false
+        }
+
+        var trazado = PrevFichero.trazar(ticks, root._prevMaxPuntos)
+        var caja    = PrevFichero.caja(trazado)
+        var c       = trazado.cuenta
+        root._prevFix   = PrevFichero.geoLineas(trazado.tramos)
+        root._prevHueco = PrevFichero.geoLineas(trazado.huecos)
+        root._prevMarca = PrevFichero.geoPuntos(trazado.marcas)
+        // D2: con navegación en curso NO se mueve la cámara (moverla sí
+        // interfiere en el guiado). Se decide aquí, antes de asignar `datos`,
+        // porque `_prevDatos` es un `var`: mutarle un campo después no avisa a
+        // los bindings del cartón.
+        var quieta = root._navActive
+        root._prevDatos = {
+            ok: true, nombre: nombre, version: res.version,
+            n: res.n, ticks_entregables: res.ticks_entregables,
+            duracion_ms: res.duracion_ms, distancia_m: res.distancia_m,
+            hora_inicio: res.hora_inicio, huecos: res.huecos,
+            ticks_sinteticos: res.ticks_sinteticos,
+            intervalo_nominal_ms: res.intervalo_nominal_ms,
+            avisos_n: res.avisos ? res.avisos.length : 0,
+            fix: c.fix, sinfix: c.sinfix,
+            tramos: c.tramos, puntos: c.puntos,
+            huecos_dibujados: c.huecos, puntos_hueco: c.puntosHueco,
+            marcas: c.marcas,
+            camaraQuieta: quieta,
+            capas: (c.tramos > 0 ? 1 : 0) + (c.huecos > 0 ? 1 : 0) + (c.marcas > 0 ? 1 : 0)
+        }
+        root._prevPintarCapas()
+        root._prevMostrarCarton()
+        if (!quieta && caja !== null) root._prevEncuadrar(caja)
+        return true
+    }
+
+    // Rechazo (del lector o de la puerta): cartón con el motivo y el «qué
+    // hacer», sin trayectoria. Nada se dibuja y nada queda cargado.
+    function _prevFijarRechazo(nombre, error, queHacer) {
+        root._prevLimpiarCapas()
+        root._prevDatos = { ok: false, nombre: nombre,
+                            error: error, que_hacer: queHacer }
+        root._prevMostrarCarton()
+    }
+
+    // D1: Ajustes es opaco a pantalla completa, así que la previsualización
+    // exige cerrarlo. Al cerrarse, su `onVisibleChanged` devuelve la vista a
+    // como estaba (seguir, rumbo y modo), que es lo que hay que encuadrar
+    // después: el orden importa y es éste.
+    function _prevMostrarCarton() {
+        if (prefsPanel.visible) prefsPanel.visible = false
+        root._prevVisible = true
+    }
+
+    // Lleva las tres cadenas a las capas `sim-prev-*`. Las capas se crean en
+    // `initLayers()` (con el estilo se van y se vuelven a crear allí), así que
+    // con el estilo cargando no hay nada que hacer: `initLayers()` repinta si la
+    // previsualización estaba visible.
+    function _prevPintarCapas() {
+        if (!mapView._layersInit) return
+        var d = root._prevDatos
+        root._prevPonerCapa("sim-prev-fix", root._prevFix,
+                            "sim-prev-fix-line", d !== null && d.tramos > 0)
+        root._prevPonerCapa("sim-prev-hueco", root._prevHueco,
+                            "sim-prev-hueco-line", d !== null && d.huecos_dibujados > 0)
+        root._prevPonerCapa("sim-prev-retenida", root._prevMarca,
+                            "sim-prev-retenida-dot", d !== null && d.marcas > 0)
+    }
+
+    // `data` va como TEXTO: el plugin (`mapbox-gl-qml`) convierte a GeoJSON un
+    // `data` que sea cadena, y así no se depende de cómo traduzca QML un objeto
+    // anidado. Una colección vacía libera la geometría igual que los dos puntos
+    // en (0,0) de `clearRoute()`.
+    function _prevPonerCapa(fuente, geo, capa, hay) {
+        var vacia = '{"type":"FeatureCollection","features":[]}'
+        mapView.updateSource(fuente, { "type": "geojson",
+                                       "data": hay ? geo : vacia })
+        mapView.setLayoutProperty(capa, "visibility", hay ? "visible" : "none")
+    }
+
+    // Suelta la geometría y esconde las capas. No se destruyen: recrearlas en
+    // cada previsualización las dejaría fuera del ciclo de `initLayers()`.
+    function _prevLimpiarCapas() {
+        root._prevFix = ""
+        root._prevHueco = ""
+        root._prevMarca = ""
+        if (!mapView._layersInit) return
+        var vacia = '{"type":"FeatureCollection","features":[]}'
+        mapView.updateSource("sim-prev-fix", { "type": "geojson", "data": vacia })
+        mapView.updateSource("sim-prev-hueco", { "type": "geojson", "data": vacia })
+        mapView.updateSource("sim-prev-retenida", { "type": "geojson", "data": vacia })
+        mapView.setLayoutProperty("sim-prev-fix-line", "visibility", "none")
+        mapView.setLayoutProperty("sim-prev-hueco-line", "visibility", "none")
+        mapView.setLayoutProperty("sim-prev-retenida-dot", "visibility", "none")
+    }
+
+    // D2: encuadre de la trayectoria en el trozo de mapa que no tapa el cartón.
+    // La cámara de ANTES se guarda para devolverla al cerrar: abrir la
+    // previsualización no puede cambiar cómo estaba el mapa.
+    function _prevEncuadrar(caja) {
+        var ancho = mapView.width, alto = mapView.height
+        if (!caja || ancho <= 0 || alto <= 0 || mapView.metersPerPixel <= 0) return false
+        if (root._navActive) return false        // D2: con navegación no se toca
+        var tapa = prevFichero.altura > 0 ? prevFichero.altura : alto / 3
+        var cam  = PrevFichero.encuadre(caja, ancho, alto, tapa,
+                                        mapView.metersPerPixel, mapView.zoomLevel)
+        root._prevGuardarCamara()
+        appSettings.autoZoom    = false
+        appSettings.bearingMode = "north"
+        mapView.followMode      = false
+        mapView.animatePitch(0)
+        mapView.animateBearing(0)
+        mapView._gpsUpdating = true
+        mapView.center = QtPositioning.coordinate(cam.lat, cam.lon)
+        mapView._gpsUpdating = false
+        mapView.setZoomLevel(cam.zoom, Qt.point(ancho / 2, alto / 2))
+        return true
+    }
+
+    function _prevGuardarCamara() {
+        if (root._prevCamara !== null) return   // sólo la primera vez
+        root._prevCamara = {
+            zoom: mapView.zoomLevel,
+            lat: mapView.center.latitude, lon: mapView.center.longitude,
+            bearing: mapView.bearing, pitch: mapView.pitch,
+            follow: mapView.followMode,
+            bearMode: appSettings.bearingMode,
+            autoZoom: appSettings.autoZoom
+        }
+    }
+
+    function _prevRestaurarCamara() {
+        if (root._prevCamara === null) return false
+        var c = root._prevCamara
+        root._prevCamara = null
+        // Si mientras se miraba arrancó una navegación, manda ella: devolver la
+        // cámara de antes le quitaría el encuadre al guiado.
+        if (root._navActive) return false
+        appSettings.autoZoom    = c.autoZoom
+        appSettings.bearingMode = c.bearMode
+        mapView.followMode      = c.follow
+        mapView.animatePitch(c.pitch)
+        mapView.animateBearing(c.bearing)
+        mapView._gpsUpdating = true
+        mapView.center = QtPositioning.coordinate(c.lat, c.lon)
+        mapView._gpsUpdating = false
+        mapView.setZoomLevel(c.zoom, Qt.point(mapView.width / 2, mapView.height / 2))
+        return true
+    }
+
+    // Cierra la previsualización: capas ocultas, geometría liberada y cámara de
+    // vuelta. Nada se reproduce (no hay nada que parar: nunca se arrancó).
+    function _prevCerrar() {
+        var habia = root._prevVisible || root._prevDatos !== null
+        root._prevLimpiarCapas()
+        root._prevRestaurarCamara()
+        root._prevVisible = false
+        root._prevDatos = null
+        return habia
+    }
+
+    // «Volver» del cartón: cierra y devuelve a Ajustes, en «Sim GPS real», que
+    // es donde estaba la lista de Ficheros.
+    function _prevVolver() {
+        root._prevCerrar()
+        prefsPanel.abrirSeccionGpsSimReal()
+    }
+
+    // «Iniciar» del cartón: el MISMO camino que la fila y el panel de la lista
+    // (`_decidirFichero` → `_iniciarFicheroLocal`). La regla de hierro sigue
+    // entera: si el canal sostiene la cola, se rechaza y el aviso se lee aquí.
+    function _prevIniciar() {
+        var nombre = root._prevDatos ? root._prevDatos.nombre : ""
+        if (!nombre || nombre.length === 0) return
+        root._prevCerrar()
+        if (root._decidirFichero(nombre, "iniciar")) return
+        root._ficheroAviso = root._reproduceAviso
+        prefsPanel.abrirSeccionGpsSimReal()
+    }
+
+    // Lo que la orden de Debug `previsualizar` contesta (y lee el humo): qué se
+    // dibujó —ticks, tramos, huecos, marcas— o el rechazo con su «qué hacer».
+    function _prevTexto() {
+        var d = root._prevDatos
+        var vis = root._prevVisible ? 1 : 0
+        if (d === null)
+            return "previsualizar: visible=" + vis
+                   + " fichero=- n=0 tramos=0 puntos=0 huecos=0 marcas=0 capas=0"
+        if (d.ok !== true)
+            return "previsualizar: visible=" + vis + " fichero=«" + d.nombre + "» rechazado"
+                   + " error=\"" + d.error + "\" qué_hacer=\"" + d.que_hacer + "\" capas=0"
+        return "previsualizar: visible=" + vis + " fichero=«" + d.nombre + "»"
+               + " n=" + d.n + " ticks=" + d.ticks_entregables
+               + " fix=" + d.fix + " sinfix=" + d.sinfix
+               + " tramos=" + d.tramos + " puntos=" + d.puntos
+               + " huecos=" + d.huecos_dibujados + " hueco_puntos=" + d.puntos_hueco
+               + " marcas=" + d.marcas
+               + " camara=" + (d.camaraQuieta ? "quieta" : "encuadrada")
+               + " capas=" + d.capas
+    }
+
 
     // Única puerta de escritura de la fuente (UI, source_set, restaurar).
     function aplicarFuenteGpsSimReal(v) {

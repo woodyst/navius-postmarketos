@@ -201,13 +201,51 @@ Item {
                         font.pixelSize: ts(1.3)
                     }
 
+                    // D6 de la 3.3: tres acciones en la fila, en DOS líneas.
+                    //
+                    // Medido sobre el QML, no sobre una captura: la pantalla
+                    // del teléfono son 360 px lógicos (1080/3), `prefCol` deja
+                    // 2gu por lado y la lista otros 2gu de margen, así que la
+                    // fila mide 305,6 px y 1gu = 6,8 px (src/i18n_units.rs).
+                    // Tres botones en UNA línea con dos separaciones de gu(1)
+                    // dejan (305,6 − 13,6)/3 = 97,3 px cada uno: la diana se
+                    // cumple de sobra (97,3 × 47,6 px = 18,4 × 9 mm), pero
+                    // «Descartar definitivamente» a ts(1,4) pide ~120 px de
+                    // texto más relleno y saldría recortado — y esa palabra es
+                    // el contrato de lo que hace. Así que la fila se parte en
+                    // dos: arriba las dos acciones no destructivas, abajo el
+                    // borrado a todo el ancho. Todas las dianas ≥ 9 mm (47,6 px
+                    // lógicos, la misma cuenta que `lista.diana`).
                     Row {
                         width: parent.width
                         spacing: units.gu(1)
 
+                        // 3.3: mirar sin arrancar. Cierra Ajustes y dibuja la
+                        // trayectoria; no toca la cola del feed.
+                        Rectangle {
+                            id: btnPrevisualizar
+                            width: (parent.width - parent.spacing) / 2
+                            height: Math.max(lista.diana, previsualizarTxt.implicitHeight + units.gu(1.2))
+                            radius: units.gu(0.6)
+                            color: "transparent"
+                            border.color: lista.colorAcento
+                            border.width: units.gu(0.12)
+                            Label {
+                                id: previsualizarTxt
+                                anchors.centerIn: parent
+                                text: i18n.tr("Previsualizar")
+                                color: lista.colorAcento
+                                font.pixelSize: ts(1.4)
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                onClicked: lista.previsualizarFichero(modelData.nombre)
+                            }
+                        }
+
                         Rectangle {
                             id: btnIniciar
-                            width: Math.max(units.gu(14), iniciarTxt.implicitWidth + units.gu(3))
+                            width: (parent.width - parent.spacing) / 2
                             height: Math.max(lista.diana, iniciarTxt.implicitHeight + units.gu(1.2))
                             radius: units.gu(0.6)
                             color: lista.colorAcento
@@ -224,11 +262,15 @@ Item {
                                 onClicked: lista.iniciarFichero(modelData.nombre)
                             }
                         }
+                    }
+
+                    Row {
+                        width: parent.width
 
                         // D6: borra del dispositivo. Se dice así, con esas
                         // palabras, porque eso es lo que hace.
                         Rectangle {
-                            width: parent.width - btnIniciar.width - parent.spacing
+                            width: parent.width
                             height: btnIniciar.height
                             radius: units.gu(0.6)
                             color: "transparent"

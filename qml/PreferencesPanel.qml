@@ -23,9 +23,12 @@ Rectangle {
     property string ficheroRecibido: ""
     property string ficheroAviso: ""
     // Las dos acciones de la lista suben a Main.qml por la misma puerta que el
-    // panel: la decisión se toma en un solo sitio.
+    // panel: la decisión se toma en un solo sitio. Y la 3.3 añade la tercera:
+    // mirar el Fichero sin arrancarlo (también la hace Main.qml, que es quien
+    // tiene el Reproductor y el mapa).
     signal iniciarFichero(string nombre)
     signal descartarFichero(string nombre)
+    signal previsualizarFichero(string nombre)
 
     function refrescarFicheros() {
         if (ficherosSim) ficherosSim.refrescar()
@@ -149,6 +152,11 @@ Rectangle {
         Qt.callLater(bajar)
         Qt.callLater(function() { Qt.callLater(bajar) })
     }
+    // 3.3: «Volver» de la previsualización devuelve a Ajustes donde se estaba:
+    // la sección «Sim GPS real», que es donde vive la lista de Ficheros. Es la
+    // misma mecánica del humo (`abrirSeccionDebug` ya baja hasta esa entrada,
+    // también si se llama con la puerta abierta por el ajuste y no por el humo).
+    function abrirSeccionGpsSimReal() { panel.abrirSeccionDebug() }
     property var    ttsRef: null
     property var    trackerRef: null
     property var    vehicleMgr: null
@@ -3713,6 +3721,7 @@ Rectangle {
                     colorPeligro:   "#EF5350"
                     onIniciarFichero:   function(nombre) { panel.iniciarFichero(nombre) }
                     onDescartarFichero: function(nombre) { panel.descartarFichero(nombre) }
+                    onPrevisualizarFichero: function(nombre) { panel.previsualizarFichero(nombre) }
                 }
             }
 
