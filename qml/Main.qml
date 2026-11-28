@@ -235,6 +235,12 @@ ApplicationWindow {
     property string _prevHueco: ""       // GeoJSON del desplazamiento del hueco
     property string _prevMarca: ""       // GeoJSON de las posiciones retenidas
     property var    _prevCamara: null    // cámara de antes del encuadre (D2)
+    property var    _prevCaja: null      // caja pendiente de encuadrar (un turno)
+    // Qué se le dijo al mapa sobre las tres capas. El plugin no tiene lector de
+    // propiedades de capa, así que esto es el registro de lo que QML mandó —lo
+    // que el humo puede afirmar sin cristal—; que se PINTA es otra cosa y se
+    // mide con el barrido de píxeles del pase de pantalla.
+    property string _prevCapas: "fix:none,hueco:none,retenida:none"
     // D5: tope de puntos por trazo. El plugin del mapa (mapbox-gl-qml) no está
     // en el repo y no se ha medido entregarle 20 000 puntos, así que 2 000 es
     // la cifra de partida y **hay que medirla en el aparato** (spec 3.3). La
@@ -527,19 +533,25 @@ ApplicationWindow {
             tramos: c.tramos, puntos: c.puntos,
             huecos_dibujados: c.huecos, puntos_hueco: c.puntosHueco,
             marcas: c.marcas,
-            camaraQuieta: quieta,
-            capas: (c.tramos > 0 ? 1 : 0) + (c.huecos > 0 ? 1 : 0) + (c.marcas > 0 ? 1 : 0)
+            camaraQuieta: quieta
         }
         root._prevPintarCapas()
         root._prevMostrarCarton()
-        if (!quieta && caja !== null) root._prevEncuadrar(caja)
+        if (!quieta && caja !== null) {
+            root._prevCaja = caja
+            Qt.callLater(function() { root._prevEncuadrarPendiente() })
+        }
         return true
     }
 
     // Rechazo (del lector o de la puerta): cartón con el motivo y el «qué
     // hacer», sin trayectoria. Nada se dibuja y nada queda cargado.
     function _prevFijarRechazo(nombre, error, queHacer) {
+        root._prevCaja = null                    // no hay nada que encuadrar
         root._prevLimpiarCapas()
+        // Un rechazo no encuadra nada: si la previsualización anterior había
+        // movido la cámara, se devuelve. Dejarla movida sin dueño no es estado.
+        root._prevRestaurarCamara()
         root._prevDatos = { ok: false, nombre: nombre,
                             error: error, que_hacer: queHacer }
         root._prevMostrarCarton()
@@ -561,36 +573,51 @@ ApplicationWindow {
     function _prevPintarCapas() {
         if (!mapView._layersInit) return
         var d = root._prevDatos
+        var hayFix   = d !== null && d.tramos > 0
+        var hayHueco = d !== null && d.huecos_dibujados > 0
+        var hayMarca = d !== null && d.marcas > 0
         root._prevPonerCapa("sim-prev-fix", root._prevFix,
-                            "sim-prev-fix-line", d !== null && d.tramos > 0)
+                            "sim-prev-fix-line", hayFix)
         root._prevPonerCapa("sim-prev-hueco", root._prevHueco,
-                            "sim-prev-hueco-line", d !== null && d.huecos_dibujados > 0)
+                            "sim-prev-hueco-line", hayHueco)
         root._prevPonerCapa("sim-prev-retenida", root._prevMarca,
-                            "sim-prev-retenida-dot", d !== null && d.marcas > 0)
+                            "sim-prev-retenida-dot", hayMarca)
+        root._prevCapas = "fix:" + (hayFix ? "visible" : "none")
+                        + ",hueco:" + (hayHueco ? "visible" : "none")
+                        + ",retenida:" + (hayMarca ? "visible" : "none")
     }
 
     // `data` va como TEXTO: el plugin (`mapbox-gl-qml`) convierte a GeoJSON un
-    // `data` que sea cadena, y así no se depende de cómo traduzca QML un objeto
-    // anidado. Una colección vacía libera la geometría igual que los dos puntos
-    // en (0,0) de `clearRoute()`.
+    // `data` que sea cadena (y hace lo mismo con un objeto, pero así no se
+    // depende de cómo traduzca QML un objeto anidado). Cuando no hay nada que
+    // enseñar, la geometría se libera como en todo el repo —`clearRoute()`—:
+    // dos puntos en el origen y `visibility:none`. No se destruyen las capas:
+    // recrearlas en cada previsualización las dejaría fuera del ciclo de
+    // `initLayers()`.
     function _prevPonerCapa(fuente, geo, capa, hay) {
-        var vacia = '{"type":"FeatureCollection","features":[]}'
-        mapView.updateSource(fuente, { "type": "geojson",
-                                       "data": hay ? geo : vacia })
+        if (hay) {
+            mapView.updateSource(fuente, { "type": "geojson", "data": geo })
+        } else {
+            var origen = QtPositioning.coordinate(0, 0)
+            if (capa === "sim-prev-retenida-dot")
+                mapView.updateSourcePoint(fuente, origen)
+            else
+                mapView.updateSourceLine(fuente, [origen, origen])
+        }
         mapView.setLayoutProperty(capa, "visibility", hay ? "visible" : "none")
     }
 
-    // Suelta la geometría y esconde las capas. No se destruyen: recrearlas en
-    // cada previsualización las dejaría fuera del ciclo de `initLayers()`.
+    // Suelta la geometría y esconde las capas.
     function _prevLimpiarCapas() {
         root._prevFix = ""
         root._prevHueco = ""
         root._prevMarca = ""
+        root._prevCapas = "fix:none,hueco:none,retenida:none"
         if (!mapView._layersInit) return
-        var vacia = '{"type":"FeatureCollection","features":[]}'
-        mapView.updateSource("sim-prev-fix", { "type": "geojson", "data": vacia })
-        mapView.updateSource("sim-prev-hueco", { "type": "geojson", "data": vacia })
-        mapView.updateSource("sim-prev-retenida", { "type": "geojson", "data": vacia })
+        var origen = QtPositioning.coordinate(0, 0)
+        mapView.updateSourceLine("sim-prev-fix", [origen, origen])
+        mapView.updateSourceLine("sim-prev-hueco", [origen, origen])
+        mapView.updateSourcePoint("sim-prev-retenida", origen)
         mapView.setLayoutProperty("sim-prev-fix-line", "visibility", "none")
         mapView.setLayoutProperty("sim-prev-hueco-line", "visibility", "none")
         mapView.setLayoutProperty("sim-prev-retenida-dot", "visibility", "none")
@@ -599,11 +626,19 @@ ApplicationWindow {
     // D2: encuadre de la trayectoria en el trozo de mapa que no tapa el cartón.
     // La cámara de ANTES se guarda para devolverla al cerrar: abrir la
     // previsualización no puede cambiar cómo estaba el mapa.
+    //
+    // El alto del cartón sale del `implicitHeight` de su `Column`, y una
+    // `Column` NO mide a sus hijos en el mismo turno en que les cambia el texto:
+    // lo hace en el siguiente pulido. Por eso `_prevEncuadrarPendiente()` se
+    // llama con `Qt.callLater`, y por eso aquí hay una cota de emergencia: con
+    // `tapa` a 0 el encuadre centraría la trayectoria DEBAJO del cartón, que es
+    // justo lo que D2 evita.
     function _prevEncuadrar(caja) {
         var ancho = mapView.width, alto = mapView.height
         if (!caja || ancho <= 0 || alto <= 0 || mapView.metersPerPixel <= 0) return false
         if (root._navActive) return false        // D2: con navegación no se toca
-        var tapa = prevFichero.altura > 0 ? prevFichero.altura : alto / 3
+        var tapa = prevFichero.altura
+        if (!(tapa > units.gu(5))) tapa = alto / 3
         var cam  = PrevFichero.encuadre(caja, ancho, alto, tapa,
                                         mapView.metersPerPixel, mapView.zoomLevel)
         root._prevGuardarCamara()
@@ -617,6 +652,18 @@ ApplicationWindow {
         mapView._gpsUpdating = false
         mapView.setZoomLevel(cam.zoom, Qt.point(ancho / 2, alto / 2))
         return true
+    }
+
+    // Encuadre diferido un turno (ver `_prevEncuadrar`): para entonces la
+    // `Column` del cartón ya está medida y lo que tapa es su alto de verdad. Si
+    // mientras tanto se cerró la previsualización o llegó un rechazo, no se
+    // toca la cámara: la caja pendiente deja de tener dueño.
+    function _prevEncuadrarPendiente() {
+        var caja = root._prevCaja
+        root._prevCaja = null
+        if (caja === null || !root._prevVisible) return false
+        if (root._prevDatos === null || root._prevDatos.ok !== true) return false
+        return root._prevEncuadrar(caja)
     }
 
     function _prevGuardarCamara() {
@@ -654,6 +701,7 @@ ApplicationWindow {
     // vuelta. Nada se reproduce (no hay nada que parar: nunca se arrancó).
     function _prevCerrar() {
         var habia = root._prevVisible || root._prevDatos !== null
+        root._prevCaja = null                    // un encuadre pendiente, sin dueño
         root._prevLimpiarCapas()
         root._prevRestaurarCamara()
         root._prevVisible = false
@@ -668,37 +716,52 @@ ApplicationWindow {
         prefsPanel.abrirSeccionGpsSimReal()
     }
 
-    // «Iniciar» del cartón: el MISMO camino que la fila y el panel de la lista
-    // (`_decidirFichero` → `_iniciarFicheroLocal`). La regla de hierro sigue
+    // «Iniciar» del cartón: el MISMO camino que la fila y el panel de la lista.
+    // `_decidirFichero(nombre, "iniciar")` es esa puerta única y dentro llama a
+    // `_iniciarFicheroLocal(nombre)` (ver su cuerpo), que es la que abre el
+    // Fichero por el camino de `reproduce`: abrir → tanda → `cargar_ticks` →
+    // `iniciar`. No se abre una segunda para el cartón. La regla de hierro sigue
     // entera: si el canal sostiene la cola, se rechaza y el aviso se lee aquí.
     function _prevIniciar() {
         var nombre = root._prevDatos ? root._prevDatos.nombre : ""
         if (!nombre || nombre.length === 0) return
         root._prevCerrar()
         if (root._decidirFichero(nombre, "iniciar")) return
-        root._ficheroAviso = root._reproduceAviso
+        // No arrancó: `_decidirFichero` ya dejó el motivo en `_ficheroAviso`.
+        // Se vuelve a Ajustes, que es donde se lee.
         prefsPanel.abrirSeccionGpsSimReal()
     }
 
     // Lo que la orden de Debug `previsualizar` contesta (y lee el humo): qué se
-    // dibujó —ticks, tramos, huecos, marcas— o el rechazo con su «qué hacer».
+    // dibujó —ticks, tramos, huecos, marcas—, qué se le dijo al mapa sobre las
+    // tres capas, o el rechazo con su «qué hacer». Nada de esto mira el mapa
+    // pintado: eso es el pase de pantalla.
     function _prevTexto() {
         var d = root._prevDatos
         var vis = root._prevVisible ? 1 : 0
         if (d === null)
             return "previsualizar: visible=" + vis
-                   + " fichero=- n=0 tramos=0 puntos=0 huecos=0 marcas=0 capas=0"
+                   + " fichero=- n=0 tramos=0 puntos=0 huecos=0 marcas=0"
+                   + " capas=" + root._prevCapas
         if (d.ok !== true)
             return "previsualizar: visible=" + vis + " fichero=«" + d.nombre + "» rechazado"
-                   + " error=\"" + d.error + "\" qué_hacer=\"" + d.que_hacer + "\" capas=0"
+                   + " error=\"" + d.error + "\" qué_hacer=\"" + d.que_hacer + "\""
+                   + " tramos=0 huecos=0 capas=" + root._prevCapas
         return "previsualizar: visible=" + vis + " fichero=«" + d.nombre + "»"
                + " n=" + d.n + " ticks=" + d.ticks_entregables
                + " fix=" + d.fix + " sinfix=" + d.sinfix
                + " tramos=" + d.tramos + " puntos=" + d.puntos
                + " huecos=" + d.huecos_dibujados + " hueco_puntos=" + d.puntos_hueco
+               // `res_huecos`/`sinteticos` son los del Resumen del lector (los
+               // huecos de cobertura de verdad y su relleno); `huecos` de arriba
+               // es lo que se ha dibujado. No tienen por qué coincidir: una
+               // racha de `ok="0"` del fichero corta el trazo y se pinta como
+               // hueco sin que el Reproductor haya tenido que rellenar nada.
+               + " res_huecos=" + d.huecos + " sinteticos=" + (d.ticks_sinteticos || 0)
+               + " intervalo_ms=" + (d.intervalo_nominal_ms || 0)
                + " marcas=" + d.marcas
                + " camara=" + (d.camaraQuieta ? "quieta" : "encuadrada")
-               + " capas=" + d.capas
+               + " capas=" + root._prevCapas
     }
 
 
@@ -4917,6 +4980,53 @@ ApplicationWindow {
                 mapView.setLayoutProperty("radar-tramo-line-" + rci, "visibility", "none")
             }
 
+            // ── Previsualización de un Fichero (3.3) ────────────────────
+            // Tres capas PROPIAS, encima de la ruta de navegación (se crean
+            // después de `nav-route-leg-*`) y debajo del punto GPS. No son la
+            // ruta: no se toca ni una `nav-route-*` ni su visibilidad, así que
+            // la navegación no se entera de que hay una previsualización.
+            //   sim-prev-fix       trazo con fix (cian)
+            //   sim-prev-hueco     desplazamiento del hueco (rojo discontinuo, D3)
+            //   sim-prev-retenida  posición retenida durante el hueco (ámbar, D3)
+            // Nacen vacías e invisibles como las demás (dos puntos en el origen
+            // y `visibility:none`, que es la forma del repo: no hay
+            // `removeSource`/`removeLayer` ni los queremos). Con la puerta de
+            // depuración apagada no hay geometría, ni cartón, ni temporizador:
+            // estas capas existen igual que `radar-tramo-*` o `dbg-*`, pero
+            // vacías y sin coste.
+            var dummyPrev = QtPositioning.coordinate(0, 0)
+            mapView.addSourceLine("sim-prev-fix", [dummyPrev, dummyPrev])
+            mapView.addLayer("sim-prev-fix-line", {"type": "line", "source": "sim-prev-fix"})
+            mapView.setPaintProperty("sim-prev-fix-line", "line-color",   "#00E5FF")
+            mapView.setPaintProperty("sim-prev-fix-line", "line-width",   5)
+            mapView.setPaintProperty("sim-prev-fix-line", "line-opacity", 0.95)
+            mapView.setLayoutProperty("sim-prev-fix-line", "line-cap",  "round")
+            mapView.setLayoutProperty("sim-prev-fix-line", "line-join", "round")
+            mapView.setLayoutProperty("sim-prev-fix-line", "visibility", "none")
+
+            mapView.addSourceLine("sim-prev-hueco", [dummyPrev, dummyPrev])
+            mapView.addLayer("sim-prev-hueco-line", {"type": "line", "source": "sim-prev-hueco"})
+            mapView.setPaintProperty("sim-prev-hueco-line", "line-color",   "#FF5252")
+            mapView.setPaintProperty("sim-prev-hueco-line", "line-width",   5)
+            mapView.setPaintProperty("sim-prev-hueco-line", "line-opacity", 0.95)
+            // D3: el hueco se distingue por la FORMA, no sólo por el color.
+            // `line-dasharray` se multiplica por el ancho de línea: [2,2] con
+            // 5 px son tramos y claros de 10 px. Es la única propiedad de este
+            // bloque que no usa ninguna otra capa del repo, así que se queda
+            // declarada como «hay que verla en pantalla» en el spec 3.3.
+            mapView.setPaintPropertyList("sim-prev-hueco-line", "line-dasharray", [2, 2])
+            mapView.setLayoutProperty("sim-prev-hueco-line", "line-cap",  "butt")
+            mapView.setLayoutProperty("sim-prev-hueco-line", "line-join", "bevel")
+            mapView.setLayoutProperty("sim-prev-hueco-line", "visibility", "none")
+
+            mapView.addSourcePoint("sim-prev-retenida", dummyPrev)
+            mapView.addLayer("sim-prev-retenida-dot", {"type": "circle", "source": "sim-prev-retenida"})
+            mapView.setPaintProperty("sim-prev-retenida-dot", "circle-radius", 7)
+            mapView.setPaintProperty("sim-prev-retenida-dot", "circle-color", "#FFC107")
+            mapView.setPaintProperty("sim-prev-retenida-dot", "circle-stroke-color", "white")
+            mapView.setPaintProperty("sim-prev-retenida-dot", "circle-stroke-width", 2)
+            mapView.setLayoutProperty("sim-prev-retenida-dot", "visibility", "none")
+
             // Restaura ruta si había una activa
             if (root._navRoutes.length > 0) {
                 Qt.callLater(function() {
@@ -5017,6 +5127,14 @@ ApplicationWindow {
             // Restaura vista tras cambio de estilo (solo si se guardó estado previo)
             if (root._mapViewStateSaved)
                 Qt.callLater(root._restoreMapViewState)
+
+            // 3.3: el estilo se lleva por delante las capas (y con ellas la
+            // geometría). Si la previsualización estaba abierta, acaba de nacer
+            // vacía: se le devuelve lo que estaba pintando, sin tocar el cartón
+            // (no depende del mapa) ni la cámara (el estado de la vista lo
+            // restaura `_restoreMapViewState`; encuadrar aquí otra vez movería
+            // el mapa dos veces por un cambio de estilo).
+            if (root._prevVisible) root._prevPintarCapas()
             console.log("TRACE [" + Date.now() + "]: initLayers END")
         }
 
@@ -9625,6 +9743,9 @@ ApplicationWindow {
         // la misma puerta que las del panel: una sola decisión, un solo sitio.
         onIniciarFichero:   function(nombre) { root._decidirFichero(nombre, "iniciar") }
         onDescartarFichero: function(nombre) { root._decidirFichero(nombre, "descartar") }
+        // 3.3: «Previsualizar» de la fila sube hasta aquí por la misma puerta
+        // (el panel sólo reemite la señal; el estado y el mapa son de Main).
+        onPrevisualizarFichero: function(nombre) { root._previsualizarFichero(nombre) }
         onSolicitarFuenteGpsSimReal: (activar) => {
             // UI y orden interna convergen aquí: almacén persistente + estado
             // de sesión por la única vía (D2). Con la sesión bloqueada por el
@@ -11081,6 +11202,11 @@ ApplicationWindow {
     //        qué ocupa el panel de decisión y último aviso (3.2b). Con
     //        `iniciar|descartar|ahora_no <nombre>` decide por la MISMA función
     //        que el panel y la lista: es la vía sin GUI de la 3.2b.
+    //   echo "previsualizar <nombre>" > $D/navius_cmd → dibuja la trayectoria
+    //        del Fichero en el mapa, sin arrancarlo (3.3): contesta `visible=`,
+    //        `n=`, `tramos=`, `huecos=`, `marcas=` y `capas=`, o el rechazo del
+    //        lector con su «qué hacer». `previsualizar cerrar` la cierra (capas
+    //        ocultas, cámara de vuelta) y `previsualizar` a secas es el estado.
     //   (el dedup es por contenido idéntico: para repetir una orden pon una
     //    primera línea con epoch, ver «Formato batch» más abajo)
     // Fine control (repeat with timestamp suffix to re-send):
@@ -11444,6 +11570,31 @@ ApplicationWindow {
             } else {
                 root._ackNota = "ficheros: no conozco «" + verboF
                                + "» (ficheros | ficheros iniciar|descartar|ahora_no <nombre>)"
+            }
+        }
+        else if (/^previsualizar(\s|$)/i.test(cmd)) {
+            // 3.3: ver la trayectoria de un Fichero sin arrancarlo (la vía sin
+            // GUI de la previsualización; el teléfono no tiene inyección de
+            // toques fiable por guion). No es una segunda puerta del
+            // Reproductor: es la MISMA `_previsualizarFichero` que llama la fila
+            // de la lista, y lo único que cambia es de dónde viene el toque.
+            //   previsualizar                → estado (como `ficheros`)
+            //   previsualizar <nombre>       → abre, dibuja y contesta `n=`,
+            //                                  `tramos=`, `huecos=`, `capas=`,
+            //                                  o el rechazo con su «qué hacer»
+            //   previsualizar cerrar         → capas ocultas y cámara de vuelta
+            // Ver no toca el feed: el `feed=` del ack tiene que salir igual.
+            var restoP = cmd.replace(/^previsualizar\s*/i, "").trim()
+            if (restoP === "") {
+                root._ackNota = root._prevTexto()
+            } else if (/^(cerrar|volver|off)$/i.test(restoP)) {
+                var habiaP = root._prevCerrar()
+                root._ackNota = (habiaP ? "previsualizar cerrar: hecho · "
+                                        : "previsualizar cerrar: no había nada abierto · ")
+                               + root._prevTexto()
+            } else {
+                root._previsualizarFichero(restoP)
+                root._ackNota = root._prevTexto()
             }
         }
         else if (/^carga\s/i.test(cmd) || cmd.toLowerCase() === "carga") {
@@ -12143,6 +12294,23 @@ ApplicationWindow {
                 MouseArea { anchors.fill: parent; onClicked: { parkSaveOffer.visible = false; parkSaveOfferTimer.stop() } }
             }
         }
+    }
+
+    // ── 3.3: cartón de la previsualización de un Fichero ─────────────────────
+    // Vive aquí, sobre el mapa y por debajo de Ajustes (z:300) y de la carga
+    // (z:9000). El cartón no sabe de capas: pinta `root._prevDatos` y avisa con
+    // dos señales. `altura` se lee desde `_prevEncuadrar` en el mismo turno en
+    // que se ponen los datos, para centrar la trayectoria en el trozo de mapa
+    // que el cartón NO tapa.
+    PrevisualizacionFichero {
+        id: prevFichero
+        anchors.fill: parent
+        z: 290
+        visible: root._prevVisible
+        textScale: appSettings.textScale
+        datos: root._prevDatos
+        onIniciar: root._prevIniciar()
+        onCerrar:  root._prevVolver()
     }
 
     // ── Pantalla de carga ─────────────────────────────────────────────────────
