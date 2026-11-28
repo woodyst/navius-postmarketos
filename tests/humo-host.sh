@@ -5,6 +5,11 @@
 #
 # Demuestra lo que el teléfono va a hacer, en dos pasos que son los dos sitios
 # donde se rompió de verdad:
+#   0. prev-fichero — la geometría de la previsualización de un Fichero (3.3) con
+#      node sobre `qml/PrevFichero.js`, el MISMO fichero que importa Main.qml:
+#      cortes del trazo por `has_fix`, huecos con su posición retenida y la
+#      decimación de D5 sin comerse los extremos de un hueco. Sin Qt y sin
+#      teléfono; el resto de la 3.3 (que se pinte) es pase de pantalla.
 #   1. cert_ec_humo  — la misma OpenSSL C API del shim: genera la clave EC y
 #      firma el certificado auto-firmado (D14.1).
 #   2. escucha_humo  — Qt 5.15 lee ese par certificado/clave y monta la config.
@@ -24,8 +29,18 @@ QTEXT=/tmp/navius-humo-qt
 CRT=/tmp/navius-tls-humo.crt
 KEY=/tmp/navius-tls-humo.key
 
+echo "── 0. geometría de la previsualización de un Fichero (3.3, sin Qt ni teléfono)"
+# `qml/PrevFichero.js` es el MISMO fichero que carga la app (Main.qml lo
+# importa): aquí se ejecuta con node sobre tandas hechas a mano. Prueba lo que
+# una captura no puede decir sin adivinar: que el trazo se corta donde se pierde
+# el fix, que el hueco se dibuja aparte con su posición retenida y que la
+# decimación de D5 no se come los extremos de un hueco. Si no hay node, se dice
+# y se falla: un hueco silencioso en el humo es peor que un rojo.
+./tests/prev-fichero.sh | tail -3
+
+echo
 echo "── 1. certificado EC del shim"
-g++ -fPIC tests/cert_ec_humo.cpp $(pkg-config --cflags --libs Qt5Core openssl) -o $CRTEXE
+echo "── 1. certificado EC del shim"g++ -fPIC tests/cert_ec_humo.cpp $(pkg-config --cflags --libs Qt5Core openssl) -o $CRTEXE
 $CRTEXE $CRT $KEY
 echo "   (el golpe del teléfono se reproduce con: $CRTEXE --bio — ver tests/cert_ec_humo.cpp)"
 
