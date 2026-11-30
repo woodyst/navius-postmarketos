@@ -43,7 +43,13 @@ Item {
     signal ahoraNo()
 
     // Diana táctil ≥ 9 mm con la densidad real del panel (ver FicherosSim).
-    readonly property real diana: Math.max(units.gu(7),
+    // Suelo de la diana en unidades de layout. Medido en el epo2 (30/11): con
+    // gu(7) los botones salían a 142-143 px físicos = 8,97-9,03 mm sobre los 402
+    // ppi de la ficha del panel (el aparato no publica EDID, así que Qt deriva
+    // 96 dpi y el término de la derecha nunca manda aquí). Cumplir por 0,03 mm
+    // es cumplir por ruido: el suelo sube a gu(7.2) para que la cota de 9 mm
+    // se pase con margen.
+    readonly property real diana: Math.max(units.gu(7.2),
         Screen.pixelDensity > 0 && Screen.devicePixelRatio > 0
             ? Math.round(9 * Screen.pixelDensity / Screen.devicePixelRatio) : 0)
 
