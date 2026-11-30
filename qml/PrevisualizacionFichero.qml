@@ -35,6 +35,14 @@ Item {
     //    avisos_n, camaraQuieta, error, que_hacer}
     property var datos: ({})
 
+    // `datos` puede llegar como `null` (Main.qml lo pone a null al cerrar, y un
+    // `var` admite cualquier cosa). En QML la binding de `text` se evalúa
+    // aunque `visible` sea falso, así que cada `datos.huecos` sin guarda reventó
+    // con «Value is null» nada más arrancar: el guion lo ignoró porque mira el
+    // acuse de Debug, no el cartón. `d` es el acceso de siempre pero nunca nulo.
+    readonly property var d: (carton.datos && typeof carton.datos === "object")
+                             ? carton.datos : ({})
+
     // Diana táctil ≥ 9 mm con la densidad real: un milímetro son
     // `Screen.pixelDensity / devicePixelRatio` px lógicos. Es la MISMA cuenta
     // que la lista de Ficheros (FicherosSim.qml): dos dianas distintas en la
@@ -101,7 +109,7 @@ Item {
             Label {
                 width: parent.width
                 elide: Text.ElideRight
-                text: carton.datos && carton.datos.nombre ? carton.datos.nombre : ""
+                text: carton.d.nombre ? carton.d.nombre : ""
                 color: "#FFFFFF"
                 font.pixelSize: ts(1.7)
                 font.bold: true
@@ -111,17 +119,17 @@ Item {
             Label {
                 width: parent.width
                 wrapMode: Text.WordWrap
-                visible: carton.datos && carton.datos.ok === false
-                text: carton.datos && carton.datos.error ? carton.datos.error : ""
+                visible: carton.d.ok === false
+                text: carton.d.error ? carton.d.error : ""
                 color: "#EF5350"
                 font.pixelSize: ts(1.4)
             }
             Label {
                 width: parent.width
                 wrapMode: Text.WordWrap
-                visible: carton.datos && carton.datos.ok === false
-                text: carton.datos && carton.datos.que_hacer
-                      ? i18n.tr("Qué hacer:") + " " + carton.datos.que_hacer : ""
+                visible: carton.d.ok === false
+                text: carton.d.que_hacer
+                      ? i18n.tr("Qué hacer:") + " " + carton.d.que_hacer : ""
                 color: "#90A4AE"
                 font.pixelSize: ts(1.3)
             }
@@ -130,11 +138,11 @@ Item {
             Label {
                 width: parent.width
                 wrapMode: Text.WordWrap
-                visible: carton.datos && carton.datos.ok === true
+                visible: carton.d.ok === true
                 text: i18n.tr("versión") + " "
-                      + ((carton.datos && carton.datos.version) ? carton.datos.version : "—")
-                      + " · " + i18n.tr("Duración") + " " + carton.duracionTexto(carton.datos.duracion_ms)
-                      + " · " + carton.distanciaTexto(carton.datos.distancia_m)
+                      + ((carton.d.version) ? carton.d.version : "—")
+                      + " · " + i18n.tr("Duración") + " " + carton.duracionTexto(carton.d.duracion_ms)
+                      + " · " + carton.distanciaTexto(carton.d.distancia_m)
                 color: "#FFFFFF"
                 font.pixelSize: ts(1.5)
                 font.bold: true
@@ -142,40 +150,40 @@ Item {
             Label {
                 width: parent.width
                 wrapMode: Text.WordWrap
-                visible: carton.datos && carton.datos.ok === true
+                visible: carton.d.ok === true
                 // `i18n.tr` de este motor es gettext: traduce la cadena y no
                 // sustituye marcadores, así que los datos se concatenan.
-                text: (carton.datos.ticks_entregables || 0) + " " + i18n.tr("ticks")
-                      + " · " + (carton.datos.fix || 0) + " " + i18n.tr("con fix")
-                      + " · " + (carton.datos.sinfix || 0) + " " + i18n.tr("sin fix")
+                text: (carton.d.ticks_entregables || 0) + " " + i18n.tr("ticks")
+                      + " · " + (carton.d.fix || 0) + " " + i18n.tr("con fix")
+                      + " · " + (carton.d.sinfix || 0) + " " + i18n.tr("sin fix")
                 color: "#CFD8DC"
                 font.pixelSize: ts(1.35)
             }
             Label {
                 width: parent.width
                 wrapMode: Text.WordWrap
-                visible: carton.datos && carton.datos.ok === true
-                text: (carton.datos.huecos > 0
-                       ? (carton.datos.huecos + " " + i18n.tr("hueco(s) de cobertura · ")
-                          + (carton.datos.ticks_sinteticos || 0) + " "
+                visible: carton.d.ok === true
+                text: (carton.d.huecos > 0
+                       ? (carton.d.huecos + " " + i18n.tr("hueco(s) de cobertura · ")
+                          + (carton.d.ticks_sinteticos || 0) + " "
                           + i18n.tr("ticks sintéticos al ritmo de") + " "
-                          + (carton.datos.intervalo_nominal_ms || 0) + " ms")
+                          + (carton.d.intervalo_nominal_ms || 0) + " ms")
                        : i18n.tr("Sin huecos de cobertura"))
-                color: carton.datos && carton.datos.huecos > 0 ? "#FF8A80" : "#CFD8DC"
+                color: carton.d.huecos > 0 ? "#FF8A80" : "#CFD8DC"
                 font.pixelSize: ts(1.35)
             }
             Label {
                 width: parent.width
                 wrapMode: Text.WordWrap
-                visible: carton.datos && carton.datos.ok === true
-                text: i18n.tr("Inicio") + " " + carton.fechaTexto(carton.datos.hora_inicio)
+                visible: carton.d.ok === true
+                text: i18n.tr("Inicio") + " " + carton.fechaTexto(carton.d.hora_inicio)
                 color: "#CFD8DC"
                 font.pixelSize: ts(1.35)
             }
             Label {
                 width: parent.width
                 wrapMode: Text.WordWrap
-                visible: carton.datos && carton.datos.ok === true
+                visible: carton.d.ok === true
                 text: i18n.tr("Cian: trazo con fix · rojo discontinuo: sin cobertura · punto ámbar: posición retenida")
                 color: "#90A4AE"
                 font.pixelSize: ts(1.25)
@@ -185,7 +193,7 @@ Item {
             Label {
                 width: parent.width
                 wrapMode: Text.WordWrap
-                visible: carton.datos && carton.datos.ok === true && carton.datos.camaraQuieta === true
+                visible: carton.d.ok === true && carton.d.camaraQuieta === true
                 text: i18n.tr("No he movido el mapa: estás navegando. El trazo va encima de la ruta.")
                 color: "#FFD54F"
                 font.pixelSize: ts(1.3)
@@ -193,7 +201,7 @@ Item {
             Label {
                 width: parent.width
                 wrapMode: Text.WordWrap
-                visible: carton.datos && carton.datos.ok === true
+                visible: carton.d.ok === true
                 text: i18n.tr("Ver no reproduce: nada cargado en el feed. «Iniciar» lo abre de verdad.")
                 color: "#90A4AE"
                 font.pixelSize: ts(1.25)
@@ -201,8 +209,8 @@ Item {
             Label {
                 width: parent.width
                 wrapMode: Text.WordWrap
-                visible: carton.datos && carton.datos.ok === true && carton.datos.avisos_n > 0
-                text: i18n.tr("El lector dio avisos al abrirlo:") + " " + (carton.datos.avisos_n || 0)
+                visible: carton.d.ok === true && carton.d.avisos_n > 0
+                text: i18n.tr("El lector dio avisos al abrirlo:") + " " + (carton.d.avisos_n || 0)
                 color: "#90A4AE"
                 font.pixelSize: ts(1.25)
             }
@@ -219,7 +227,7 @@ Item {
                     height: Math.max(carton.diana, txtIniciar.implicitHeight + units.gu(1.2))
                     radius: units.gu(0.6)
                     color: "#29B6F6"
-                    visible: carton.datos && carton.datos.ok === true
+                    visible: carton.d.ok === true
                     Label {
                         id: txtIniciar
                         anchors.centerIn: parent
