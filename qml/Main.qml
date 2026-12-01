@@ -572,6 +572,9 @@ ApplicationWindow {
     // previsualización estaba visible.
     function _prevPintarCapas() {
         if (!mapView._layersInit) return
+        // Aquí, y no al arrancar, es donde se crean: seis mutaciones del estilo
+        // antes de tiempo cuestan ~0,4 s cuando el estilo viene de la red.
+        mapView.prevCrearCapas()
         var d = root._prevDatos
         var hayFix   = d !== null && d.tramos > 0
         var hayHueco = d !== null && d.huecos_dibujados > 0
@@ -595,6 +598,7 @@ ApplicationWindow {
     // recrearlas en cada previsualización las dejaría fuera del ciclo de
     // `initLayers()`.
     function _prevPonerCapa(fuente, geo, capa, hay) {
+        if (!mapView.prevCapasCreadas) return   // nunca se pidieron: nada que pintar
         if (hay) {
             mapView.updateSource(fuente, { "type": "geojson", "data": geo })
         } else {
@@ -613,7 +617,7 @@ ApplicationWindow {
         root._prevHueco = ""
         root._prevMarca = ""
         root._prevCapas = "fix:none,hueco:none,retenida:none"
-        if (!mapView._layersInit) return
+        if (!mapView._layersInit || !mapView.prevCapasCreadas) return
         var origen = QtPositioning.coordinate(0, 0)
         mapView.updateSourceLine("sim-prev-fix", [origen, origen])
         mapView.updateSourceLine("sim-prev-hueco", [origen, origen])
@@ -4916,6 +4920,69 @@ ApplicationWindow {
             console.log("TRACE [" + Date.now() + "]: mapView.onCompleted END")
         }
 
+        // ── Capas de la previsualización (3.3), creadas con flojedad ──────
+        // Medido el 1/12: estas seis mutaciones del estilo, que antes se
+        // hacían siempre dentro de `initLayers()`, cuestan ~0,4 s CUANDO EL
+        // ESTILO VIENE DE LA RED. Con (a) y (b) en línea la diferencia de
+        // arranque fue +417 ms (p = 0,01) y +479 ms en ocho parejas
+        // entrelazadas; sin resolución de nombres —estilo sin cargar, las
+        // mismas seis mutaciones sobre un estilo que no existe— se queda en
+        // +98 ms (p = 0,65). Ahí fue donde se cayó la explicación «instanciar
+        // el árbol QML», que cuesta igual con o sin red.
+        //
+        // `initLayers()` las re-crea si ya se habían pedido, que es lo que
+        // obliga a este doble flag: con el estilo cambian y se van.
+        property bool prevCapasPedidas: false
+        property bool prevCapasCreadas: false
+
+        function prevCrearCapas() {
+            if (prevCapasCreadas) return
+            prevCapasPedidas = true
+
+            // Tres capas PROPIAS, encima de la ruta de navegación (se crean
+            // después de `nav-route-leg-*`) y debajo del punto GPS. No son la
+            // ruta: no se toca ni una `nav-route-*` ni su visibilidad, así que
+            // la navegación no se entera de que hay una previsualización.
+            //   sim-prev-fix       trazo con fix (cian)
+            //   sim-prev-hueco     desplazamiento del hueco (rojo discontinuo, D3)
+            //   sim-prev-retenida  posición retenida durante el hueco (ámbar, D3)
+            // Nacen vacías e invisibles como las demás (dos puntos en el origen
+            // y `visibility:none`, que es la forma del repo: no hay
+            // `removeSource`/`removeLayer` ni los queremos).
+            var dummyPrev = QtPositioning.coordinate(0, 0)
+            mapView.addSourceLine("sim-prev-fix", [dummyPrev, dummyPrev])
+            mapView.addLayer("sim-prev-fix-line", {"type": "line", "source": "sim-prev-fix"})
+            mapView.setPaintProperty("sim-prev-fix-line", "line-color",   "#00E5FF")
+            mapView.setPaintProperty("sim-prev-fix-line", "line-width",   5)
+            mapView.setPaintProperty("sim-prev-fix-line", "line-opacity", 0.95)
+            mapView.setLayoutProperty("sim-prev-fix-line", "line-cap",  "round")
+            mapView.setLayoutProperty("sim-prev-fix-line", "line-join", "round")
+            mapView.setLayoutProperty("sim-prev-fix-line", "visibility", "none")
+
+            mapView.addSourceLine("sim-prev-hueco", [dummyPrev, dummyPrev])
+            mapView.addLayer("sim-prev-hueco-line", {"type": "line", "source": "sim-prev-hueco"})
+            mapView.setPaintProperty("sim-prev-hueco-line", "line-color",   "#FF5252")
+            mapView.setPaintProperty("sim-prev-hueco-line", "line-width",   5)
+            mapView.setPaintProperty("sim-prev-hueco-line", "line-opacity", 0.95)
+            // D3: el hueco se distingue por la FORMA, no sólo por el color.
+            // `line-dasharray` se multiplica por el ancho de línea: [2,2] con
+            // 5 px son tramos y claros de 10 px.
+            mapView.setPaintPropertyList("sim-prev-hueco-line", "line-dasharray", [2, 2])
+            mapView.setLayoutProperty("sim-prev-hueco-line", "line-cap",  "butt")
+            mapView.setLayoutProperty("sim-prev-hueco-line", "line-join", "bevel")
+            mapView.setLayoutProperty("sim-prev-hueco-line", "visibility", "none")
+
+            mapView.addSourcePoint("sim-prev-retenida", dummyPrev)
+            mapView.addLayer("sim-prev-retenida-dot", {"type": "circle", "source": "sim-prev-retenida"})
+            mapView.setPaintProperty("sim-prev-retenida-dot", "circle-radius", 7)
+            mapView.setPaintProperty("sim-prev-retenida-dot", "circle-color", "#FFC107")
+            mapView.setPaintProperty("sim-prev-retenida-dot", "circle-stroke-color", "white")
+            mapView.setPaintProperty("sim-prev-retenida-dot", "circle-stroke-width", 2)
+            mapView.setLayoutProperty("sim-prev-retenida-dot", "visibility", "none")
+
+            prevCapasCreadas = true
+        }
+
         function initLayers() {
             if (_layersInit) return
             _layersInit = true
@@ -4981,51 +5048,9 @@ ApplicationWindow {
             }
 
             // ── Previsualización de un Fichero (3.3) ────────────────────
-            // Tres capas PROPIAS, encima de la ruta de navegación (se crean
-            // después de `nav-route-leg-*`) y debajo del punto GPS. No son la
-            // ruta: no se toca ni una `nav-route-*` ni su visibilidad, así que
-            // la navegación no se entera de que hay una previsualización.
-            //   sim-prev-fix       trazo con fix (cian)
-            //   sim-prev-hueco     desplazamiento del hueco (rojo discontinuo, D3)
-            //   sim-prev-retenida  posición retenida durante el hueco (ámbar, D3)
-            // Nacen vacías e invisibles como las demás (dos puntos en el origen
-            // y `visibility:none`, que es la forma del repo: no hay
-            // `removeSource`/`removeLayer` ni los queremos). Con la puerta de
-            // depuración apagada no hay geometría, ni cartón, ni temporizador:
-            // estas capas existen igual que `radar-tramo-*` o `dbg-*`, pero
-            // vacías y sin coste.
-            var dummyPrev = QtPositioning.coordinate(0, 0)
-            mapView.addSourceLine("sim-prev-fix", [dummyPrev, dummyPrev])
-            mapView.addLayer("sim-prev-fix-line", {"type": "line", "source": "sim-prev-fix"})
-            mapView.setPaintProperty("sim-prev-fix-line", "line-color",   "#00E5FF")
-            mapView.setPaintProperty("sim-prev-fix-line", "line-width",   5)
-            mapView.setPaintProperty("sim-prev-fix-line", "line-opacity", 0.95)
-            mapView.setLayoutProperty("sim-prev-fix-line", "line-cap",  "round")
-            mapView.setLayoutProperty("sim-prev-fix-line", "line-join", "round")
-            mapView.setLayoutProperty("sim-prev-fix-line", "visibility", "none")
-
-            mapView.addSourceLine("sim-prev-hueco", [dummyPrev, dummyPrev])
-            mapView.addLayer("sim-prev-hueco-line", {"type": "line", "source": "sim-prev-hueco"})
-            mapView.setPaintProperty("sim-prev-hueco-line", "line-color",   "#FF5252")
-            mapView.setPaintProperty("sim-prev-hueco-line", "line-width",   5)
-            mapView.setPaintProperty("sim-prev-hueco-line", "line-opacity", 0.95)
-            // D3: el hueco se distingue por la FORMA, no sólo por el color.
-            // `line-dasharray` se multiplica por el ancho de línea: [2,2] con
-            // 5 px son tramos y claros de 10 px. Es la única propiedad de este
-            // bloque que no usa ninguna otra capa del repo, así que se queda
-            // declarada como «hay que verla en pantalla» en el spec 3.3.
-            mapView.setPaintPropertyList("sim-prev-hueco-line", "line-dasharray", [2, 2])
-            mapView.setLayoutProperty("sim-prev-hueco-line", "line-cap",  "butt")
-            mapView.setLayoutProperty("sim-prev-hueco-line", "line-join", "bevel")
-            mapView.setLayoutProperty("sim-prev-hueco-line", "visibility", "none")
-
-            mapView.addSourcePoint("sim-prev-retenida", dummyPrev)
-            mapView.addLayer("sim-prev-retenida-dot", {"type": "circle", "source": "sim-prev-retenida"})
-            mapView.setPaintProperty("sim-prev-retenida-dot", "circle-radius", 7)
-            mapView.setPaintProperty("sim-prev-retenida-dot", "circle-color", "#FFC107")
-            mapView.setPaintProperty("sim-prev-retenida-dot", "circle-stroke-color", "white")
-            mapView.setPaintProperty("sim-prev-retenida-dot", "circle-stroke-width", 2)
-            mapView.setLayoutProperty("sim-prev-retenida-dot", "visibility", "none")
+            // Con flojedad: sólo se re-crean si una previsualización anterior
+            // ya las había pedido (con el estilo nuevo se fueron todas).
+            if (prevCapasPedidas) prevCrearCapas()
 
             // Restaura ruta si había una activa
             if (root._navRoutes.length > 0) {
