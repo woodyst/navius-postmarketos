@@ -40,7 +40,12 @@ Item {
     readonly property int factor: (d.factor_x100 !== undefined) ? d.factor_x100 : 100
 
     Timer {
-        interval: 1000; running: root.visible && root.activo
+        // Corre mientras el cartón esté visible, SIN depender de `activo`:
+        // `activo` se lee de `d`, y `d` sólo se reevalúa con este contador —
+        // condicionarlo por `activo` era un callejón sin salida: sin lectura
+        // no hay activo, y sin activo no hay lectura (la píldora se quedaba
+        // en «sesión» con el feed sonando, medido en pantalla el 7/12).
+        interval: 1000; running: root.visible
         repeat: true; triggeredOnStart: true
         onTriggered: root.feedChangedTick++
     }
