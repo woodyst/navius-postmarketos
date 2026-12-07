@@ -20,6 +20,7 @@ qrc!(qml_resources,
         "qml/PrevFichero.js",
         "qml/PanelFicheroRecibido.qml",
         "qml/ControlesReproduccion.qml", // 3.4: misma trampa, misma solución
+        "qml/RegistroSesion.js",  // 3.5: el registro de sesiones locales (proponible con node)
         "qml/RouteRestoreDialog.qml",
         "qml/SatelliteView.qml",
         "qml/SpeedView.qml",

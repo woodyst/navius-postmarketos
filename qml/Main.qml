@@ -23,6 +23,7 @@ import "NavSettings.js" as NavSettings
 // 3.3: geometría de la previsualización de un Fichero (sin QML dentro, para
 // poder probarla en el ordenador: `tests/prev-fichero.sh`).
 import "PrevFichero.js" as PrevFichero
+import "RegistroSesion.js" as RegistroSesion
 
 ApplicationWindow {
     id: root
@@ -271,7 +272,62 @@ ApplicationWindow {
     // (`cerrar()` del Reproductor), vacía la cola como un corte del canal y
     // limpia el resumen. Es la vía sin GUI para parar una reproducción, y la
     // misma que se usa al cerrar la puerta de depuración.
+    // ── 3.5: registro de sesiones locales (registro.jsonl) ─────────────────
+    // Append-only, una línea JSON por evento (arranque / fin), casadas por
+    // `session_id`. Se escribe en QML (el orquestador): el feed no sabe de
+    // sesiones y el registro no lleva hilos ni sockets. El arranque se anota
+    // EN CUANDO nace —al terminar es cuando la sesión se pierde más—.
+    readonly property string _registroPath: dataDirPath + "/ficheros_sim/registro.jsonl"
+    property string _registroSessionId: ""
+    property bool   _registroCerrado: true
+
+    function _registrar(evento, datos) {
+        var linea = RegistroSesion.construir(evento, datos)
+        if (linea.length === 0) return
+        try {
+            // Síncrono a propósito: el fichero son kilobytes y la sesión es
+            // secuencial —un PUT asíncrono dejaría dos arranques que se pisan.
+            var xhr = new XMLHttpRequest()
+            xhr.open("GET", root._registroPath, false)
+            xhr.send()
+            var previo = (xhr.status === 200 || xhr.status === 0) ? xhr.responseText : ""
+            var xhr2 = new XMLHttpRequest()
+            xhr2.open("PUT", root._registroPath, false)
+            xhr2.send((previo.length > 0 ? previo + "\n" : "") + linea + "\n")
+        } catch (e) {
+            console.warn("[registro] no se pudo escribir " + evento + ":", e)
+        }
+    }
+
+    function _registrarArranque(resumen, ruta, desdeFichero) {
+        root._registroSessionId = RegistroSesion.nuevo_id()
+        root._registroCerrado = false
+        root._registrar("arranque", {
+            session_id: root._registroSessionId,
+            fichero: ruta.replace(/^.*\//, ""),
+            version: (resumen && resumen.version !== undefined) ? resumen.version : "",
+            n_ticks: (resumen && resumen.ticks_entregables !== undefined) ? resumen.ticks_entregables : 0,
+            modo: "local",
+            origen: desdeFichero ? "ficheros-sim" : "debug"
+        })
+    }
+
+    function _registrarCierre(motivo) {
+        if (root._registroCerrado || root._registroSessionId.length === 0) return
+        var entregados = -1
+        try { entregados = JSON.parse(simFeed.estado()).entregados } catch (e) { /* -1 */ }
+        root._registrar("fin", {
+            session_id: root._registroSessionId,
+            entregados: entregados,
+            motivo: motivo || ""
+        })
+        root._registroCerrado = true
+    }
+
     function _reproduceParar(motivo) {
+        // El cierre se anota ANTES de vaciar la cola: el contador de
+        // entregados vive en el feed y `_reproduceParar` lo pone a cero.
+        root._registrarCierre(motivo)
         if (reproductorGps.item !== null)
             reproductorGps.item.cerrar()
         if (root._reproduceFicheroActivo) {
@@ -357,6 +413,7 @@ ApplicationWindow {
         simFeed.iniciar()
         root._reproduceResumen = resRep
         root._reproduceFicheroActivo = true
+        root._registrarArranque(resRep, rutaRep, desdeFichero)
         root._reproduceAviso = ""
         return true
     }
@@ -11443,6 +11500,14 @@ ApplicationWindow {
     Timer {
         interval: 2000; repeat: true; running: appSettings.debugMode
         onTriggered: {
+            // 3.5: si la sesión murió sola (todos los ticks entregados), su
+            // cierre también se anota —el proceso no avisa de nada—.
+            if (root._reproduceFicheroActivo && !root._registroCerrado) {
+                try {
+                    if (JSON.parse(simFeed.estado()).pausado_por_cola)
+                        root._registrarCierre("terminada")
+                } catch (e) { /* el feed ilegible no cierra nada */ }
+            }
             if (Date.now() - root._ackCmdMs < 4000) return
             root._writeAck("auto")
         }
