@@ -41,6 +41,7 @@
 
 use cpp::cpp;
 use qmetaobject::*;
+use rd_core::enlace::canal::streaming::{replanificar, Punto};
 use std::ffi::c_void;
 
 // ---------------------------------------------------------------------------
@@ -201,7 +202,21 @@ enum Carga {
     Reanclar,
 }
 
-#[derive(Default)]
+impl Default for ColaTicks {
+    fn default() -> Self {
+        Self {
+            ticks: Vec::new(),
+            cursor: 0,
+            activo: false,
+            pausado: false,
+            t_ancla_ms: 0,
+            remanente_ms: 0,
+            entregados: 0,
+            factor_x100: 100,
+        }
+    }
+}
+
 struct ColaTicks {
     ticks: Vec<Tick>,
     cursor: usize,
@@ -217,6 +232,9 @@ struct ColaTicks {
     // feed es el único que sabe qué salió de verdad por el puerto. Se pone a
     // cero al cargar un plan y al iniciarlo, que es cuando el receptor re-ancla.
     entregados: usize,
+    /// 3.4: ritmo con el que se está entregando el plan actual (centécimas).
+    /// El plan nace a 1× y `velocidad` lo cambia; `estado` lo enseña.
+    factor_x100: u32,
 }
 
 impl ColaTicks {
@@ -238,6 +256,7 @@ impl ColaTicks {
 
     fn cargar(&mut self, mut ticks: Vec<Tick>, ahora: i64) {
         ticks.sort_by_key(|t| t.t_ms);
+        self.factor_x100 = 100;
         self.ticks = ticks;
         self.cursor = 0;
         self.remanente_ms = 0;
@@ -259,6 +278,7 @@ impl ColaTicks {
     }
 
     fn iniciar(&mut self, ahora: i64) {
+        self.factor_x100 = 100;
         self.cursor = 0;
         self.activo = true;
         self.pausado = false;
@@ -320,7 +340,89 @@ impl ColaTicks {
         self.t_ancla_ms = ahora;
     }
 
+    /// 3.4 (`velocidad`): reescala los pendientes alrededor del tick en curso
+    /// (el que sale a continuación) y la velocidad declarada, con el mecanismo
+    /// puro de `rd-core` —el mismo que usa el emisor para el `speed` remoto—
+    /// para que no haya dos interpretaciones del ritmo (FR-21). Lo ya
+    /// entregado no se toca. Devuelve el factor aplicado o el motivo.
+    fn velocidad(&mut self, factor_x100: u32) -> Result<(), String> {
+        let base = match self.ticks.get(self.cursor) {
+            Some(t) => t.t_ms,
+            // Sin pendientes no hay nada que reescalar; el factor queda
+            // registrado para el próximo plan (el desplegable lo enseña).
+            None => return Ok(()),
+        };
+        let pendientes: Vec<Punto> = self.ticks[self.cursor..]
+            .iter()
+            .map(|t| Punto { t_ms: t.t_ms, kmh: t.kmh })
+            .collect();
+        let nuevos = replanificar(&pendientes, factor_x100, base)?;
+        for (t, p) in self.ticks[self.cursor..].iter_mut().zip(nuevos) {
+            t.t_ms = p.t_ms;
+            t.kmh = p.kmh;
+        }
+        self.factor_x100 = factor_x100;
+        Ok(())
+    }
+
+    /// 3.4 (`saltar_a`): lleva el cursor al primer tick con `t_ms >= objetivo`
+    /// y re-ancla para que salga ya. Sin rollback de estado (FR-21): lo
+    /// entregado sigue entregado y el último fix se queda en pie. Si el
+    /// objetivo pasa del final, no se toca nada y se dice.
+    fn saltar_a(&mut self, objetivo_ms: i64, ahora: i64) -> Result<(), String> {
+        if !self.activo {
+            return Err("sin emisión en curso".into());
+        }
+        let idx = self.ticks[self.cursor..]
+            .iter()
+            .position(|t| t.t_ms >= objetivo_ms)
+            .map(|i| self.cursor + i);
+        match idx {
+            Some(i) => {
+                self.cursor = i;
+                self.t_ancla_ms = ahora - self.ticks[i].t_ms;
+                self.remanente_ms = 0;
+                self.pausado = false;
+                Ok(())
+            }
+            None => Err("el objetivo pasa del final del plan".into()),
+        }
+    }
+
+    /// Re-ancla para que el tick en curso (el que va a salir) se entregue ya.
+    fn t_ancla_para_cursor(&mut self, ahora: i64) {
+        if let Some(t) = self.ticks.get(self.cursor) {
+            self.t_ancla_ms = ahora - t.t_ms;
+            self.remanente_ms = 0;
+            self.pausado = false;
+        }
+    }
+
+    /// 3.4: salta al tick siguiente (el que se salta NO se entrega) y lo
+    /// re-ancla. Error si ya no hay nada delante.
+    fn avanzar(&mut self, ahora: i64) -> Result<(), String> {
+        if self.cursor + 1 >= self.ticks.len() {
+            return Err("ya está en el final del plan".into());
+        }
+        self.cursor += 1;
+        self.t_ancla_para_cursor(ahora);
+        Ok(())
+    }
+
+    /// 3.4: vuelve al tick anterior y lo re-ancla. Sin rollback de estado
+    /// (FR-21): la cuenta y el último fix se quedan; sólo se re-entrega el
+    /// punto anterior. Error si ya estamos en el principio.
+    fn retroceder(&mut self, ahora: i64) -> Result<(), String> {
+        if self.cursor == 0 {
+            return Err("ya está en el principio del plan".into());
+        }
+        self.cursor -= 1;
+        self.t_ancla_para_cursor(ahora);
+        Ok(())
+    }
+
     fn detener(&mut self) {
+        self.factor_x100 = 100;
         self.activo = false;
         self.pausado = false;
         self.ticks.clear();
@@ -474,6 +576,75 @@ pub struct SimGpsFeed {
         self.vaciar_con(ahora);
     }),
 
+    /// 3.4: velocidad de reproducción local ({1, 1,5, 2} en centécimas).
+    /// Vacío = aplicada; con texto, el motivo. Misma puerta que `vaciar_pendientes`:
+    /// si cae dentro de una entrega, se dice «ocupado» y no se toca nada.
+    pub velocidad: qt_method!(fn velocidad(&mut self, factor_x100: i32) -> QString {
+        if self.bombeando { return QString::from("ocupado: dentro de una entrega"); }
+        let factor = factor_x100 as u32;
+        if !matches!(factor, 100 | 150 | 200) {
+            return QString::from("factor fuera de {1, 1,5, 2}");
+        }
+        let mut error = None;
+        if self.cola.velocidad(factor).is_err() {
+            error = Some("el plan no se pudo reescalar");
+        }
+        let ahora = reloj_ms();
+        self.sincronizar_estado();
+        self.reprogramar(ahora);
+        match error {
+            Some(e) => QString::from(e),
+            None => QString::from(""),
+        }
+    }),
+
+    /// 3.4: saltar a un instante del plan (el desplegable de «ir a un punto»).
+    /// Vacío = aplicado. Sin rollback: lo entregado no vuelve atrás.
+    pub saltar_a: qt_method!(fn saltar_a(&mut self, t_ms: i64) -> QString {
+        if self.bombeando { return QString::from("ocupado: dentro de una entrega"); }
+        let ahora = reloj_ms();
+        let r = self.cola.saltar_a(t_ms, ahora);
+        self.sincronizar_estado();
+        match r {
+            Ok(()) => { self.bombear_con(ahora); QString::from("") }
+            Err(e) => QString::from(e.as_str()),
+        }
+    }),
+
+    /// 3.4: «avanzar» — salta al tick siguiente del plan y lo re-ancla para
+    /// que salga ya. El tick que se salta NO se entrega (ese es el gesto).
+    /// Vacío = aplicado.
+    pub avanzar: qt_method!(fn avanzar(&mut self) -> QString {
+        if self.bombeando { return QString::from("ocupado: dentro de una entrega"); }
+        let ahora = reloj_ms();
+        let r = self.cola.avanzar(ahora);
+        if r.is_ok() {
+            self.sincronizar_estado();
+            self.bombear_con(ahora);
+        }
+        match r {
+            Ok(()) => QString::from(""),
+            Err(e) => QString::from(e.as_str()),
+        }
+    }),
+
+    /// 3.4: «retroceder» — vuelve al tick anterior al del reloj en curso y lo
+    /// re-ancla. Sin rollback de estado (FR-21): la cuenta de entregados y el
+    /// último fix se quedan como están; sólo se re-entrega el punto anterior.
+    pub retroceder: qt_method!(fn retroceder(&mut self) -> QString {
+        if self.bombeando { return QString::from("ocupado: dentro de una entrega"); }
+        let ahora = reloj_ms();
+        let r = self.cola.retroceder(ahora);
+        if r.is_ok() {
+            self.sincronizar_estado();
+            self.bombear_con(ahora);
+        }
+        match r {
+            Ok(()) => QString::from(""),
+            Err(e) => QString::from(e.as_str()),
+        }
+    }),
+
     /// Envoltorio para QML de la parsera pura de `source_set` (historia 2.2):
     /// devuelve "sim"/"hardware" si el valor es válido y cadena vacía si no. Es
     /// una función sin estado: ni toca la cola ni marca ni desmarca nada — la
@@ -498,16 +669,24 @@ pub struct SimGpsFeed {
         }
         let ahora = reloj_ms();
         let siguiente = self.cola.plazo_actual().map(|p| (p - ahora).max(0)).unwrap_or(-1);
+        // 3.4: `factor_x100` y `n` (el tick en curso) los necesitan los
+        // controles locales para pintar el estado de una línea. Se añaden al
+        // final: quien ya leía este JSON (ack del humo, `sim_canal`) no lo
+        // rompe —es un objeto, no una posición—, y el formato sigue siendo el
+        // mismo contrato: un objeto con las mismas claves de siempre.
         let s = format!(
             "{{\"activo\":{},\"pausado\":{},\"pausado_por_cola\":{},\
-             \"ticks\":{},\"pendientes\":{},\"siguiente_en_ms\":{},\"entregados\":{}}}",
+             \"ticks\":{},\"pendientes\":{},\"siguiente_en_ms\":{},\"entregados\":{},\
+             \"factor_x100\":{},\"n\":{}}}",
             self.cola.activo,
             self.cola.pausado,
             self.cola.pausado_por_cola(),
             self.cola.ticks.len(),
             self.cola.pendientes(),
             siguiente,
-            self.cola.entregados
+            self.cola.entregados,
+            self.cola.factor_x100,
+            (self.cola.cursor + 1).min(self.cola.ticks.len())
         );
         QString::from(s)
     }),
@@ -1143,6 +1322,108 @@ mod pruebas {
         assert_eq!(d[0].lat, 3.0);
         assert_eq!(c.pendientes(), 0);
         assert!(c.pausado_por_cola());
+    }
+
+    // ── 3.4: velocidad y salto por la cola ───────────────────────────────
+
+    fn tick_kmh(t_ms: i64, lat: f64, kmh: f64) -> Tick {
+        Tick { t_ms, lat, lon: 0.0, kmh, acc: 5.0, has_fix: true }
+    }
+
+    /// `velocidad` reescala los pendientes alrededor del tick en curso y
+    /// también la velocidad declarada (FR-21). Lo entregado no se toca.
+    #[test]
+    fn velocidad_reescala_lo_pendiente_y_la_velocidad() {
+        let mut c = ColaTicks::default();
+        c.cargar(vec![
+            tick_kmh(0, 1.0, 30.0),
+            tick_kmh(1000, 2.0, 36.0),
+            tick_kmh(2000, 3.0, 42.0),
+        ], 0);
+        c.iniciar(0);
+        assert_eq!(c.bombear(1000).len(), 2, "salen el 0 y el 1");
+        c.velocidad(200).unwrap();
+        assert_eq!(c.factor_x100, 200);
+        // La base es el tick en curso (el de 2000, el único pendiente): se
+        // reescala a su alrededor y queda en su sitio; lo que cambia es la
+        // velocidad declarada. Sale a su plazo (ancla 0 + 2000).
+        let salida = c.bombear(2000);
+        assert_eq!(salida.len(), 1);
+        assert!((salida[0].kmh - 84.0).abs() < 1e-9, "la velocidad declarada se dobla");
+    }
+
+    /// Factores inventados: la cola no se toca y se dice por qué.
+    #[test]
+    fn velocidad_rechaza_lo_que_no_existe() {
+        let mut c = ColaTicks::default();
+        c.cargar(vec![tick(0, 1.0), tick(1000, 2.0)], 0);
+        c.iniciar(0);
+        assert!(c.velocidad(175).is_err());
+        assert!(c.velocidad(0).is_err());
+        assert_eq!(c.factor_x100, 100, "el factor no cambió");
+        assert_eq!(c.ticks[1].t_ms, 1000, "el plan no se tocó");
+    }
+
+    /// `saltar_a` lleva el cursor al tick objetivo y lo re-ancla para que
+    /// salga ya; la cuenta de entregados sigue (sin rollback de la cuenta).
+    #[test]
+    fn saltar_a_reancla_y_sigue_contando() {
+        let mut c = ColaTicks::default();
+        c.cargar(vec![
+            tick(0, 1.0), tick(1000, 2.0), tick(2000, 3.0), tick(3000, 4.0),
+        ], 0);
+        c.iniciar(0);
+        assert_eq!(c.bombear(1000).len(), 2);
+        c.saltar_a(2500, 5000).unwrap();
+        assert_eq!(c.entregados, 2, "lo entregado no vuelve atrás");
+        // El objetivo cae en el tick de 3000, re-anclado para salir ya.
+        let salida = c.bombear(5000);
+        assert_eq!(salida.len(), 1);
+        assert_eq!(salida[0].lat, 4.0);
+        assert_eq!(c.pendientes(), 0);
+    }
+
+    /// «avanzar» se salta el tick en curso y «retroceder» lo rehace, sin
+    /// rollback de la cuenta (FR-21).
+    #[test]
+    fn avanzar_y_retroceder_mueven_el_cursor_sin_rollback() {
+        let mut c = ColaTicks::default();
+        c.cargar(vec![tick(0, 1.0), tick(1000, 2.0), tick(2000, 3.0)], 0);
+        c.iniciar(0);
+        assert_eq!(c.bombear(0).len(), 1, "sale el tick 0");
+        assert_eq!(c.cursor, 1, "el cursor señala ahora el tick de 1000");
+        c.avanzar(1000).unwrap();
+        assert_eq!(c.cursor, 2, "avanzar se salta el de 1000 y señala el de 2000");
+        assert_eq!(c.entregados, 1, "la cuenta no se toca");
+        let salida = c.bombear(1000);
+        assert_eq!(salida.len(), 1, "re-anclado, el de 2000 sale ya");
+        assert_eq!(salida[0].lat, 3.0);
+        // Tras entregar el de 2000, el cursor señala el final; «retroceder»
+        // vuelve un tick: el de 2000 se re-entrega (la cuenta sigue sumando,
+        // que es lo que FR-21 llama «sin rollback»).
+        c.retroceder(1000).unwrap();
+        assert_eq!(c.cursor, 2, "vuelve un tick atrás");
+        let salida = c.bombear(1000);
+        assert_eq!(salida.len(), 1, "se re-entrega el punto anterior");
+        assert_eq!(salida[0].lat, 3.0);
+        assert_eq!(c.entregados, 3, "retroceder vuelve a contar lo que re-entrega");
+    }
+
+    /// Un objetivo que pasa del final no mueve nada.
+    #[test]
+    fn saltar_a_fuera_de_plan_no_toca_nada() {
+        let mut c = ColaTicks::default();
+        c.cargar(vec![tick(0, 1.0), tick(1000, 2.0)], 0);
+        c.iniciar(0);
+        assert!(c.saltar_a(9999, 0).is_err());
+        assert_eq!(c.cursor, 0);
+    }
+
+    /// Sin emisión en curso, saltar se rechaza (no hay plan que re-anclar).
+    #[test]
+    fn saltar_a_sin_emision_se_rechaza() {
+        let mut c = ColaTicks::default();
+        assert!(c.saltar_a(0, 0).is_err());
     }
 
     /// 2.6 (`speed`, `seek`): se tira lo pendiente, no lo entregado. El plan sigue

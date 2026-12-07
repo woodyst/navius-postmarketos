@@ -197,6 +197,11 @@ ApplicationWindow {
     // mezcla. El fichero lo dice esta bandera; el canal, su sesión (escuchar no
     // es emitir: la escucha vive mientras la puerta está abierta).
     property bool _reproduceFicheroActivo: false
+    // 3.4: los controles locales de reproducción. Ocultos por defecto (no
+    // interfieren con la navegación); el doble toque largo en el mapa los
+    // recupera, y `ctl mostrar|ocultar` es la vía sin GUI del humo.
+    property bool _controlesReproVisibles: false
+    property int  _holdRepro: 0
     // Resumen del último Fichero abierto, para el ack de Debug del humo.
     property var _reproduceResumen: null
     // Último rechazo o aviso del Reproductor. Viaja en el ack porque el ack se
@@ -5324,6 +5329,19 @@ ApplicationWindow {
                 root._pinLon = geocoordinate.longitude
                 root._pinVisible = true
                 alertCanvas.requestPaint()
+            }
+            onPressAndHold: {
+                // 3.4 (D1): dos toques largos seguidos (< 700 ms) muestran u
+                // ocultan los controles de reproducción. El pin del primer
+                // toque se queda puesto: es el gesto del mapa y no se le
+                // quita; lo que cambia es que el segundo cuenta como gesto.
+                root._holdRepro++
+                holdReproTimer.restart()
+                if (root._holdRepro >= 2) {
+                    root._holdRepro = 0
+                    if (root._reproduceFicheroActivo)
+                        root._controlesReproVisibles = !root._controlesReproVisibles
+                }
             }
         }
     }
@@ -11430,6 +11448,12 @@ ApplicationWindow {
         }
     }
 
+    Timer {
+        id: holdReproTimer
+        interval: 700
+        onTriggered: root._holdRepro = 0
+    }
+
     function _execCmd(cmd) {
         if      (cmd === "2d")       {
             if (root._navActive) appSettings.navMapMode = "2d"; else appSettings.mapMode = "2d"
@@ -11535,6 +11559,29 @@ ApplicationWindow {
             // Sesión bloqueada por entorno «sin simulador»: no se aplica; el
             // ack lleva la fuente actual (`src=`), que sigue siendo la del
             // dispositivo (`aplicarFuenteGpsSimReal` sale sin tocar nada).
+        }
+        else if (/^ctl(\s|$)/i.test(cmd)) {
+            // 3.4: los controles locales por el puerto de Debug (la vía sin
+            // GUI del humo). Las mismas puertas que los botones: el feed es
+            // el único que mueve la cola.
+            var resto = cmd.replace(/^ctl\s*/i, "").trim()
+            var errCtl = ""
+            if      (resto === "mostrar")   { root._controlesReproVisibles = true }
+            else if (resto === "ocultar")   { root._controlesReproVisibles = false }
+            else if (resto === "pausar")    { simFeed.pausar() }
+            else if (resto === "reanudar")  { simFeed.reanudar() }
+            else if (resto === "avanzar")   { errCtl = simFeed.avanzar() }
+            else if (resto === "retroceder"){ errCtl = simFeed.retroceder() }
+            else if (/^velocidad\s+\d+$/.test(resto)) {
+                errCtl = simFeed.velocidad(parseInt(resto.split(/\s+/)[1], 10))
+            }
+            else if (/^saltar\s+-?\d+$/.test(resto)) {
+                errCtl = simFeed.saltar_a(parseInt(resto.split(/\s+/)[1], 10))
+            }
+            else if (resto === "estado")    { errCtl = "" }   // el ack ya lleva feed=
+            else if (resto.length === 0)    { errCtl = "falta la acción" }
+            else                            { errCtl = "acción desconocida: " + resto }
+            root._ackNota = "ctl " + resto + (errCtl.length > 0 ? ": " + errCtl : ": aplicada")
         }
         else if (/^reproduce(\s|$)/i.test(cmd)) {
             // 3.1: reproducir un Fichero del disco sin diseñador ni red. Es la
@@ -11974,6 +12021,25 @@ ApplicationWindow {
         onIniciar:   root._decidirFichero(root._panelFichero, "iniciar")
         onDescartar: root._decidirFichero(root._panelFichero, "descartar")
         onAhoraNo:   root._decidirFichero(root._panelFichero, "ahora_no")
+    }
+
+    // 3.4: controles locales de reproducción (píldora + barra). Sólo tienen
+    // sentido con una sesión local en curso; `detener` es la puerta que
+    // devuelve el control al hardware (D5): suelta el Fichero, detiene el
+    // feed e invalida el fix.
+    ControlesReproduccion {
+        id: controlesRepro
+        anchors.fill: parent
+        z: 27
+        visible: root._reproduceFicheroActivo && root._controlesReproVisibles
+        feed:    simFeed
+        resumen: root._reproduceResumen
+        onDetener: {
+            simFeed.detener()
+            root._reproduceParar("detener desde controles locales")
+            root._controlesReproVisibles = false
+        }
+        onOcultar: root._controlesReproVisibles = false
     }
 
     ServerFallbackDialog {
