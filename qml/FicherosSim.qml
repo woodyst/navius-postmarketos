@@ -374,8 +374,20 @@ Item {
                     Button {
                         text: i18n.tr("Reproducir")
                         height: Math.max(lista.diana, implicitHeight)
-                        color: lista.colorAcento
-                        colorText: "white"
+                        // `colorText` no existe en este motor (la build lo
+                        // rechaza al cargar: «non-existent property»); el
+                        // contenido se pinta como en ControlesReproduccion.
+                        contentItem: Text {
+                            text: parent.text
+                            color: "white"
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            font.pixelSize: ts(1.5)
+                        }
+                        background: Rectangle {
+                            color: lista.colorAcento
+                            radius: units.gu(0.6)
+                        }
                         onClicked: lista.reproducirBD(modelData.id)
                     }
                 }
