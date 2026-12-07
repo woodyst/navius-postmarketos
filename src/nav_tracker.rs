@@ -11,7 +11,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 fn home_dir() -> String {
     std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string())
 }
-fn tracks_db() -> &'static str {
+pub(crate) fn tracks_db() -> &'static str {
     static C: OnceLock<String> = OnceLock::new();
     C.get_or_init(|| format!("{}/.local/share/navius/gps_tracks.db", home_dir())).as_str()
 }

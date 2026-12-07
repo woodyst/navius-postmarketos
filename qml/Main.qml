@@ -272,6 +272,58 @@ ApplicationWindow {
     // (`cerrar()` del Reproductor), vacía la cola como un corte del canal y
     // limpia el resumen. Es la vía sin GUI para parar una reproducción, y la
     // misma que se usa al cerrar la puerta de depuración.
+    // 3.6 (D3): reproducir una traza real de la BD del tracker. La misma
+    // puerta que `_reproduceRuta` (un solo productor, regla de hierro) pero
+    // con `abrir_bd` en vez de `abrir`: el Reproductor re-consulta la BD y
+    // la tanda sale con la precisión declarada (5 m) y los saltos sin
+    // rellenar, que es lo que pide la traza real.
+    function _reproduceBD(trackId) {
+        root._reproduceAviso = ""
+        if (!trackId || trackId.length === 0) {
+            root._reproduceAviso = "falta el id de la traza (trazas lista las que hay)"
+            return false
+        }
+        if (!root.simGpsRealActivo) {
+            root._reproduceAviso = "la puerta de depuración está apagada (source_set sim)"
+            return false
+        }
+        if (root._canalOcupaLaCola()) {
+            root._reproduceAviso = "la cola está ocupada por el canal"
+            return false
+        }
+        if (reproductorGps.item === null) {
+            root._reproduceAviso = "el reproductor no está disponible"
+            return false
+        }
+        var crudo = reproductorGps.item.abrir_bd(trackId)
+        var res = null
+        try { res = JSON.parse(crudo) } catch (e) { res = null }
+        if (res === null || res.ok !== true) {
+            root._reproduceAviso = (res && res.error) ? (res.error + " · " + res.que_hacer)
+                                                       : "respuesta ilegible del reproductor: " + crudo
+            console.warn("[reproduce_bd] " + root._reproduceAviso)
+            return false
+        }
+        var tanda = reproductorGps.item.ticks_json(0, res.ticks_entregables)
+        if (tanda.charAt(0) !== "[") {
+            root._reproduceAviso = "la traza no dio tanda: " + tanda
+            console.warn("[reproduce_bd] " + root._reproduceAviso)
+            return false
+        }
+        var err = simFeed.cargar_ticks(tanda)
+        if (err.length > 0) {
+            root._reproduceAviso = "el feed rechazó la tanda: " + err
+            console.warn("[reproduce_bd] " + root._reproduceAviso)
+            return false
+        }
+        simFeed.iniciar()
+        root._reproduceResumen = res
+        root._reproduceFicheroActivo = true
+        root._registrarArranqueBD(res, trackId)
+        root._reproduceAviso = ""
+        return true
+    }
+
     // ── 3.5: registro de sesiones locales (registro.jsonl) ─────────────────
     // Append-only, una línea JSON por evento (arranque / fin), casadas por
     // `session_id`. Se escribe en QML (el orquestador): el feed no sabe de
@@ -301,6 +353,19 @@ ApplicationWindow {
         } catch (e) {
             console.warn("[registro] no se pudo escribir " + evento + ":", e)
         }
+    }
+
+    function _registrarArranqueBD(resumen, trackId) {
+        root._registroSessionId = RegistroSesion.nuevo_id()
+        root._registroCerrado = false
+        root._registrar("arranque", {
+            session_id: root._registroSessionId,
+            fichero: "bd:" + trackId,
+            version: (resumen && resumen.version !== undefined) ? resumen.version : "",
+            n_ticks: (resumen && resumen.ticks_entregables !== undefined) ? resumen.ticks_entregables : 0,
+            modo: "local",
+            origen: "bd"
+        })
     }
 
     function _registrarArranque(resumen, ruta, desdeFichero) {
@@ -9839,6 +9904,7 @@ ApplicationWindow {
         anchors.fill: parent; visible: false; z: 300
         cfg:             appSettings
         canalRef:        canal
+        reproductorRef:  reproductorGps.item
         simGpsRealBloqueado: root.simGpsRealBloqueado
         simGpsRealActivo: root.simGpsRealActivo
         ficheroRecibido: root._ficheroRecibido
@@ -9850,6 +9916,7 @@ ApplicationWindow {
         // 3.3: «Previsualizar» de la fila sube hasta aquí por la misma puerta
         // (el panel sólo reemite la señal; el estado y el mapa son de Main).
         onPrevisualizarFichero: function(nombre) { root._previsualizarFichero(nombre) }
+        onReproducirBD: function(id) { root._reproduceBD(id) }
         onSolicitarFuenteGpsSimReal: (activar) => {
             // UI y orden interna convergen aquí: almacén persistente + estado
             // de sesión por la única vía (D2). Con la sesión bloqueada por el
@@ -11628,6 +11695,27 @@ ApplicationWindow {
             // Sesión bloqueada por entorno «sin simulador»: no se aplica; el
             // ack lleva la fuente actual (`src=`), que sigue siendo la del
             // dispositivo (`aplicarFuenteGpsSimReal` sale sin tocar nada).
+        }
+        else if (/^trazas(\s|$)/i.test(cmd)) {
+            // 3.6: el listado de trazas grabadas por el puerto de Debug
+            // (la vía sin GUI de la tabla de FicherosSim).
+            var listaT = "[]"
+            if (reproductorGps.item !== null) listaT = reproductorGps.item.tracks_json()
+            root._ackNota = "trazas: " + listaT
+        }
+        else if (/^reproduce_bd(\s|$)/i.test(cmd)) {
+            var idBD = cmd.replace(/^reproduce_bd\s*/i, "").trim()
+            if (/^(parar|stop|detener)$/i.test(idBD)) {
+                root._reproduceParar("orden de Debug")
+                root._ackNota = "reproduce_bd parar: fich=- (traza soltada)"
+            } else if (root._reproduceBD(idBD)) {
+                var resBD = root._reproduceResumen
+                root._ackNota = "reproduce_bd " + idBD + " → " + resBD.n
+                               + " puntos crudos, " + resBD.huecos + " saltos sin rellenar, "
+                               + (resBD.avisos ? resBD.avisos.length : 0) + " avisos"
+            } else {
+                root._ackNota = "reproduce_bd: " + root._reproduceAviso
+            }
         }
         else if (/^ctl(\s|$)/i.test(cmd)) {
             // 3.4: los controles locales por el puerto de Debug (la vía sin

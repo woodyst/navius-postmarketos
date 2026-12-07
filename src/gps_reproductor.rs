@@ -34,6 +34,7 @@
 //! puerta de depuración el objeto ni siquiera se instancia (`Main.qml`), y
 //! este módulo no crea temporizadores: no tiene ninguno.
 
+use rusqlite::{params, Connection};
 use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 
@@ -181,6 +182,11 @@ const INTERVALO_POR_DEFECTO_MS: i64 = 1000;
 /// fichero mayor pide entrega por trozos (3.4) y hoy se rechaza diciéndolo, en
 /// vez de construir una tanda que el feed iba a tirar.
 const MAX_ENTREGABLES: usize = crate::sim_gps_feed::MAX_TICKS;
+
+/// 3.6 (D2): lo que una traza real NO graba se declara, no se inventa en
+/// silencio. La BD del tracker y el GPX que exporta no traen precisión: se
+/// entrega 5 m en todos los ticks y el cartón lo dice (aviso del Resumen).
+pub const ACC_DECLARADO_M: f64 = 5.0;
 /// Tope de bytes del Fichero: el tiempo de lectura no puede quedar sin acotar
 /// por un fichero de cientos de MB. Una hora a 1 Hz son ~1,2 MB; 64 MiB dan
 /// sitio de sobra para los 20.000 ticks del techo (a ~3 KB por trkpt).
@@ -274,6 +280,9 @@ pub struct Resumen {
     pub intervalo_nominal_ms: i64,
     /// Avisos de la degradación (lista de lo ignorado + huecos rellenados).
     pub avisos: Vec<String>,
+    /// 3.6: true cuando la fuente es una traza real (BD o GPX exportado)
+    /// abierta en modo crudo: sin sintéticos, sin relleno de huecos.
+    pub crudo: bool,
 }
 
 impl Resumen {
@@ -294,7 +303,7 @@ impl Resumen {
             "{{\"ok\":true,\"version\":\"{}\",\"n\":{},\"ticks_entregables\":{},\
              \"duracion_ms\":{},\"distancia_m\":{:.1},\"hora_inicio\":\"{}\",\
              \"hora_fin\":\"{}\",\"huecos\":{},\"ticks_sinteticos\":{},\"cadencia_hz\":{:.3},\
-             \"intervalo_nominal_ms\":{},\"avisos\":[{}]}}",
+             \"intervalo_nominal_ms\":{},\"crudo\":{},\"avisos\":[{}]}}",
             esc(&self.version),
             self.n,
             self.entregables,
@@ -310,6 +319,7 @@ impl Resumen {
                 0.0
             },
             self.intervalo_nominal_ms,
+            self.crudo,
             avisos.join(",")
         )
     }
@@ -406,6 +416,10 @@ enum Ctx {
     Trkpt,
     TrkptExt,
     Tiempo,
+    /// 3.6: `<speed>` estándar del GPX (m/s), el que exporta el tracker de
+    /// Navius. El contrato v1.0 usa `navius:speed@mps`; este es el de las
+    /// trazas reales y sólo se lee en modo crudo.
+    Velocidad,
     Ignorado,
 }
 
@@ -427,6 +441,7 @@ fn escanear<R: Read>(
     fuente: R,
     v: &mut dyn Visitante,
     avisos: &mut Avisos,
+    crudo: bool,
 ) -> Result<Cabecera, Rechazo> {
     let mut lector = NsReader::from_reader(BufReader::with_capacity(LECTURA_BYTES, fuente));
     {
@@ -489,7 +504,16 @@ fn escanear<R: Read>(
                 pila.push(ctx);
             }
             Event::Text(t) => {
-                if pila.last() == Some(&Ctx::Tiempo) {
+                if pila.last() == Some(&Ctx::Velocidad) {
+                    let texto = quick_xml::escape::unescape(t.as_ref())
+                        .map(|c| c.into_owned())
+                        .unwrap_or_else(|_| t.as_ref().to_string());
+                    if let Ok(v) = texto.trim().parse::<f64>() {
+                        if v.is_finite() && v >= 0.0 {
+                            en_curso.mps = Some(v);
+                        }
+                    }
+                } else if pila.last() == Some(&Ctx::Tiempo) {
                     let crudo = t.as_ref();
                     let limpio = quick_xml::escape::unescape(crudo)
                         .map(|c| c.into_owned())
@@ -521,7 +545,7 @@ fn escanear<R: Read>(
                     if indice > MAX_ENTREGABLES {
                         return Err(demasiado_grande(indice, indice, 0));
                     }
-                    let t = cerrar_trkpt(indice, &en_curso, t_prev, avisos)?;
+                    let t = cerrar_trkpt(indice, &en_curso, t_prev, avisos, crudo)?;
                     t_prev = Some(t.t_abs);
                     if !v.tick(t) {
                         // El visitante ya tiene lo que pedía (rango cubierto):
@@ -534,8 +558,11 @@ fn escanear<R: Read>(
                     // ritmo nominal del fichero sin una segunda pasada (D1).
                     v.cabecera(&cab);
                     // Rechazo temprano: sin versión no hay nada que reproducir
-                    // y no hace falta leer 1,2 MB para decirlo.
-                    exigir_version(&cab)?;
+                    // y no hace falta leer 1,2 MB para decirlo. En modo crudo
+                    // (3.6) la cabecera del contrato no existe: se salta.
+                    if !crudo {
+                        exigir_version(&cab)?;
+                    }
                 }
             }
             Event::Eof => break,
@@ -553,7 +580,9 @@ fn escanear<R: Read>(
             "está cortado a la mitad; cópialo otra vez entero",
         ));
     }
-    exigir_version(&cab)?;
+    if !crudo {
+        exigir_version(&cab)?;
+    }
     Ok(cab)
 }
 
@@ -580,6 +609,10 @@ fn contexto_estandar(
             Ctx::Trkpt
         }
         (Some(Ctx::Trkpt), "time") => Ctx::Tiempo,
+        // 3.6 (D4): el exportador del tracker escribe `<speed>` dentro de
+        // `<extensions>`; el GPX 1.1 estándar lo pone como hijo directo del
+        // trkpt. Las dos formas cuentan en modo crudo.
+        (Some(Ctx::Trkpt), "speed") | (Some(Ctx::TrkptExt), "speed") => Ctx::Velocidad,
         (Some(Ctx::Trkpt), "extensions") => Ctx::TrkptExt,
         _ => Ctx::Ignorado,
     })
@@ -844,6 +877,7 @@ fn cerrar_trkpt(
     k: &EnCurso,
     t_prev: Option<i64>,
     avisos: &mut Avisos,
+    crudo: bool,
 ) -> Result<TickLeido, Rechazo> {
     let Some(t_abs) = k.t_abs else {
         return Err(Rechazo::nuevo(
@@ -864,6 +898,16 @@ fn cerrar_trkpt(
     // no se inventa un fix válido.
     let ok = match k.ok {
         Some(ok) => ok,
+        None if crudo => {
+            // 3.6 (D4): una traza real no lleva `navius:fix`; se declara fix
+            // válido y se dice una vez (el aviso se deduplica por texto).
+            avisos.push(
+                "traza real sin navius:fix: se declara fix válido en todos los \
+                 puntos (una grabación se hizo conduciendo)"
+                    .to_string(),
+            );
+            true
+        }
         None if contrato::elemento(Sitio::TrkptExtensiones, "fix")
             .map(|e| contrato::exigido(e, true))
             .unwrap_or(false) =>
@@ -894,7 +938,7 @@ fn cerrar_trkpt(
         // (`rd_core::contrato`), no una lista escrita aquí: subir la versión o
         // cambiar una `Exigencia` en `core/src/contrato` cambia lo que el lector
         // rechaza, sin tocar este fichero.
-        let faltan = faltan_en_trkpt(k, ok);
+        let faltan = if crudo { Vec::new() } else { faltan_en_trkpt(k, ok) };
         if !faltan.is_empty() {
             return Err(Rechazo::nuevo(
                 format!(
@@ -905,8 +949,28 @@ fn cerrar_trkpt(
                  diseñador",
             ));
         }
+        if crudo && k.mps.is_none() {
+            // D4: un GPX de otro origen sin `<speed>` sale con 0 km/h
+            // declarado (no se inventa velocidad).
+            avisos.push(
+                "velocidad no grabada en la traza: se declara 0 km/h en los puntos \
+                 sin <speed>"
+                    .to_string(),
+            );
+        }
         let mps = k.mps.unwrap_or(0.0);
-        let a = k.acc.unwrap_or(0.0);
+        let a = match (k.acc, crudo) {
+            // 3.6 (D2): lo que la traza no grabó se declara con la constante
+            // y el aviso lo dice en el cartón. Dedupe por texto: una vez.
+            (None, true) => {
+                avisos.push(format!(
+                    "precisión no grabada en la traza: se declara {ACC_DECLARADO_M} m en \
+                     todos los ticks"
+                ));
+                ACC_DECLARADO_M
+            }
+            (_, _) => k.acc.unwrap_or(0.0),
+        };
         (mps * 3.6, a)
     } else {
         // Con ok="0": coordenada leída, velocidad 0 explícita y sin fix (AD-3).
@@ -984,6 +1048,9 @@ fn demasiado_grande(total: usize, n: usize, sinteticos: usize) -> Rechazo {
 #[derive(Default)]
 struct CuentaHuecos {
     nominal_ms: i64,
+    /// 3.6 (D5): en crudo se CUENTAN los saltos (el cartón los dice) pero no
+    /// se suma ningún sintético.
+    crudo: bool,
     indice: usize,
     t_prev: Option<i64>,
     huecos: usize,
@@ -1001,11 +1068,23 @@ impl CuentaHuecos {
         }
     }
 
+    fn con_nominal_crudo(nominal_ms: i64) -> Self {
+        CuentaHuecos {
+            nominal_ms,
+            crudo: true,
+            ..Default::default()
+        }
+    }
+
     fn observar(&mut self, t_abs: i64) {
         self.indice += 1;
         if let Some(p) = self.t_prev {
             if es_hueco(t_abs - p, self.nominal_ms) {
-                let (_, n) = relleno(p, t_abs, self.nominal_ms);
+                let (_, n) = if self.crudo {
+                    (p, 0)
+                } else {
+                    relleno(p, t_abs, self.nominal_ms)
+                };
                 self.huecos += 1;
                 self.sinteticos = self.sinteticos.saturating_add(n);
                 if self.detalle.len() < MAX_HUECOS_LISTADOS {
@@ -1129,6 +1208,9 @@ impl Visitante for HuecosV {
 // ---------------------------------------------------------------------------
 struct TandaV {
     nominal_ms: i64,
+    /// 3.6: en crudo los huecos NO se rellenan (D5): el feed espera el
+    /// siguiente `t_ms` real, que es lo que pasó de verdad.
+    crudo: bool,
     desde: usize,
     hasta: usize,
     /// Contador de la secuencia ENTREGADA (reales + sintéticos), que es sobre
@@ -1141,9 +1223,10 @@ struct TandaV {
 }
 
 impl TandaV {
-    fn nuevo(nominal_ms: i64, desde: usize, hasta: usize) -> Self {
+    fn nuevo(nominal_ms: i64, desde: usize, hasta: usize, crudo: bool) -> Self {
         TandaV {
             nominal_ms,
+            crudo,
             desde,
             hasta,
             entregados: 0,
@@ -1185,7 +1268,7 @@ impl Visitante for TandaV {
         // El hueco se declara antes del tick real que lo cierra: la última
         // coordenada conocida, velocidad 0 y sin fix.
         if let Some((tp, lat_p, lon_p)) = self.previo {
-            if es_hueco(t.t_abs - tp, self.nominal_ms) {
+            if !self.crudo && es_hueco(t.t_abs - tp, self.nominal_ms) {
                 let (inicio, n) = relleno(tp, t.t_abs, self.nominal_ms);
                 for k in 0..n {
                     let ts = inicio + (k as i64) * self.nominal_ms;
@@ -1208,6 +1291,16 @@ impl Visitante for TandaV {
 /// Un fallo de apertura o de contrato sale como [`Rechazo`]: nunca un pánico y
 /// nunca un `File` a medias.
 pub fn abrir_fichero(ruta: &str) -> Result<(File, Resumen), Rechazo> {
+    abrir_fichero_con(ruta, false)
+}
+
+/// 3.6: abre en modo crudo (D1/D4): sin sintéticos, sin exigir la cabecera
+/// del contrato, y declarando lo que la traza real no graba (D2).
+pub fn abrir_fichero_crudo(ruta: &str) -> Result<(File, Resumen), Rechazo> {
+    abrir_fichero_con(ruta, true)
+}
+
+fn abrir_fichero_con(ruta: &str, crudo: bool) -> Result<(File, Resumen), Rechazo> {
     let limpia = normalizar_ruta(ruta);
     let fichero = File::open(&limpia).map_err(|e| {
         Rechazo::nuevo(
@@ -1251,7 +1344,7 @@ pub fn abrir_fichero(ruta: &str) -> Result<(File, Resumen), Rechazo> {
     // Pasada 1: resumen y cabecera.
     rebobinar(&mut fichero)?;
     let mut v1 = ResumenV::default();
-    let cab = escanear(&fichero, &mut v1, &mut avisos)?;
+    let cab = escanear(&fichero, &mut v1, &mut avisos, crudo)?;
     let Some(primero) = v1.primero else {
         return Err(Rechazo::nuevo(
             "el fichero no tiene ningún punto",
@@ -1298,9 +1391,13 @@ pub fn abrir_fichero(ruta: &str) -> Result<(File, Resumen), Rechazo> {
     } else {
         rebobinar(&mut fichero)?;
         let mut v2 = HuecosV {
-            huecos: CuentaHuecos::con_nominal(nominal_ms),
+            huecos: if crudo {
+                CuentaHuecos::con_nominal_crudo(nominal_ms)
+            } else {
+                CuentaHuecos::con_nominal(nominal_ms)
+            },
         };
-        escanear(&fichero, &mut v2, &mut avisos)?;
+        escanear(&fichero, &mut v2, &mut avisos, crudo)?;
         v2.huecos
     };
     let entregables = v1.n.saturating_add(cuenta.sinteticos);
@@ -1308,14 +1405,27 @@ pub fn abrir_fichero(ruta: &str) -> Result<(File, Resumen), Rechazo> {
         return Err(demasiado_grande(entregables, v1.n, cuenta.sinteticos));
     }
     for (indice, tp, ts, n) in &cuenta.detalle {
-        avisos.push_hueco(format!(
-            "hueco relleno entre el trkpt {} ({}) y el {} ({}): {n} ticks ok=0 sintéticos al \
-             ritmo nominal de {nominal_ms} ms",
-            indice - 1,
-            tiempo::iso_utc(*tp),
-            indice,
-            tiempo::iso_utc(*ts)
-        ));
+        if crudo {
+            // D5: en crudo el hueco NO se rellena; se cuenta y se dice.
+            avisos.push_hueco(format!(
+                "salto sin rellenar entre el trkpt {} ({}) y el {} ({}): la traza real se \
+                 perdió ahí {} ms (modo crudo: no se inventa nada)",
+                indice - 1,
+                tiempo::iso_utc(*tp),
+                indice,
+                tiempo::iso_utc(*ts),
+                ts - tp
+            ));
+        } else {
+            avisos.push_hueco(format!(
+                "hueco relleno entre el trkpt {} ({}) y el {} ({}): {n} ticks ok=0 sintéticos \
+                 al ritmo nominal de {nominal_ms} ms",
+                indice - 1,
+                tiempo::iso_utc(*tp),
+                indice,
+                tiempo::iso_utc(*ts)
+            ));
+        }
     }
     if cuenta.huecos > MAX_HUECOS_LISTADOS {
         avisos.push_hueco(format!(
@@ -1341,8 +1451,265 @@ pub fn abrir_fichero(ruta: &str) -> Result<(File, Resumen), Rechazo> {
             huecos: cuenta.huecos,
             intervalo_nominal_ms: nominal_ms,
             avisos: avisos.terminar(),
+            crudo,
         },
     ))
+}
+
+// ---------------------------------------------------------------------------
+// 3.6 (D3): la traza real vive en `gps_tracks.db` (la graba el NavTracker).
+// Se lee con rusqlite (ya en el árbol) y se sirve re-consultando: la memoria
+// del Reproductor no depende del tamaño de la traza, igual que con el GPX.
+// ---------------------------------------------------------------------------
+
+/// Una traza de la BD ya contada y validada, lista para abrir.
+pub struct BdTraza {
+    pub track_id: String,
+    pub nombre: String,
+    pub n: usize,
+}
+
+/// Lista las trazas grabadas, más recientes primero. `[{"id":…,"nombre":…,/// "fecha":…,"puntos":…}]` o `[]`.
+pub fn tracks_json() -> String {
+    let Ok(conn) = Connection::open(crate::nav_tracker::tracks_db()) else {
+        return String::from("[]");
+    };
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT t.id, t.name, t.date_ts, t.point_count FROM tracks t \
+         ORDER BY t.date_ts DESC",
+    ) else {
+        return String::from("[]");
+    };
+    let mut salida = String::from("[");
+    let mut primero = true;
+    if let Ok(rows) = stmt.query_map([], |r| Ok((
+        r.get::<_, String>(0)?,
+        r.get::<_, String>(1)?,
+        r.get::<_, i64>(2)?,
+        r.get::<_, i64>(3)?,
+    ))) {
+        for (id, nombre, date_ts, puntos) in rows.flatten() {
+            if !primero {
+                salida.push(',');
+            }
+            primero = false;
+            salida.push_str(&format!(
+                "{{\"id\":\"{}\",\"nombre\":\"{}\",\"fecha\":\"{}\",\"puntos\":{}}}",
+                esc(&id),
+                esc(&nombre),
+                tiempo::iso_utc(date_ts.saturating_mul(1000)),
+                puntos.max(0)
+            ));
+        }
+    }
+    salida.push(']');
+    salida
+}
+
+/// Abre una traza de la BD y devuelve su resumen (el mismo JSON que el del
+/// fichero, con `crudo:true` y los avisos de lo declarado).
+pub fn abrir_bd(track_id: &str) -> Result<(BdTraza, Resumen), Rechazo> {
+    abrir_bd_en(crate::nav_tracker::tracks_db(), track_id)
+}
+
+/// Variante con ruta: la usan las pruebas con una BD temporal.
+pub fn abrir_bd_en(ruta_db: &str, track_id: &str) -> Result<(BdTraza, Resumen), Rechazo> {
+    let conn = Connection::open(ruta_db).map_err(|e| {
+        Rechazo::nuevo(
+            format!("no se pudo abrir la BD de trazas: {e}"),
+            "graba una traza primero: la BD se crea al empezar a grabar",
+        )
+    })?;
+    let (nombre, n): (String, i64) = conn
+        .query_row(
+            "SELECT name, point_count FROM tracks WHERE id=?1",
+            params![track_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .map_err(|_| {
+            Rechazo::nuevo(
+                format!("la traza «{track_id}» no está en la BD"),
+                "mira el listado con `trazas` y usa uno de esos ids",
+            )
+        })?;
+    let n = n.max(0) as usize;
+    if n == 0 {
+        return Err(Rechazo::nuevo(
+            format!("la traza «{nombre}» no tiene puntos"),
+            "graba una traza con movimiento: una grabación vacía no se reproduce",
+        ));
+    }
+    if n > MAX_ENTREGABLES {
+        return Err(demasiado_grande(n, n, 0));
+    }
+
+    // Pasada 1: agregados (la misma cuenta que el GPX: n, primero, último,
+    // distancia y ritmo nominal por moda de los deltas).
+    let mut v1 = ResumenV::default();
+    let mut stmt = conn
+        .prepare(
+            "SELECT lat, lon, spd_kmh, ts FROM track_points WHERE track_id=?1 ORDER BY seq",
+        )
+        .map_err(|e| {
+            Rechazo::nuevo(
+                format!("no se pudieron leer los puntos de la traza: {e}"),
+                "la BD puede estar dañada; graba una traza nueva",
+            )
+        })?;
+    let filas = stmt
+        .query_map(params![track_id], |r| Ok((
+            r.get::<_, f64>(0)?,
+            r.get::<_, f64>(1)?,
+            r.get::<_, f64>(2)?,
+            r.get::<_, i64>(3)?,
+        )))
+        .map_err(|e| {
+            Rechazo::nuevo(
+                format!("no se pudieron leer los puntos de la traza: {e}"),
+                "la BD puede estar dañada; graba una traza nueva",
+            )
+        })?;
+    let mut avisos = Avisos::default();
+    for (lat, lon, spd_kmh, ts) in filas.flatten() {
+        v1.tick(TickLeido {
+            t_abs: ts,
+            lat,
+            lon,
+            // La velocidad grabada es la que se entrega (D3): la traza real
+            // la trajo el GPS, no la cinemática del diseñador.
+            kmh: spd_kmh,
+            // D2: la BD no graba precisión; se declara y se dice.
+            acc: ACC_DECLARADO_M,
+            // Una grabación se hizo conduciendo: el tracker sólo guarda
+            // puntos con fix. Se declara (D4) y el aviso lo dice una vez.
+            has_fix: true,
+        });
+    }
+    avisos.push(format!(
+        "traza real «{}»: {} puntos de la BD del tracker",
+        nombre, n
+    ));
+    avisos.push(format!(
+        "precisión no grabada en la traza: se declara {ACC_DECLARADO_M} m en todos los ticks"
+    ));
+    avisos.push(
+        "traza real sin navius:fix: se declara fix válido en todos los puntos \
+         (una grabación se hizo conduciendo)"
+            .to_string(),
+    );
+
+    let nominal_ms = v1.moda().unwrap_or(INTERVALO_POR_DEFECTO_MS).max(1);
+    // Pasada 2: los saltos se CUENTAN, no se rellenan (D5).
+    let mut cuenta = CuentaHuecos::con_nominal_crudo(nominal_ms);
+    let mut stmt2 = conn
+        .prepare("SELECT ts FROM track_points WHERE track_id=?1 ORDER BY seq")
+        .map_err(|e| {
+            Rechazo::nuevo(
+                format!("no se pudieron releer los instantes de la traza: {e}"),
+                "la BD puede estar dañada; graba una traza nueva",
+            )
+        })?;
+    let ts_filas = stmt2
+        .query_map(params![track_id], |r| r.get::<_, i64>(0))
+        .map_err(|e| {
+            Rechazo::nuevo(
+                format!("no se pudieron releer los instantes de la traza: {e}"),
+                "la BD puede estar dañada; graba una traza nueva",
+            )
+        })?;
+    for ts in ts_filas.flatten() {
+        cuenta.observar(ts);
+    }
+    for (indice, tp, ts, _) in &cuenta.detalle {
+        avisos.push_hueco(format!(
+            "salto sin rellenar entre el punto {} y el {} ({}): la traza real se \
+             perdió ahí {} ms (modo crudo: no se inventa nada)",
+            indice - 1,
+            indice,
+            tiempo::iso_utc(*ts),
+            ts - tp
+        ));
+    }
+    if cuenta.huecos > MAX_HUECOS_LISTADOS {
+        avisos.push_hueco(format!(
+            "y {} saltos más sin rellenar ({} en total)",
+            cuenta.huecos - MAX_HUECOS_LISTADOS,
+            cuenta.huecos
+        ));
+    }
+
+    let primero = v1.primero.unwrap_or(0);
+    let ultimo = v1.ultimo.unwrap_or(primero);
+    Ok((
+        BdTraza {
+            track_id: track_id.to_string(),
+            nombre: nombre.clone(),
+            n,
+        },
+        Resumen {
+            version: String::from("traza-real"),
+            n,
+            // En crudo no hay sintéticos: entregables == reales (D5).
+            entregables: n,
+            bytes: 0,
+            duracion_ms: ultimo - primero,
+            distancia_m: v1.distancia_m,
+            hora_inicio_ms: primero,
+            hora_fin_ms: ultimo,
+            huecos: cuenta.huecos,
+            intervalo_nominal_ms: nominal_ms,
+            avisos: avisos.terminar(),
+            crudo: true,
+        },
+    ))
+}
+
+/// La tanda `[desde, hasta)` de una traza de la BD, en el JSON del feed.
+/// `t_ms` es relativo al primer punto de la tanda, igual que en el GPX (el
+/// feed ancla al primer tick que recibe).
+pub fn tanda_bd(conn: &Connection, track_id: &str, desde: usize, hasta: usize) -> Result<String, Rechazo> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT lat, lon, spd_kmh, ts FROM track_points WHERE track_id=?1 \
+             ORDER BY seq LIMIT ?2 OFFSET ?3",
+        )
+        .map_err(|e| {
+            Rechazo::nuevo(
+                format!("no se pudo preparar la lectura de la traza: {e}"),
+                "vuelve a abrirla",
+            )
+        })?;
+    let filas = stmt
+        .query_map(params![track_id, (hasta - desde) as i64, desde as i64], |r| Ok((
+            r.get::<_, f64>(0)?,
+            r.get::<_, f64>(1)?,
+            r.get::<_, f64>(2)?,
+            r.get::<_, i64>(3)?,
+        )))
+        .map_err(|e| {
+            Rechazo::nuevo(
+                format!("no se pudieron leer los puntos de la traza: {e}"),
+                "vuelve a abrirla",
+            )
+        })?;
+    let mut salida = String::from("[");
+    let mut t0: Option<i64> = None;
+    let mut primero = true;
+    for (lat, lon, spd_kmh, ts) in filas.flatten() {
+        let ancla = *t0.get_or_insert(ts);
+        if !primero {
+            salida.push(',');
+        }
+        primero = false;
+        salida.push_str(&format!(
+            "{{\"t_ms\":{},\"lat\":{lat:.9},\"lon\":{lon:.9},\"kmh\":{spd_kmh:.3},\
+             \"acc\":{:.2},\"has_fix\":true}}",
+            ts - ancla,
+            ACC_DECLARADO_M
+        ));
+    }
+    salida.push(']');
+    Ok(salida)
 }
 
 /// La tanda `[desde, hasta)` de la secuencia entregada (reales + sintéticos),
@@ -1384,10 +1751,10 @@ pub fn tanda(
         )
     })?;
     let hasta = hasta.min(resumen.entregables);
-    let mut v = TandaV::nuevo(resumen.intervalo_nominal_ms, desde, hasta);
+    let mut v = TandaV::nuevo(resumen.intervalo_nominal_ms, desde, hasta, resumen.crudo);
     // Los avisos de esta pasada son los mismos que ya dio `abrir`: se desechan.
     let mut avisos = Avisos::default();
-    escanear(&mut *fichero, &mut v, &mut avisos)?;
+    escanear(&mut *fichero, &mut v, &mut avisos, resumen.crudo)?;
     // Y si el recuento no llega al final pedido, el fichero cambió de contenido
     // sin cambiar de tamaño (mismo byte count, otra traza): tampoco se entrega.
     if hasta > desde && v.entregados < hasta {
@@ -1449,12 +1816,38 @@ pub struct GpsReproductor {
                 let json = resumen.json();
                 self.estado = Estado {
                     fichero: Some(fichero),
+                    bd: None,
                     resumen: Some(resumen),
                 };
                 QString::from(json)
             }
             Err(e) => QString::from(e.json()),
         }
+    }),
+
+    /// 3.6 (D3): abre una traza real de la BD del tracker y devuelve el
+    /// mismo resumen JSON que `abrir` (con `crudo:true` y los avisos de lo
+    /// declarado: precisión 5 m, fix válido, saltos sin rellenar).
+    pub abrir_bd: qt_method!(fn abrir_bd(&mut self, track_id: QString) -> QString {
+        let texto: String = track_id.into();
+        match abrir_bd(&texto) {
+            Ok((bd, resumen)) => {
+                let json = resumen.json();
+                self.estado = Estado {
+                    fichero: None,
+                    bd: Some(bd),
+                    resumen: Some(resumen),
+                };
+                QString::from(json)
+            }
+            Err(e) => QString::from(e.json()),
+        }
+    }),
+
+    /// 3.6 (D3): el listado de trazas grabadas para la tabla de la sección
+    /// de Debug: `[{id, nombre, fecha, puntos}]`.
+    pub tracks_json: qt_method!(fn tracks_json(&self) -> QString {
+        QString::from(tracks_json())
     }),
 
     /// La tanda `[desde, hasta)` de la secuencia entregada, en el JSON del
@@ -1465,7 +1858,32 @@ pub struct GpsReproductor {
         // Los dos campos se piden prestados a la vez y de campos distintos: el
         // resumen se lee, el fichero se rebobina. Nada de clonar el resumen
         // (con 200 avisos, cada tanda pagaría su copia).
-        let Estado { fichero, resumen } = &mut self.estado;
+        let Estado { fichero, bd, resumen } = &mut self.estado;
+        // 3.6 (D3): traza de la BD — se re-consulta con LIMIT/OFFSET, sin
+        // cargar la traza entera en memoria.
+        if let Some(bd) = bd.as_ref() {
+            let desde = desde.max(0) as usize;
+            let hasta = if hasta < 0 { bd.n } else { hasta as usize };
+            if hasta < desde || desde >= bd.n {
+                return QString::from(String::from("[]"));
+            }
+            let conn = match Connection::open(crate::nav_tracker::tracks_db()) {
+                Ok(c) => c,
+                Err(e) => {
+                    return QString::from(
+                        Rechazo::nuevo(
+                            format!("no se pudo abrir la BD de trazas: {e}"),
+                            "vuelve a abrirla",
+                        )
+                        .json(),
+                    );
+                }
+            };
+            return match tanda_bd(&conn, &bd.track_id, desde, hasta.min(bd.n)) {
+                Ok(json) => QString::from(json),
+                Err(e) => QString::from(e.json()),
+            };
+        }
         let Some(resumen) = resumen.as_ref() else {
             return QString::from(
                 Rechazo::nuevo(
@@ -1506,6 +1924,10 @@ pub struct GpsReproductor {
 #[derive(Default)]
 struct Estado {
     fichero: Option<File>,
+    /// 3.6 (D3): traza real abierta de `gps_tracks.db`. Los ticks se sirven
+    /// re-consultando la BD (igual que el fichero se re-lee), así que la
+    /// memoria no depende del tamaño de la traza.
+    bd: Option<BdTraza>,
     resumen: Option<Resumen>,
 }
 
@@ -1652,6 +2074,154 @@ mod pruebas {
              \x20     </trkpt>\n",
             tiempo::iso_utc(t)
         )
+    }
+
+    // ── 3.6: modo crudo y traza de la BD ─────────────────────────────────
+
+    /// GPX **sin** elementos `navius:` —la forma en que el tracker de Navius
+    /// exporta una traza real—: `<time>` y `<extensions><speed>` (m/s).
+    fn documento_crudo(puntos: &[(&str, Option<f64>)]) -> String {
+        let mut s = String::from(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+             <gpx version=\"1.1\" creator=\"Navius GPS\">\n\
+             <trk><name>traza</name><trkseg>\n",
+        );
+        for (t, mps) in puntos {
+            match mps {
+                Some(v) => s.push_str(&format!(
+                    "  <trkpt lat=\"40.4\" lon=\"-3.7\"><time>{t}</time>\
+                     <extensions><speed>{v:.3}</speed></extensions></trkpt>\n"
+                )),
+                None => s.push_str(&format!(
+                    "  <trkpt lat=\"40.4\" lon=\"-3.7\"><time>{t}</time></trkpt>\n"
+                )),
+            }
+        }
+        s.push_str("  </trkseg></trk>\n</gpx>\n");
+        s
+    }
+
+    fn archivo_temporal(nombre: &str, contenido: &str) -> std::path::PathBuf {
+        let p = std::env::temp_dir().join(format!("navius-crudo-{nombre}"));
+        std::fs::write(&p, contenido).unwrap();
+        p
+    }
+
+    #[test]
+    fn crudo_con_hueco_no_rellena_y_declara_la_precision() {
+        // D1/D2/D5: tres puntos, dos de 1 s y un salto de 30 s. En crudo el
+        // salto NO se rellena: 3 ticks reales, 0 sintéticos, precisión 5 m
+        // declarada y el salto listado como aviso.
+        let gpx = documento_crudo(&[
+            ("2026-01-01T00:00:00Z", Some(8.333)),
+            ("2026-01-01T00:00:01Z", Some(10.0)),
+            ("2026-01-01T00:00:31Z", Some(0.0)),
+        ]);
+        let p = archivo_temporal("hueco.gpx", &gpx);
+        let (mut f, r) = abrir_fichero_crudo(p.to_str().unwrap()).unwrap();
+        assert!(r.crudo, "el resumen se declara crudo");
+        assert_eq!(r.n, 3);
+        assert_eq!(r.entregables, 3, "en crudo entregables == reales");
+        assert_eq!(r.sinteticos(), 0, "D5: ningún sintético");
+        assert_eq!(r.huecos, 1, "el salto se CUENTA");
+        assert!(
+            r.avisos.iter().any(|a| a.contains("salto sin rellenar")),
+            "el salto queda listado: {:?}", r.avisos
+        );
+        assert!(
+            r.avisos.iter().any(|a| a.contains("5")),
+            "la precisión declarada se anuncia: {:?}", r.avisos
+        );
+        let tanda = tanda(&mut f, &r, 0, r.entregables).unwrap();
+        assert!(tanda.contains("\"acc\":5.00"), "D2: precisión declarada: {tanda}");
+        assert!(tanda.contains("\"has_fix\":true"), "D4: fix declarado");
+        assert!(tanda.contains("\"kmh\":30.000") || tanda.contains("\"kmh\":29.999"),
+                "la velocidad grabada viaja (8.333 m/s ≈ 30 km/h): {tanda}");
+        std::fs::remove_file(&p).ok();
+    }
+
+    #[test]
+    fn crudo_sin_velocidad_declara_cero() {
+        // D4: un GPX de otro origen sin <speed> sale con 0 km/h declarado.
+        let gpx = documento_crudo(&[
+            ("2026-01-01T00:00:00Z", None),
+            ("2026-01-01T00:00:01Z", None),
+        ]);
+        let p = archivo_temporal("sinvel.gpx", &gpx);
+        let (mut f, r) = abrir_fichero_crudo(p.to_str().unwrap()).unwrap();
+        assert!(
+            r.avisos.iter().any(|a| a.contains("velocidad no grabada")),
+            "el 0 declarado se anuncia: {:?}", r.avisos
+        );
+        let tanda = tanda(&mut f, &r, 0, r.entregables).unwrap();
+        assert!(tanda.contains("\"kmh\":0.000"), "0 explícito: {tanda}");
+        std::fs::remove_file(&p).ok();
+    }
+
+    #[test]
+    fn sin_crudo_una_traza_real_se_rechaza() {
+        // El contrato v1.0 sigue exigiendo su cabecera: el modo crudo es una
+        // PUERTA EXPLÍCITA, no un relajamiento silencioso.
+        let gpx = documento_crudo(&[("2026-01-01T00:00:00Z", Some(1.0))]);
+        let p = archivo_temporal("rechazo.gpx", &gpx);
+        let e = abrir_fichero(p.to_str().unwrap()).unwrap_err();
+        assert!(e.mensaje.contains("versión") || e.mensaje.contains("fix"),
+                "el rechazo dice qué falta: {}", e.mensaje);
+        std::fs::remove_file(&p).ok();
+    }
+
+    #[test]
+    fn bd_sirve_las_tazas_en_orden_y_con_la_declaracion() {
+        // D3: abrir_bd sobre una BD temporal —puntos en orden de seq, agenda
+        // de ts relativa al primero, precisión declarada y fix true.
+        let db = std::env::temp_dir().join("navius-crudo-bd.sqlite");
+        std::fs::remove_file(&db).ok();
+        {
+            let conn = Connection::open(&db).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE tracks (id TEXT PRIMARY KEY, name TEXT NOT NULL, \
+                 date_ts INTEGER NOT NULL, duration_s REAL DEFAULT 0, \
+                 dist_m REAL DEFAULT 0, point_count INTEGER DEFAULT 0); \
+                 CREATE TABLE track_points (track_id TEXT NOT NULL, seq INTEGER NOT NULL, \
+                 lat REAL NOT NULL, lon REAL NOT NULL, spd_kmh REAL NOT NULL, \
+                 ts INTEGER NOT NULL, PRIMARY KEY (track_id, seq));",
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO tracks (id,name,date_ts,point_count) VALUES ('t1','mi trailer',1767225600,3)",
+                [],
+            ).unwrap();
+            // seq 0,1,2 con un salto de 30 s en el 2: el orden lo pone seq,
+            // no ts (aunque coincidan aquí).
+            for (seq, lat, spd, ts) in [(0i64, 40.4f64, 30.0f64, 1767225600000i64),
+                                        (1, 40.5, 36.0, 1767225601000),
+                                        (2, 40.6, 0.0,  1767225631000)] {
+                conn.execute(
+                    "INSERT INTO track_points (track_id,seq,lat,lon,spd_kmh,ts) \
+                     VALUES ('t1',?,?, -3.7, ?, ?)",
+                    params![seq, lat, spd, ts],
+                ).unwrap();
+            }
+        }
+        let (bd, r) = abrir_bd_en(db.to_str().unwrap(), "t1").unwrap();
+        assert_eq!(bd.n, 3);
+        assert_eq!(bd.nombre, "mi trailer");
+        assert!(r.crudo && r.entregables == 3 && r.sinteticos() == 0);
+        assert_eq!(r.huecos, 1, "el salto de 30 s se cuenta (D5)");
+        assert!(r.avisos.iter().any(|a| a.contains("precisión no grabada")),
+                "la declaración viaja en el resumen: {:?}", r.avisos);
+
+        let conn = Connection::open(&db).unwrap();
+        let tanda = tanda_bd(&conn, "t1", 0, 3).unwrap();
+        assert!(tanda.starts_with('[') && tanda.ends_with(']'));
+        assert!(tanda.contains("\"t_ms\":0,"), "agenda relativa al primero: {tanda}");
+        assert!(tanda.contains("\"t_ms\":31000"), "el salto respeta el ts real: {tanda}");
+        assert!(tanda.contains("\"acc\":5.00") && tanda.contains("\"has_fix\":true"));
+        assert!(tanda.contains("\"kmh\":36.000"), "la velocidad grabada: {tanda}");
+        // Un rango parcial sale con la misma agenda.
+        let parcial = tanda_bd(&conn, "t1", 2, 3).unwrap();
+        assert!(parcial.contains("\"t_ms\":0"), "el rango se re-ancla: {parcial}");
+        std::fs::remove_file(&db).ok();
     }
 
     /// GPX 1.1 + `navius:` con la cabecera que se pida. `version: None` deja el

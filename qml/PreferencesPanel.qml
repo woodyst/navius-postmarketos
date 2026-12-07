@@ -15,6 +15,8 @@ Rectangle {
     // Canal TLS con el diseñador (2.3). Vive en Main.qml porque su ciclo sigue
     // a `simGpsRealActivo`; aquí sólo se lee y se maneja.
     property var    canalRef: null
+    // 3.6 (D3): el Reproductor para la tabla de Trazas grabadas.
+    property var    reproductorRef: null
 
     // ── Ficheros del simulador (3.2b) ─────────────────────────────────────
     // Último Fichero que llegó por el cable (D7: puede haber llegado sin panel)
@@ -29,6 +31,9 @@ Rectangle {
     signal iniciarFichero(string nombre)
     signal descartarFichero(string nombre)
     signal previsualizarFichero(string nombre)
+    /// 3.6: reproducir una traza grabada (la puerta es la misma que la de
+    /// los Ficheros: un solo productor).
+    signal reproducirBD(string id)
 
     function refrescarFicheros() {
         if (ficherosSim) ficherosSim.refrescar()
@@ -3712,6 +3717,7 @@ Rectangle {
                     anchors { left: parent.left; right: parent.right; top: parent.top; margins: units.gu(2) }
                     textScale: panel.textScale
                     canalRef: panel.canalRef
+                    reproductorRef: panel.reproductorRef
                     recibidoPorRed: panel.ficheroRecibido
                     aviso: panel.ficheroAviso
                     colorTexto:     pal.fgPrimary
@@ -3722,6 +3728,7 @@ Rectangle {
                     onIniciarFichero:   function(nombre) { panel.iniciarFichero(nombre) }
                     onDescartarFichero: function(nombre) { panel.descartarFichero(nombre) }
                     onPrevisualizarFichero: function(nombre) { panel.previsualizarFichero(nombre) }
+                    onReproducirBD: function(id) { panel.reproducirBD(id) }
                 }
             }
 

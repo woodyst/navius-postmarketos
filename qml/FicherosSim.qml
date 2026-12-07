@@ -41,6 +41,10 @@ Item {
 
     // Lo único que sabe qué hay en el directorio.
     property var canalRef: null
+    // 3.6 (D3): el Reproductor (Loader de Main) da las trazas grabadas. Con
+    // la puerta apagada no hay objeto y la tabla simplemente no sale.
+    property var reproductorRef: null
+    property var trazas: []
 
     // Último Fichero que llegó **por el cable** en esta ejecución. Puede haber
     // llegado sin panel (D7: el teléfono estaba ocupado, se aceptó en
@@ -60,6 +64,8 @@ Item {
     // sola: quien la escucha (Main.qml) es el único que tiene el Reproductor y
     // el mapa, y por eso el dibujo no vive aquí.
     signal previsualizarFichero(string nombre)
+    /// 3.6: «Reproducir» de una traza grabada (la BD del tracker).
+    signal reproducirBD(string id)
 
     // Diana táctil ≥ 9 mm con la densidad real del panel: un milímetro lógico
     // son `Screen.pixelDensity / devicePixelRatio` px y `units.gu(7)` son
@@ -79,6 +85,15 @@ Item {
 
     // ── Refresco (sin sondeo, D5) ─────────────────────────────────────────
     function refrescar() {
+        // 3.6: las trazas se leen del Reproductor; sin objeto no hay tabla.
+        lista.trazas = []
+        if (lista.reproductorRef) {
+            try {
+                lista.trazas = JSON.parse(lista.reproductorRef.tracks_json()) || []
+            } catch (e) {
+                lista.trazas = []
+            }
+        }
         if (!lista.canalRef) {
             lista.filas = []
             return
@@ -300,6 +315,68 @@ Item {
                                 onClicked: lista.descartarFichero(modelData.nombre)
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        // ── 3.6 (D3): Trazas grabadas ─────────────────────────────────
+        // La BD del tracker (NavTracker) es la fuente de las trazas reales:
+        // aquí se listan y se reproducen EN CRUDO —sin sintéticos, con la
+        // precisión declarada (5 m) y los saltos sin rellenar— por la misma
+        // puerta del GPS real (nunca trackReplayMode/simRoute, S-3).
+        Label {
+            width: parent.width
+            wrapMode: Text.WordWrap
+            visible: lista.reproductorRef !== null
+            text: i18n.tr("Trazas grabadas")
+            color: lista.colorTexto
+            font.pixelSize: ts(1.8)
+            font.bold: true
+        }
+
+        Label {
+            width: parent.width
+            wrapMode: Text.WordWrap
+            visible: lista.reproductorRef !== null && lista.trazas.length === 0
+            text: i18n.tr("No hay trazas grabadas. Se graban desde la barra de navegación (el punto rojo).")
+            color: lista.colorTextoSub
+            font.pixelSize: ts(1.4)
+        }
+
+        Repeater {
+            model: lista.trazas
+            delegate: Rectangle {
+                width: col.width
+                height: filaBD.implicitHeight + units.gu(1.6)
+                color: "transparent"
+
+                Column {
+                    id: filaBD
+                    width: parent.width
+                    spacing: units.gu(0.4)
+
+                    Label {
+                        width: parent.width
+                        wrapMode: Text.WordWrap
+                        text: modelData.nombre || i18n.tr("traza sin nombre")
+                        color: lista.colorTexto
+                        font.pixelSize: ts(1.5)
+                        font.bold: true
+                    }
+                    Label {
+                        width: parent.width
+                        text: modelData.fecha + " · " + (modelData.puntos || 0)
+                              + " " + i18n.tr("puntos")
+                        color: lista.colorTextoSub
+                        font.pixelSize: ts(1.3)
+                    }
+                    Button {
+                        text: i18n.tr("Reproducir")
+                        height: Math.max(lista.diana, implicitHeight)
+                        color: lista.colorAcento
+                        colorText: "white"
+                        onClicked: lista.reproducirBD(modelData.id)
                     }
                 }
             }
