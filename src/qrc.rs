@@ -19,6 +19,7 @@ qrc!(qml_resources,
         "qml/PrevisualizacionFichero.qml",
         "qml/PrevFichero.js",
         "qml/PanelFicheroRecibido.qml",
+        "qml/ControlesReproduccion.qml", // 3.4: misma trampa, misma solución
         "qml/RouteRestoreDialog.qml",
         "qml/SatelliteView.qml",
         "qml/SpeedView.qml",

@@ -1,7 +1,9 @@
-import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
-import Navius 1.0
+// Versiones en todos los imports: el repo entero las declara y el runtime de
+// la build las exige («Library import requires a version», tres veces por
+// fichero). El lint de Qt 6 no se queja sin versión: sólo cargar la GUI lo ve.
+import QtQuick 2.12
+import QtQuick.Controls 2.15
+import QtQuick.Layouts 1.15
 
 // Controles de reproducción locales (3.4, FR-21).
 //
@@ -63,7 +65,7 @@ Item {
         radius: height / 2
         color: root.fondo
         border.color: root.acento
-        border.width: Math.max(1, units.dp(1))
+        border.width: Math.max(1, Math.round(units.gu(0.3)))
 
         Text {
             id: pilulaLabel
@@ -96,7 +98,7 @@ Item {
         radius: units.gu(2)
         color: root.fondo
         border.color: root.acento
-        border.width: Math.max(1, units.dp(1))
+        border.width: Math.max(1, Math.round(units.gu(0.3)))
 
         ColumnLayout {
             id: columna
@@ -165,7 +167,8 @@ Item {
                         flat: true
                         implicitWidth: Math.max(units.gu(7.2), implicitWidth)
                         implicitHeight: Math.max(units.gu(7.2), implicitHeight)
-                        font.pixelSize: modelData.x100 === root.factor ? Font.boldSystemFont(units.gu(3)) : Font.systemFont(units.gu(3))
+                        font.pixelSize: units.gu(3)
+                        font.bold: modelData.x100 === root.factor
                         contentItem: Text {
                             text: parent.text
                             color: modelData.x100 === root.factor ? root.acento : "white"
@@ -200,7 +203,7 @@ Item {
                     background: Rectangle {
                         color: "#22FF5252"
                         border.color: "#FF5252"
-                        border.width: Math.max(1, units.dp(1))
+                        border.width: Math.max(1, Math.round(units.gu(0.3)))
                         radius: units.gu(1)
                     }
                     onClicked: root.detener()
