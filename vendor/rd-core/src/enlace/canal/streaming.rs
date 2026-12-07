@@ -237,6 +237,50 @@ impl Tick {
     }
 }
 
+// Replanificar un plan local (3.4, FR-21)
+// ══════════════════════════════════════════════════════════════════════════
+
+/// Los dos campos de un tick que el ritmo toca: cuándo vence y a qué
+/// velocidad va el coche. El resto del tick (lat, lon, precisión, cobertura)
+/// viaja intacto: el replanificador sólo reescala el tiempo y la velocidad
+/// declarada (FR-21).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Punto {
+    pub t_ms: i64,
+    pub kmh: f64,
+}
+
+/// Los factores que existen: 1×, 1,5× y 2×, en centécimas. Fuera de esta
+/// lista no hay orden (2.6 D9, y la 3.4 D2 dice lo mismo para el control
+/// local): rechazar, no redondear a lo más cercano.
+pub const FACTORES_X100: [u32; 3] = [100, 150, 200];
+
+/// Reescala `puntos` alrededor de `base_ms` por `factor_x100`, con el mismo
+/// redondeo que [`Tick::t_feed_ms`] (medio ritmo dentro de la división, para
+/// que 1,5× no pierda un ms por tick y el plan se vaya quedando atrás) y la
+/// misma regla de la velocidad declarada: `kmh × factor`.
+///
+/// El mecanismo es el mismo que el del control remoto —allí lo aplica el
+/// emisor al reescalar la tanda, aquí lo aplica el feed al plan que tiene
+/// cargado— para que no puedan haber dos interpretaciones del ritmo (FR-21).
+/// `base_ms` es el instante del plan desde el que se reescala: lo que hay
+/// delante de él no se toca.
+pub fn replanificar(puntos: &[Punto], factor_x100: u32, base_ms: i64) -> Result<Vec<Punto>, String> {
+    if !FACTORES_X100.contains(&factor_x100) {
+        return Err(format!("factor fuera de {{1, 1,5, 2}}: {}", factor_x100));
+    }
+    let ritmo = factor_x100 as i64;
+    Ok(puntos
+        .iter()
+        .map(|p| Punto {
+            t_ms: base_ms + (p.t_ms.saturating_sub(base_ms)).saturating_mul(100)
+                .saturating_add(ritmo / 2)
+                .div_euclid(ritmo),
+            kmh: p.kmh * f64::from(factor_x100) / 100.0,
+        })
+        .collect())
+}
+
 // ══════════════════════════════════════════════════════════════════════════
 // El control de la reproducción (2.6)
 // ══════════════════════════════════════════════════════════════════════════
@@ -2466,5 +2510,56 @@ mod pruebas {
         assert!(!n.en_pausa());
         assert_eq!(n.factor_x100(), 100, "la siguiente emisión nace a 1×");
         assert_eq!(n.espera_desde_n(), None);
+    }
+
+    // ── replanificar (3.4) ─────────────────────────────────────────────
+    #[test]
+    fn replanificar_duplica_espaciado_y_dobra_la_velocidad() {
+        let plan = [Punto { t_ms: 1_000, kmh: 30.0 }, Punto { t_ms: 2_000, kmh: 42.5 }];
+        let r = replanificar(&plan, 200, 0).unwrap();
+        assert_eq!(r[0].t_ms, 500);
+        assert_eq!(r[1].t_ms, 1_000);
+        assert!((r[0].kmh - 60.0).abs() < 1e-9);
+        assert!((r[1].kmh - 85.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn replanificar_un_y_meio_no_acumula_deriva() {
+        // Nueve segundos a 1,5× (el plan va de 0 a 9 s): 1000·100/1,5 no es
+        // entero; el redondeo a medio ritmo deja cada tick en el entero más
+        // cercano (667, 1333, …), no truncado. Truncar 1 ms por tick deja el
+        // plan atrás sin techo (la lección del 22/11).
+        let plan: Vec<Punto> = (0..10).map(|i| Punto { t_ms: i * 1_000, kmh: 10.0 }).collect();
+        let r = replanificar(&plan, 150, 0).unwrap();
+        assert_eq!(r[1].t_ms, 667);
+        assert_eq!(r[2].t_ms, 1_333);
+        assert_eq!(r[9].t_ms, 6_000);
+        assert_eq!(r[0].t_ms, 0);
+    }
+
+    #[test]
+    fn replanificar_respeta_lo_que_hay_delante_de_la_base() {
+        // Con base en 5 s, lo de delante se reescala alrededor de ahí; lo de
+        // detrás no se toca (el reloj en curso no retrocede).
+        let plan = [Punto { t_ms: 3_000, kmh: 10.0 }, Punto { t_ms: 7_000, kmh: 20.0 }];
+        let r = replanificar(&plan, 200, 5_000).unwrap();
+        assert_eq!(r[0].t_ms, 4_000); // 5000 + (−2000)/2, con suelo en el redondeo
+        assert_eq!(r[1].t_ms, 6_000);  // 5000 + (2000)/2, el resto al doble de ritmo
+    }
+
+    #[test]
+    fn replanificar_rechaza_factores_que_no_existen() {
+        let plan = [Punto { t_ms: 1_000, kmh: 30.0 }];
+        for f in [0, 99, 101, 250, 300, u32::MAX] {
+            assert!(replanificar(&plan, f, 0).is_err(), "factor {} pasó", f);
+        }
+        for f in [100, 150, 200] {
+            assert!(replanificar(&plan, f, 0).is_ok(), "factor {} debió pasar", f);
+        }
+    }
+
+    #[test]
+    fn replanificar_casco_vacio_es_casco_vacio() {
+        assert_eq!(replanificar(&[], 200, 0).unwrap(), vec![]);
     }
 }
