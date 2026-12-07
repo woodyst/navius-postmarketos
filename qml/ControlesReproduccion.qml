@@ -98,7 +98,12 @@ Item {
             bottom: parent.bottom
             bottomMargin: units.gu(2)
         }
-        width: Math.min(parent.width - units.gu(2), implicitWidth)
+        // El ancho sale de la Column, no del Rectangle: un Rectangle sin
+        // contenido tiene `implicitWidth/Height` 0, y `Math.min(…, 0)` daba
+        // una barra de 0 px de fondo con los controles flotando sobre el
+        // mapa (medido en pantalla el 7/12, captura 03-barra).
+        width: Math.min(parent.width - units.gu(2),
+                        columna.implicitWidth + units.gu(3))
         height: columna.implicitHeight + units.gu(3)
         radius: units.gu(2)
         color: root.fondo
@@ -111,11 +116,16 @@ Item {
                 centerIn: parent
                 margins: units.gu(1.5)
             }
+            // La Column dentro del Rectangle también se come el alto: con
+            // preferredHeight en las filas y en la propia Column, lo que se
+            // mide en pantalla es lo que se declara.
+            Layout.preferredHeight: implicitHeight
             spacing: units.gu(1)
 
             // Fila 1: transporte
             RowLayout {
                 Layout.alignment: Qt.AlignHCenter
+                Layout.preferredHeight: Math.max(units.gu(7.2), implicitHeight)
                 spacing: units.gu(1)
 
                 Repeater {
@@ -127,8 +137,8 @@ Item {
                     delegate: Button {
                         text: modelData.txt
                         flat: true
-                        implicitWidth: Math.max(units.gu(7.2), implicitWidth)
-                        implicitHeight: Math.max(units.gu(7.2), implicitHeight)
+                        Layout.preferredWidth: Math.max(units.gu(7.2), implicitWidth)
+                        Layout.preferredHeight: Math.max(units.gu(7.2), implicitHeight)
                         font.pixelSize: units.gu(3.4)
                         contentItem: Text {
                             text: parent.text
@@ -146,6 +156,7 @@ Item {
             // Fila 2: «ir a» (desplegable) y velocidad
             RowLayout {
                 Layout.alignment: Qt.AlignHCenter
+                Layout.preferredHeight: Math.max(units.gu(7.2), implicitHeight)
                 spacing: units.gu(1)
 
                 ComboBox {
@@ -170,8 +181,8 @@ Item {
                     delegate: Button {
                         text: modelData.txt
                         flat: true
-                        implicitWidth: Math.max(units.gu(7.2), implicitWidth)
-                        implicitHeight: Math.max(units.gu(7.2), implicitHeight)
+                        Layout.preferredWidth: Math.max(units.gu(7.2), implicitWidth)
+                        Layout.preferredHeight: Math.max(units.gu(7.2), implicitHeight)
                         font.pixelSize: units.gu(3)
                         font.bold: modelData.x100 === root.factor
                         contentItem: Text {
@@ -193,10 +204,18 @@ Item {
             // Fila 3: Detener y cerrar
             RowLayout {
                 Layout.alignment: Qt.AlignHCenter
+                Layout.preferredHeight: Math.max(units.gu(7.2), implicitHeight)
                 spacing: units.gu(1)
                 Button {
                     text: "■ Detener"
-                    implicitHeight: Math.max(units.gu(7.2), implicitHeight)
+                    // Detener es el único botón con fondo pintado, así que es
+                    // el único que se puede MEDIR: el fondo se le fija en vez
+                    // de esperar a que el layout le ceda altura (dos pasadas
+                    // con Layout.preferredHeight dieron 116 px = 7,33 mm).
+                    // `height:` explícito, que es lo que usaron los botones de
+                    // FicherosSim (3.2b) y lo que sí llegó al píxel: con
+                    // implicit/preferred el layout de la fila devolvía 116 px.
+                    height: Math.max(units.gu(7.2), implicitHeight)
                     font.pixelSize: units.gu(3)
                     contentItem: Text {
                         text: parent.text
