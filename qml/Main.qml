@@ -277,7 +277,11 @@ ApplicationWindow {
     // `session_id`. Se escribe en QML (el orquestador): el feed no sabe de
     // sesiones y el registro no lleva hilos ni sockets. El arranque se anota
     // EN CUANDO nace —al terminar es cuando la sesión se pierde más—.
-    readonly property string _registroPath: dataDirPath + "/ficheros_sim/registro.jsonl"
+    // La forma URI (`dataDirUri`), no `dataDirPath`: el XHR resuelve la ruta
+    // contra el qrc y el fichero acababa pidiéndose a «:/home/edi/...»
+    // («device not open», medido en pantalla el 7/12). El ack del humo lee el
+    // fichero por SSH, que es otra cosa: ahí va la ruta de disco.
+    readonly property string _registroPath: dataDirUri + "/ficheros_sim/registro.jsonl"
     property string _registroSessionId: ""
     property bool   _registroCerrado: true
 
