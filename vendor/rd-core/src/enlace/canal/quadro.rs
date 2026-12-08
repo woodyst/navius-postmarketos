@@ -159,6 +159,19 @@ pub enum TipoCtl {
     /// 3.2 (D1): arranque de una sesión local. Por `ctl`; estrena
     /// `modo:"local"` (`"stream"` ⇒ `control_rechazado`).
     SessionStart = 22,
+    /// 4.3: lote de Telemetría (drenaje del anillo, ~250 ms). **El único
+    /// tipo por `Canal::Tel`**: contenido entregable, va por la cola
+    /// descartable de 4 MB con su señal `tel_dropped`.
+    TelLote = 23,
+    /// 4.3: orden de Telemetría del diseñador (`suspend`/`resume`). Por `ctl`:
+    /// es una orden sobre la sesión; cortar el flujo NO detiene la grabación
+    /// local (FR-29/FR-33).
+    TelOrden = 24,
+    /// 4.3: petición de instantánea del diseñador. Por `ctl`.
+    SnapshotReq = 25,
+    /// 4.3: instantánea del estado corriente (no el último del flujo) con los
+    /// elementos accionables (FR-32). Por `ctl`.
+    Snapshot = 26,
 }
 
 impl TipoCtl {
@@ -186,6 +199,10 @@ impl TipoCtl {
             20 => TipoCtl::FileReady,
             21 => TipoCtl::PanelDecision,
             22 => TipoCtl::SessionStart,
+            23 => TipoCtl::TelLote,
+            24 => TipoCtl::TelOrden,
+            25 => TipoCtl::SnapshotReq,
+            26 => TipoCtl::Snapshot,
             _ => return None,
         })
     }
@@ -209,6 +226,12 @@ impl TipoCtl {
             TipoCtl::FileReady => Some(Canal::Ctl),
             TipoCtl::PanelDecision => Some(Canal::Ctl),
             TipoCtl::SessionStart => Some(Canal::Ctl),
+            // 4.3: el lote de Telemetría es contenido y viaja por su puerta;
+            // la orden, la petición y la respuesta son estado de sesión.
+            TipoCtl::TelLote => Some(Canal::Tel),
+            TipoCtl::TelOrden => Some(Canal::Ctl),
+            TipoCtl::SnapshotReq => Some(Canal::Ctl),
+            TipoCtl::Snapshot => Some(Canal::Ctl),
             TipoCtl::Relleno => None,
             _ => Some(Canal::Ctl),
         }
@@ -504,17 +527,26 @@ mod pruebas {
         assert_eq!(TipoCtl::FileReady as u8, 20);
         assert_eq!(TipoCtl::PanelDecision as u8, 21);
         assert_eq!(TipoCtl::SessionStart as u8, 22);
+        // 4.3: el registro es acumulativo — los nuevos tipos van detrás.
+        assert_eq!(TipoCtl::TelLote as u8, 23);
+        assert_eq!(TipoCtl::TelOrden as u8, 24);
+        assert_eq!(TipoCtl::SnapshotReq as u8, 25);
+        assert_eq!(TipoCtl::Snapshot as u8, 26);
         for (n, t) in [
             (18, TipoCtl::FilePush),
             (19, TipoCtl::FileTrozo),
             (20, TipoCtl::FileReady),
             (21, TipoCtl::PanelDecision),
             (22, TipoCtl::SessionStart),
+            (23, TipoCtl::TelLote),
+            (24, TipoCtl::TelOrden),
+            (25, TipoCtl::SnapshotReq),
+            (26, TipoCtl::Snapshot),
         ] {
             assert_eq!(TipoCtl::desde_u8(n), Some(t));
         }
         // Y lo que no está en el registro sigue siendo error de protocolo.
-        assert_eq!(TipoCtl::desde_u8(23), None);
+        assert_eq!(TipoCtl::desde_u8(27), None);
         assert_eq!(TipoCtl::desde_u8(0), None);
     }
 
@@ -535,6 +567,11 @@ mod pruebas {
         // 3.2 (D4): sólo el contenido del Fichero va por `file`; los metadatos,
         // los acuses, el panel y el arranque son estado de sesión (`ctl`).
         assert_eq!(TipoCtl::FileTrozo.canal_exigido(), Some(Canal::File));
+        // 4.3: el lote de Telemetría viaja por su puerta; el resto es estado.
+        assert_eq!(TipoCtl::TelLote.canal_exigido(), Some(Canal::Tel));
+        for t in [TipoCtl::TelOrden, TipoCtl::SnapshotReq, TipoCtl::Snapshot] {
+            assert_eq!(t.canal_exigido(), Some(Canal::Ctl), "{t:?}");
+        }
         for t in [
             TipoCtl::FilePush,
             TipoCtl::FileReady,

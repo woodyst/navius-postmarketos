@@ -211,6 +211,30 @@ impl FileTrozo {
     }
 }
 
+/// 4.3: lote de Telemetría. `datos` es el JSON del drenaje del anillo tal
+/// cual lo produce `Telemetria::drenar` (cabecera de esquema + registros);
+/// el contrato no se reinventa: el esquema vive en el documento del
+/// teléfono (`docs/TELEMETRIA-ESQUEMA.md`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TelLote {
+    pub datos: String,
+}
+
+/// 4.3: orden de Telemetría. `suspend` corta el flujo sin detener la
+/// grabación local; `resume` lo reanuda (FR-29/FR-33).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TelOrden {
+    pub orden: String,
+}
+
+/// 4.3: instantánea del estado corriente (FR-32). `datos` es el JSON que
+/// compone el dispositivo: estado del canal, navegación, mapa y los
+/// elementos accionables de la interfaz.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Snapshot {
+    pub datos: String,
+}
+
 /// 3.2 (D2): `file_ready`, del teléfono al diseñador. Dos acuses alrededor del
 /// sha256: `aceptando` con el `desde` (0 o el offset del `.parcial`) y luego
 /// `listo` o `rechazado` con el motivo. El nombre es el que quedó en el
@@ -359,6 +383,16 @@ pub enum Mensaje {
     FileTrozo(FileTrozo),
     /// 3.2: acuse del teléfono (tipo 20, por `ctl`).
     FileReady(FileReady),
+    /// 4.3: lote de Telemetría (tipo 23, **sólo** por `Canal::Tel`): el
+    /// drenaje del anillo con su cadencia de ~250 ms.
+    TelLote(TelLote),
+    /// 4.3: orden de Telemetría del diseñador (tipo 24, por `ctl`):
+    /// `suspend`/`resume`. Cortar el flujo no detiene la grabación local.
+    TelOrden(TelOrden),
+    /// 4.3: petición de instantánea (tipo 25, por `ctl`).
+    SnapshotReq,
+    /// 4.3: instantánea del estado corriente (tipo 26, por `ctl`).
+    Snapshot(Snapshot),
     /// 3.2: decisión del panel (tipo 21, por `ctl`).
     PanelDecision(PanelDecision),
     /// 3.2: arranque de la sesión local (tipo 22, por `ctl`).
@@ -418,6 +452,8 @@ impl Mensaje {
             Mensaje::Tick(_) => Canal::Tick,
             // 3.2 (D4): el contenido del Fichero es lo único que va por `file`.
             Mensaje::FileTrozo(_) => Canal::File,
+            // 4.3: el lote de Telemetría es contenido y viaja por su puerta.
+            Mensaje::TelLote(_) => Canal::Tel,
             _ => Canal::Ctl,
         }
     }
@@ -448,6 +484,10 @@ impl Mensaje {
             FileReady(m) => (TipoCtl::FileReady, serde_json::to_string(m).unwrap()),
             PanelDecision(m) => (TipoCtl::PanelDecision, serde_json::to_string(m).unwrap()),
             SessionStart(m) => (TipoCtl::SessionStart, serde_json::to_string(m).unwrap()),
+            TelLote(m) => (TipoCtl::TelLote, serde_json::to_string(m).unwrap()),
+            TelOrden(m) => (TipoCtl::TelOrden, serde_json::to_string(m).unwrap()),
+            SnapshotReq => (TipoCtl::SnapshotReq, "{}".into()),
+            Snapshot(m) => (TipoCtl::Snapshot, serde_json::to_string(m).unwrap()),
         };
         Sobre {
             tipo: t,
@@ -524,6 +564,10 @@ impl Mensaje {
             TipoCtl::FileReady => FileReady(serde_json::from_str(s).map_err(*decidir)?),
             TipoCtl::PanelDecision => PanelDecision(serde_json::from_str(s).map_err(*decidir)?),
             TipoCtl::SessionStart => SessionStart(serde_json::from_str(s).map_err(*decidir)?),
+            TipoCtl::TelLote => TelLote(serde_json::from_str(s).map_err(*decidir)?),
+            TipoCtl::TelOrden => TelOrden(serde_json::from_str(s).map_err(*decidir)?),
+            TipoCtl::SnapshotReq => SnapshotReq,
+            TipoCtl::Snapshot => Snapshot(serde_json::from_str(s).map_err(*decidir)?),
         })
     }
 }
@@ -646,6 +690,11 @@ mod pruebas {
                 hora_inicio_utc: Some("2026-11-26T12:00:00Z".into()),
                 modelo_resumen: Some("77 trkpts".into()),
             }),
+            // 4.3: los tres mensajes de Telemetría viajan y vuelven.
+            Mensaje::TelLote(TelLote { datos: "{\"ver\":1,\"reg\":[]}".into() }),
+            Mensaje::TelOrden(TelOrden { orden: "suspend".into() }),
+            Mensaje::SnapshotReq,
+            Mensaje::Snapshot(Snapshot { datos: "{\"nav\":null}".into() }),
         ];
         for m in casos {
             let (t, carga) = m.serializar();

@@ -14,6 +14,8 @@ ed25519-dalek = "2"
 signature = "2"
 sha2 = "0.10"
 base64 = "0.22"
+# 3.7 (AD-11): el GPX de la traza real se parsea en pull, nunca DOM.
+quick-xml = "0.42"
 
 [dev-dependencies]
 # Humo del canal (2.3): cliente TLS mínimo para hablar con el teléfono de

@@ -590,6 +590,7 @@ version = "0.1.0"
 dependencies = [
  "base64",
  "ed25519-dalek",
+ "quick-xml",
  "rand_core",
  "rustls",
  "serde",

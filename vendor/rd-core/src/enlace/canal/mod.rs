@@ -33,7 +33,7 @@ pub use emision::{
 };
 pub use mensajes::{
     CodigoError, Entrada, FilePush, FileReady, FileTrozo, Mensaje, PanelDecision, Relleno,
-    RespuestaReloj, SessionStart, Sobre, SondaReloj,
+    RespuestaReloj, SessionStart, Snapshot, Sobre, SondaReloj, TelLote, TelOrden,
 };
 pub use fichero::{
     ficha_de_ruta, DecisionPanel, EstadoTransferencia, Ficha, PlanEnvio, Recepcion, RechazoFichero,
