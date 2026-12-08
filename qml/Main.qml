@@ -1143,8 +1143,12 @@ ApplicationWindow {
     // registro de la 3.5 (`ficheros_sim/`). El `session_id` es el hilo
     // conductor (AD-18): Fichero, telemetría y traza se casan por él, y el
     // expediente sobrevive a reiniciar Navius (FR-33).
+    // `dataDirPath`, no `dataDirUri`: el expediente lo escribe Rust con
+    // `std::fs`, que necesita la ruta de disco PLANA; la URI lleva el
+    // prefijo `file://` y `create_dir_all` la rechaza (pasado real en el
+    // banco del 8/12: el Timer drenaba y el fichero no aparecía).
     readonly property string _telExpedientePath:
-        dataDirUri + "/ficheros_sim/telemetria-" + (root._registroSessionId !== "" ? root._registroSessionId : "sin-sesion") + ".jsonl"
+        dataDirPath + "/ficheros_sim/telemetria-" + (root._registroSessionId !== "" ? root._registroSessionId : "sin-sesion") + ".jsonl"
     // 4.3/4.4: drenaje del anillo con cadencia ~250 ms. UN solo consumidor
     // del anillo con DOS bocas: el expediente local (siempre que la puerta
     // esté abierta y haya sesión anotada — la grabación es independiente del
