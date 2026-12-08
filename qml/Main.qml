@@ -1142,6 +1142,13 @@ ApplicationWindow {
     // 4.3: lote esperado de un turno en que el canal estaba drenando `tick`;
     // se reintenta el turno siguiente, en orden (nunca se pierde).
     property string _telPendiente: ""
+    // 4.5: el Timer de drenaje se puede pausar desde el plano de Debug
+    // (`tel pausa_dren`/`tel reanuda_dren`): el informe FR-45 se compone del
+    // anillo, y con el Timer drenando cada 250 ms el anillo sólo guarda lo
+    // acumulado desde el último drenaje (~0-1 registros). Pausado el drenaje,
+    // el anillo se llena y el informe tiene filas. NO toca la grabación: el
+    // Timer es el único que drena; en pausa, los registros se acumulan.
+    property bool _telDrenajePausado: false
     // 4.4: el expediente de Telemetría de la sesión en curso, junto al
     // registro de la 3.5 (`ficheros_sim/`). El `session_id` es el hilo
     // conductor (AD-18): Fichero, telemetría y traza se casan por él, y el
@@ -1165,6 +1172,7 @@ ApplicationWindow {
         repeat: true
         running: root.simGpsRealActivo && telemetriaPasiva.item !== null
         onTriggered: {
+            if (root._telDrenajePausado) return
             // La sesión se sondea AQUÍ, no en el binding: una lectura dentro
             // del drenaje del canal es el fallo de reentrancia que ya se cazó
             // una vez (2.5, `entregados_feed`).
@@ -11946,6 +11954,12 @@ ApplicationWindow {
                 var maxTel = restoTel.replace(/^drenar\s*/i, "").trim()
                 var loteTel = telemetriaPasiva.item.drenar(maxTel.length > 0 ? parseInt(maxTel, 10) : 64)
                 root._ackNota = "tel drenar: " + loteTel
+            } else if (restoTel === "pausa_dren") {
+                root._telDrenajePausado = true
+                root._ackNota = "tel pausa_dren: el anillo empieza a acumular (el informe tendrá filas)"
+            } else if (restoTel === "reanuda_dren") {
+                root._telDrenajePausado = false
+                root._ackNota = "tel reanuda_dren: el drenaje sigue su ritmo"
             } else if (restoTel === "probe") {
                 // 4.x: una anotación manual con valores fijos — prueba que el
                 // OBJETO y el MÉTODO funcionan sin depender del enganche de
