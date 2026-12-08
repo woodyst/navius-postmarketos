@@ -567,6 +567,52 @@ pub struct Telemetria {
         QString::from(a_json(&sesion, BUILD, &filas, &difs))
     }),
 
+    /// 4.5 (FR-45): informe contrastado contra una Traza real (GPX con
+    /// `<trkpt>`). Lee los puntos de la referencia con quick-xml (la misma
+    /// dependencia del lector del Reproductor), compone el informe y añade
+    /// las diferencias «esto no pasó con el GPS real». Devuelve el JSON o un
+    /// error en español.
+    pub informe_referencia: qt_method!(fn informe_referencia(&self, ruta: QString) -> QString {
+        use rd_core::informe::{a_json, componer, contra_referencia, UmbralesInforme};
+        use std::io::Read;
+        let mut texto = String::new();
+        if std::fs::File::open(ruta.to_string())
+            .and_then(|mut f| f.read_to_string(&mut texto))
+            .is_err()
+        {
+            return QString::from(format!("no se pudo leer la referencia: {}", ruta));
+        }
+        // Extracción plana de `<trkpt lat="…" lon="…">`: la referencia es una
+        // traza grabada, no un Fichero del contrato — no hace falta el lector
+        // completo del Reproductor.
+        let mut referencia: Vec<(f64, f64)> = Vec::new();
+        let mut resto = texto.as_str();
+        while let Some(pos) = resto.find("<trkpt") {
+            resto = &resto[pos + 7..];
+            let lat = resto.find("lat=\"").and_then(|i| {
+                let s = &resto[i + 6..];
+                let j = s.find('\"')?;
+                s[..j].parse::<f64>().ok()
+            });
+            let lon = resto.find("lon=\"").and_then(|i| {
+                let s = &resto[i + 6..];
+                let j = s.find('\"')?;
+                s[..j].parse::<f64>().ok()
+            });
+            if let (Some(a), Some(b)) = (lat, lon) {
+                referencia.push((a, b));
+            }
+        }
+        if referencia.is_empty() {
+            return QString::from("la referencia no trae ningún trkpt");
+        }
+        let rs: Vec<Registro> = self.anillo.vista().copied().collect();
+        let (filas, mut difs) = componer(&rs, &UmbralesInforme::default());
+        difs.extend(contra_referencia(&filas, &referencia, &UmbralesInforme::default()));
+        let sesion = format!("{:08x}", self.anillo.sesion());
+        QString::from(a_json(&sesion, BUILD, &filas, &difs))
+    }),
+
     /// 4.4: vuelca un lote DRENADO a un fichero de expediente (append, una
     /// línea JSON por lote). La serialización ya ocurrió en `drenar`; aquí
     /// sólo se escribe lo que salió del anillo (AD-17). Devuelve "" o el

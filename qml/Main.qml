@@ -11913,8 +11913,14 @@ ApplicationWindow {
             // 4.5 (FR-45): el informe alineado por tick, compuesto por el
             // dispositivo y SIN consumirse el anillo (fuera del camino del
             // tick: post-sesión o bajo demanda).
+            // `informe [ruta.gpx]`: sin argumento, el informe de la sesión;
+            // con ruta, contrastado contra esa Traza real (4.5).
+            var restoInf = cmd.replace(/^informe\s*/i, "").trim()
             if (telemetriaPasiva.item === null) {
                 root._ackNota = "informe: la puerta de depuración está apagada (no hay objeto)"
+            } else if (restoInf.length > 0) {
+                root._ackNota = "informe " + restoInf + ": "
+                              + telemetriaPasiva.item.informe_referencia(restoInf)
             } else {
                 root._ackNota = "informe: " + telemetriaPasiva.item.informe_json()
             }
