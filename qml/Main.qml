@@ -11742,6 +11742,27 @@ ApplicationWindow {
                 root._ackNota = "reproduce_bd: " + root._reproduceAviso
             }
         }
+        else if (/^tel(\s|$)/i.test(cmd)) {
+            // 4.1: la telemetría pasiva por el puerto de Debug. `tel estado`
+            // enseña el anillo sin consumirlo; `tel drenar [max]` lo drena
+            // (serialización SOLO aquí, AD-17). Sin puerta abierta no hay
+            // objeto (AD-19): el ack lo dice en vez de fallar en silencio.
+            var restoTel = cmd.replace(/^tel\s*/i, "").trim()
+            if (telemetriaPasiva.item === null) {
+                root._ackNota = "tel: la puerta de depuración está apagada (no hay objeto)"
+            } else if (/^drenar(\s+\d+)?$/i.test(restoTel) || restoTel === "drenar") {
+                var maxTel = restoTel.replace(/^drenar\s*/i, "").trim()
+                var loteTel = telemetriaPasiva.item.drenar(maxTel.length > 0 ? parseInt(maxTel, 10) : 64)
+                root._ackNota = "tel drenar: " + loteTel
+            } else if (restoTel === "" || restoTel.toLowerCase() === "estado") {
+                root._ackNota = "tel estado: " + telemetriaPasiva.item.estado()
+            } else if (/^sesion\s+[0-9a-fA-F]{1,8}$/.test(restoTel)) {
+                telemetriaPasiva.item.iniciar_sesion(parseInt(restoTel.split(/\s+/)[1], 16))
+                root._ackNota = "tel sesion: " + restoTel.split(/\s+/)[1]
+            } else {
+                root._ackNota = "tel: acción desconocida: " + restoTel
+            }
+        }
         else if (/^ctl(\s|$)/i.test(cmd)) {
             // 3.4: los controles locales por el puerto de Debug (la vía sin
             // GUI del humo). Las mismas puertas que los botones: el feed es
