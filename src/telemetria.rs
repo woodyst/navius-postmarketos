@@ -486,6 +486,42 @@ pub struct Telemetria {
         Anillo::a_json(&lote).into()
     }),
 
+    /// 4.4: lista los expedientes de Telemetría del directorio dado
+    /// (`ficheros_sim/`): `["telemetria-….jsonl",…]` con su tamaño. Es la
+    /// fuente del `tel_exp listar`: el registro (3.5) dice QUÉ sesiones hubo;
+    /// esto dice QUÉ expedientes hay en disco (sobreviven a reiniciar).
+    pub expedientes_json: qt_method!(fn expedientes_json(&self, dir: QString) -> QString {
+        let mut nombres: Vec<String> = Vec::new();
+        if let Ok(rd) = std::fs::read_dir(dir.to_string()) {
+            for entrada in rd.flatten() {
+                let nombre = entrada.file_name().to_string_lossy().into_owned();
+                if nombre.starts_with("telemetria-") && nombre.ends_with(".jsonl") {
+                    let tam = entrada.metadata().map(|m| m.len()).unwrap_or(0);
+                    nombres.push(format!("{nombre}:{tam}"));
+                }
+            }
+        }
+        nombres.sort();
+        QString::from(format!("[\"{}\"]", nombres.join("\",\"")))
+    }),
+
+    /// 4.4: borra un expediente por nombre (AC 4.4: borrar sesiones es posible
+    /// desde la propia herramienta). Sólo `telemetria-*.jsonl` dentro del
+    /// directorio dado — nunca cualquier ruta (la validación fuerte vive en
+    /// QML, que pasa el nombre ya comprobado; aquí se rechaza cualquier cosa
+    /// con barra o `..`).
+    pub borrar_expediente: qt_method!(fn borrar_expediente(&self, dir: QString, nombre: QString) -> QString {
+        let n = nombre.to_string();
+        if n.contains('/') || n.contains("..") || !n.starts_with("telemetria-") || !n.ends_with(".jsonl") {
+            return QString::from("nombre no válido");
+        }
+        let ruta = std::path::Path::new(&dir.to_string()).join(&n);
+        match std::fs::remove_file(&ruta) {
+            Ok(()) => QString::from("borrado"),
+            Err(e) => QString::from(format!("no se pudo borrar: {e}")),
+        }
+    }),
+
     /// 4.6 (FR-38): detección de incidentes sobre lo que hay en el anillo
     /// SIN consumirlo (vista, no drenaje): separación mostrada↔emitida
     /// sostenida, radar esperado ausente y reactividad anómala tras recuperar

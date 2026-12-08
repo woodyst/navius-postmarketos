@@ -11884,6 +11884,31 @@ ApplicationWindow {
                 root._ackNota = "reproduce_bd: " + root._reproduceAviso
             }
         }
+        else if (/^tel_exp(\s|$)/i.test(cmd)) {
+            // 4.4: gestión del expediente de Telemetría desde la herramienta.
+            // `tel_exp listar` lista los ficheros (nombre + tamaño); `tel_exp
+            // borrar <nombre>` borra uno. Todo local (NFR-8): sin nube ni
+            // analítica; el diseñador los recupera por `session_id`.
+            var restoExp = cmd.replace(/^tel_exp\s*/i, "").trim()
+            var dirExp = dataDirPath + "/ficheros_sim"
+            if (telemetriaPasiva.item === null) {
+                root._ackNota = "tel_exp: la puerta de depuración está apagada (no hay objeto)"
+            } else if (restoExp.toLowerCase().startsWith("borrar ")) {
+                var nombre = restoExp.substring(7).trim()
+                // Sólo ficheros del expediente, nunca cualquier ruta (la doble
+                // validación vive también en Rust).
+                if (!/^telemetria-[A-Za-z0-9_.-]+\.jsonl$/.test(nombre)) {
+                    root._ackNota = "tel_exp borrar: nombre no válido (solo telemetria-*.jsonl)"
+                } else {
+                    root._ackNota = "tel_exp borrar " + nombre + ": "
+                                  + telemetriaPasiva.item.borrar_expediente(dirExp, nombre)
+                }
+            } else {
+                // Listado real del directorio: los expedientes sobreviven a
+                // reiniciar Navius y esto es lo que el diseñador recupera.
+                root._ackNota = "tel_exp listar: " + telemetriaPasiva.item.expedientes_json(dirExp)
+            }
+        }
         else if (/^informe(\s|$)/i.test(cmd)) {
             // 4.5 (FR-45): el informe alineado por tick, compuesto por el
             // dispositivo y SIN consumirse el anillo (fuera del camino del
