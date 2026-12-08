@@ -1139,6 +1139,9 @@ ApplicationWindow {
     }
     // 4.3: bandera del flujo (la pone `tel_orden`; nunca detiene la grabación).
     property bool _telSuspendido: false
+    // 4.3: lote esperado de un turno en que el canal estaba drenando `tick`;
+    // se reintenta el turno siguiente, en orden (nunca se pierde).
+    property string _telPendiente: ""
     // 4.4: el expediente de Telemetría de la sesión en curso, junto al
     // registro de la 3.5 (`ficheros_sim/`). El `session_id` es el hilo
     // conductor (AD-18): Fichero, telemetría y traza se casan por él, y el
@@ -1165,6 +1168,21 @@ ApplicationWindow {
             // La sesión se sondea AQUÍ, no en el binding: una lectura dentro
             // del drenaje del canal es el fallo de reentrancia que ya se cazó
             // una vez (2.5, `entregados_feed`).
+            // Lote pendiente de un turno anterior en que el canal estaba
+            // drenando `tick` (pasado real en el banco del 8/12: con una
+            // emisión en curso el lote se PERDÍA en vez de reintentarse).
+            // Se reintenta ANTES de drenar uno nuevo: el viejo es más antiguo
+            // y el orden por lotes es lo que garantiza el AC; si sigue ocupado,
+            // se espera otro turno sin acumular (el anillo local no se pierde:
+            // el expediente ya lleva su copia).
+            if (root._telPendiente.length > 0) {
+                var errPend = canal.enviar_tel(root._telPendiente)
+                if (errPend.length === 0) {
+                    root._telPendiente = ""
+                } else {
+                    return
+                }
+            }
             var lote = telemetriaPasiva.item.drenar(64)
             // El drenaje ya no devuelve `[]`: lleva cabecera de esquema y
             // `"n_reg":0` cuando no había nada. Escribir lotes vacíos infla el
@@ -1172,13 +1190,19 @@ ApplicationWindow {
             // 107 líneas vacías mientras los registros reales caían en el
             // fichero de la sesión).
             if (lote.indexOf("\"n_reg\":0") >= 0) return
-            // Boca 1: el expediente local (4.4).
+            // Boca 1: el expediente local (4.4). Se escribe ANTES de intentar
+            // el canal: la grabación es independiente del enlace (FR-33) y
+            // aunque el canal esté ocupado, el lote queda conservado en disco.
             var errVol = telemetriaPasiva.item.volcar_json(root._telExpedientePath, lote)
             if (errVol.length > 0) console.warn("[tel] expediente:", errVol)
             // Boca 2: el canal, si hay sesión viva y el flujo no está cortado.
             if (root._telSuspendido || !canal.hay_sesion()) return
             var err = canal.enviar_tel(lote)
-            if (err.length > 0) console.warn("[canal] tel no emitido:", err)
+            if (err.length > 0) {
+                // Ocupado (drenando `tick`): el lote queda pendiente y se
+                // reintenta el turno siguiente, en orden.
+                root._telPendiente = lote
+            }
         }
     }
     // Contador plano de control del feed de vuelta al canal (D5): es lo único
