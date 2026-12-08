@@ -65,12 +65,17 @@ ApplicationWindow {
     Loader {
         id: telemetriaPasiva
         active: root.simGpsRealActivo
-        sourceComponent: Component {
-            Telemetria {
-                id: tel
-                Connections {
-                    target: simFeed
-                    onPositionChanged: {
+        sourceComponent: Component { Telemetria { id: tel } }
+    }
+    // El enganche va FUERA del Loader: `Telemetria` es un QObject no visual y
+    // en Qt 5 no tiene propiedad por defecto que aloje hijos — un `Connections`
+    // dentro daba «Cannot assign to non-existent default property» (pasado
+    // real en el bench de la 4.1). La puerta AD-19 se conserva: sin Loader
+    // activo no hay `item`, `enabled` lo apaga y el handler ni se dispara.
+    Connections {
+        target: simFeed
+        enabled: telemetriaPasiva.item !== null
+        onPositionChanged: {
                         // Una llamada por tick entregado. `n` es el contador
                         // de entregados del propio feed; `fuente` 0 = feed.
                         // 4.2: los grupos de navegación y mapa viajan en la
@@ -102,10 +107,7 @@ ApplicationWindow {
                                        conMapa ? mapView.zoomLevel : -1,
                                        conMapa ? mapView.bearing : -1,
                                        conMapa ? mapView.pitch3d : -1)
-                    }
-                }
             }
-        }
     }
     // Canal TLS con el diseñador (2.3). La escucha nace con «Sim GPS real» y
     // muere al desactivarla (AD-19): sin puerta abierta no hay puerto abierto.
