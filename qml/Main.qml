@@ -56,6 +56,31 @@ ApplicationWindow {
         active: root.simGpsRealActivo
         sourceComponent: Component { GpsReproductor { } }
     }
+    // Telemetría pasiva (4.1, AD-17/AD-19): anillo de structs fijos que se
+    // llena con una llamada por tick desde `position_changed`. Nace y muere
+    // CON la puerta de Debug, en el mismo patrón que el Reproductor: apagada
+    // no hay objeto, ni anillo, ni llamada asociada. El enganche es el handler
+    // que ya existe del feed: aquí sólo se delega, cero lógica en el camino
+    // caliente (la serialización ocurre sólo en `drenar`, lo llama 4.3).
+    Loader {
+        id: telemetriaPasiva
+        active: root.simGpsRealActivo
+        sourceComponent: Component {
+            Telemetria {
+                id: tel
+                Connections {
+                    target: simFeed
+                    onPositionChanged: {
+                        // Una llamada por tick entregado. `n` es el contador
+                        // de entregados del propio feed; `fuente` 0 = feed.
+                        tel.anotar_pos(simFeed.pos_lat, simFeed.pos_lon,
+                                       simFeed.pos_speed_kmh, simFeed.pos_accuracy,
+                                       simFeed.pos_has_fix, simFeed.entregados, 0)
+                    }
+                }
+            }
+        }
+    }
     // Canal TLS con el diseñador (2.3). La escucha nace con «Sim GPS real» y
     // muere al desactivarla (AD-19): sin puerta abierta no hay puerto abierto.
     SimCanal       { id: canal }

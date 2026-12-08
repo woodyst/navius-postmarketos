@@ -44,6 +44,7 @@ mod satellite_model;
 mod sim_gps_feed;
 mod sim_canal;
 mod sim_ficheros;
+mod telemetria;
 
 use gps_reproductor::GpsReproductor;
 use i18n_units::{NavI18n, NavUnits};
@@ -57,6 +58,7 @@ use nav_tts::NavTts;
 use satellite_model::SatelliteModel;
 use sim_canal::SimCanalQObj;
 use sim_gps_feed::SimGpsFeed;
+use telemetria::Telemetria;
 
 fn main() {
     // Allow QML XMLHttpRequest to read/write local file:// URLs (debug command file).
@@ -115,6 +117,14 @@ fn main() {
         cstr!("Navius"),
         1, 0,
         cstr!("SimCanal"),
+    );
+    // Telemetría pasiva (historia 4.1, AD-17): anillo de structs fijos por
+    // tick, serialización sólo en el drenaje. QML la instancia SÓLO con la
+    // puerta de depuración abierta (AD-19): apagada no existe el objeto.
+    qml_register_type::<Telemetria>(
+        cstr!("Navius"),
+        1, 0,
+        cstr!("Telemetria"),
     );
     qml_register_type::<NavHttp>(
         cstr!("Navius"),
