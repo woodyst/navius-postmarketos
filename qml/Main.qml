@@ -91,7 +91,8 @@ ApplicationWindow {
                         var conNav = root._navActive ? 1 : 0
                         var paso = conNav ? navBar._step : -1
                         var conMapa = mapView._hasPos ? 1 : 0
-                        tel.anotar_pos(simFeed.pos_lat, simFeed.pos_lon,
+                        var telObj = telemetriaPasiva.item
+                        telObj.anotar_pos(simFeed.pos_lat, simFeed.pos_lon,
                                        simFeed.pos_speed_kmh, simFeed.pos_accuracy,
                                        simFeed.pos_has_fix, simFeed.entregados, 0,
                                        conNav, paso,
