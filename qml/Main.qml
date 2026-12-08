@@ -11887,10 +11887,13 @@ ApplicationWindow {
                 // OBJETO y el MÉTODO funcionan sin depender del enganche de
                 // `position_changed`. Si `probe` sube el contador y la
                 // reproducción no, el fallo está en el Connections.
+                // 25 argumentos EXACTOS (la firma de `anotar_pos`): un cero
+                // de más y qmetaobject rechaza la llamada en silencio — pasado
+                // real en el banco del 8/12.
                 telemetriaPasiva.item.anotar_pos(40.4168, -3.7038, 30.0, 5.0,
                                                  true, -1, 2,
-                                                 0, 0, 0, 0, 0, 0, 0, 0,
-                                                 0, 0, 0, 0, 0,
+                                                 0, 0, 0, 0, 0, 0,
+                                                 0, 0, 0, 0, 0, 0,
                                                  0, 0, 0, 0, 0, 0)
                 root._ackNota = "tel probe: anotado a mano"
             } else if (restoTel === "" || restoTel.toLowerCase() === "estado") {

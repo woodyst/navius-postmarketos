@@ -366,6 +366,10 @@ fn neutro() -> Registro {
 pub struct Telemetria {
     base: qt_base_class!(trait QObject),
     anillo: Anillo,
+    /// Diagnóstico 4.x: cuántas veces ha ENTRADO en `anotar_pos`. Lo enseña
+    /// `estado`: si sube pero `registros` no, el fallo está dentro del push;
+    /// si no sube, el enganche de QML no dispara.
+    intentos: u64,
 
     /// Un registro por tick con los grupos que QML pueda pasar. Lo llama
     /// Main.qml desde el handler de `position_changed` del feed (una llamada,
@@ -404,6 +408,7 @@ pub struct Telemetria {
         mapa_bearing: f32,
         mapa_pitch: f32,
     ) {
+        self.intentos += 1;
         let mut r = neutro();
         r.t_ms = reloj_ms();
         r.n = n;
@@ -557,12 +562,13 @@ pub struct Telemetria {
     /// por una bandera suya.
     pub estado: qt_method!(fn estado(&self) -> QString {
         format!(
-            "{{\"ver\":{},\"activa\":true,\"registros\":{},\"descartados\":{},\"capacidad\":{},\"sesion\":\"{:08x}\"}}",
+            "{{\"ver\":{},\"activa\":true,\"registros\":{},\"descartados\":{},\"capacidad\":{},\"sesion\":\"{:08x}\",\"intentos\":{}}}",
             VER,
             self.anillo.len(),
             self.anillo.descartados(),
             CAPACIDAD,
-            self.anillo.sesion()
+            self.anillo.sesion(),
+            self.intentos
         ).into()
     }),
 }
