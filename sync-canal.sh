@@ -54,6 +54,9 @@ construir() {
     # 4.6: la detección de incidentes es pura (sin Qt ni red) y el teléfono
     # la corre sobre lo drenado del anillo: viaja en el recorte.
     recortar_pruebas "$ORIGEN/src/incidentes.rs" > "$destino/src/incidentes.rs"
+    # 4.5: el informe FR-45 lo compone el dispositivo (AD-17); misma regla
+    # que incidentes: pura y en el recorte.
+    recortar_pruebas "$ORIGEN/src/informe.rs" > "$destino/src/informe.rs"
     cat > "$destino/src/lib.rs" << 'RS'
 //! Núcleo Route Designer, recorte para Navius: el canal, las constantes del
 //! contrato del Fichero y la detección de incidentes (ver LEEME.txt).
@@ -63,6 +66,9 @@ pub mod contrato;
 
 /// Detección de incidentes sobre la Telemetría (4.6, FR-38).
 pub mod incidentes;
+
+/// Informe de comparación FR-45 (4.5).
+pub mod informe;
 
 pub mod enlace {
     pub mod canal;

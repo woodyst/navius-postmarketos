@@ -512,6 +512,20 @@ pub struct Telemetria {
         QString::from(format!("[{}]", partes.join(",")))
     }),
 
+    /// 4.5 (FR-45): compone el informe alineado por tick sobre lo que hay en
+    /// el anillo SIN consumirlo. Fuera del camino del tick: lo llama el
+    /// comando `informe` de Debug o el diseñador al acaba la sesión. La
+    /// comparación contra una Traza real llega con la referencia (el
+    /// `report_req` del diseñador la adjunta); por ahora el informe lleva lo
+    /// que la sesión dice de sí misma.
+    pub informe_json: qt_method!(fn informe_json(&self) -> QString {
+        use rd_core::informe::{a_json, componer, UmbralesInforme};
+        let rs: Vec<Registro> = self.anillo.vista().copied().collect();
+        let (filas, difs) = componer(&rs, &UmbralesInforme::default());
+        let sesion = format!("{:08x}", self.anillo.sesion());
+        QString::from(a_json(&sesion, BUILD, &filas, &difs))
+    }),
+
     /// 4.4: vuelca un lote DRENADO a un fichero de expediente (append, una
     /// línea JSON por lote). La serialización ya ocurrió en `drenar`; aquí
     /// sólo se escribe lo que salió del anillo (AD-17). Devuelve "" o el

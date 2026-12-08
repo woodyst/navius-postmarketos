@@ -7,6 +7,9 @@ pub mod contrato;
 /// Detección de incidentes sobre la Telemetría (4.6, FR-38).
 pub mod incidentes;
 
+/// Informe de comparación FR-45 (4.5).
+pub mod informe;
+
 pub mod enlace {
     pub mod canal;
 }

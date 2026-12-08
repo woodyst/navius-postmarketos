@@ -11850,6 +11850,16 @@ ApplicationWindow {
                 root._ackNota = "reproduce_bd: " + root._reproduceAviso
             }
         }
+        else if (/^informe(\s|$)/i.test(cmd)) {
+            // 4.5 (FR-45): el informe alineado por tick, compuesto por el
+            // dispositivo y SIN consumirse el anillo (fuera del camino del
+            // tick: post-sesión o bajo demanda).
+            if (telemetriaPasiva.item === null) {
+                root._ackNota = "informe: la puerta de depuración está apagada (no hay objeto)"
+            } else {
+                root._ackNota = "informe: " + telemetriaPasiva.item.informe_json()
+            }
+        }
         else if (/^incidentes(\s|$)/i.test(cmd)) {
             // 4.6 (FR-38): la lista de incidentes sobre lo que hay en el
             // anillo SIN consumirlo. La vía sin GUI de `incidentes.listar`.
