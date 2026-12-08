@@ -73,9 +73,35 @@ ApplicationWindow {
                     onPositionChanged: {
                         // Una llamada por tick entregado. `n` es el contador
                         // de entregados del propio feed; `fuente` 0 = feed.
+                        // 4.2: los grupos de navegación y mapa viajan en la
+                        // MISMA llamada (QML es el único orquestador): si la
+                        // navegación está activa se pasa `con_nav` 1 y sus
+                        // valores leídos de propiedades existentes (no se
+                        // escribe nada, S-2). Mapa: `con_mapa` 1 cuando hay
+                        // posición; zoom/orientación/inclinación del visor.
+                        var conNav = root._navActive ? 1 : 0
+                        var paso = conNav ? navBar._step : -1
+                        var conMapa = mapView._hasPos ? 1 : 0
                         tel.anotar_pos(simFeed.pos_lat, simFeed.pos_lon,
                                        simFeed.pos_speed_kmh, simFeed.pos_accuracy,
-                                       simFeed.pos_has_fix, simFeed.entregados, 0)
+                                       simFeed.pos_has_fix, simFeed.entregados, 0,
+                                       conNav, paso,
+                                       (conNav && navBar._distPasoM !== undefined) ? navBar._distPasoM : -1,
+                                       (conNav && navBar._distKm !== undefined) ? navBar._distKm * 1000 : -1,
+                                       (conNav && navBar._timeSec !== undefined) ? Math.round(navBar._timeSec) : -1,
+                                       (conNav && navBar._speedShownKmh !== undefined) ? navBar._speedShownKmh : -1,
+                                       (conNav && root._navData && root._navData.routeId) ? root._navData.routeId : 0,
+                                       (conNav && gpsSource.bearing !== undefined) ? gpsSource.bearing : -1,
+                                       (conNav && gpsSource.lat !== undefined) ? gpsSource.lat : 0,
+                                       (conNav && gpsSource.lon !== undefined) ? gpsSource.lon : 0,
+                                       (conNav && gpsSource.distRouteM !== undefined) ? gpsSource.distRouteM : -1,
+                                       (conNav && gpsSource.drActive) ? Date.now() : 0,
+                                       conMapa,
+                                       conMapa ? mapView._centerLat : 0,
+                                       conMapa ? mapView._centerLon : 0,
+                                       conMapa ? mapView.zoomLevel : -1,
+                                       conMapa ? mapView.bearing : -1,
+                                       conMapa ? mapView.pitch3d : -1)
                     }
                 }
             }

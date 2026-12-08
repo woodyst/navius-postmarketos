@@ -1,4 +1,4 @@
-//! Telemetría pasiva (historia 4.1, AD-17).
+//! Telemetría pasiva (historias 4.1 + 4.2, AD-17).
 //!
 //! Un anillo de structs fijos por tick: `anotar_pos` mete un registro en
 //! O(1) desde la llamada que Main.qml ya hace en `position_changed`; no hay
@@ -10,36 +10,75 @@
 //! puerta de Debug cerrada no existe el objeto — no hay anillo, ni llamada, ni
 //! temporizador asociado.
 //!
+//! 4.2 — el registro es ANCHO: además del GPS del tick, lleva los grupos de
+//! navegación, avisos y mapa que QML pasa por parámetro (QML es el único
+//! orquestador; aquí sólo se guardan). Los grupos que no aplican llevan su
+//! bandera (`flags`) a 0. Además existe `anotar_evento`: los cambios de UI
+//! fuera de tick (aparece un aviso, cambia la indicación) producen registro
+//! sin esperar un tick nuevo, con `n = -1`.
+//!
 //! El anillo es una estructura de datos pura (`Anillo`), testeable sin Qt;
 //! `Telemetria` es sólo su cáscara publicada a QML.
+//!
+//! Esquema versionado: `VER = 1`. Documentado en
+//! `docs/TELEMETRIA-ESQUEMA.md` (repo del teléfono), con los sensibles
+//! marcados. La posición (lat/lon) es sensible: el drenaje la anuncia en la
+//! cabecera (`"sens"`), no registro a registro.
 
 use qmetaobject::*;
 use std::collections::VecDeque;
 
-/// Capacidad del anillo en registros. A ~120 B por registro (ver `TAM_MAX_B`)
-/// son ~500 kB por sesión: cabe de sobra en la RAM del epo2 y, aun así, es
-/// acotado — un productor desbocado sólo puede descartar registros viejos.
+/// Versión del esquema de campos (D3 de la 4.2). Todo drenaje la anuncia.
+pub const VER: u32 = 1;
+
+/// Versión del binario que la Cabecera del drenaje anuncia (AD-18). Se
+/// actualiza a mano junto al APKBUILD: es la misma cifra que recibe el
+/// usuario, y el esquema de telemetría se lee contra ella.
+pub const BUILD: &str = env!("CARGO_PKG_VERSION");
+
+/// Capacidad del anillo en registros. Con el struct de 4.2 (~160 B) son
+/// ~650 kB por sesión: acotado y holgado para la RAM del epo2; un productor
+/// desbocado sólo puede descartar registros viejos.
 pub const CAPACIDAD: usize = 4096;
 
-/// Techo declarado del tamaño del registro. La prueba lo verifica con
-/// `size_of`: si alguien añade un campo que lo haga crecer, el test falla y
-/// obliga a decidir (el AC pide structs fijos SIN crecimiento silencioso).
-pub const TAM_MAX_B: usize = 128;
+/// Techo declarado del tamaño del registro (4.2 lo sube de 128 a 256). La
+/// prueba lo verifica con `size_of`: si alguien añade un campo que lo haga
+/// crecer, el test falla y obliga a decidir.
+pub const TAM_MAX_B: usize = 256;
+
+// Banderas del registro (`flags`): qué grupos son reales.
+pub const F_GPS: u32 = 1 << 0;      // el GPS del tick (siempre en anotar_pos)
+pub const F_NAV: u32 = 1 << 1;      // navegación activa (ruta, paso, ETA…)
+pub const F_AVISO: u32 = 1 << 2;    // hay un aviso asociado al registro
+pub const F_MAPA: u32 = 1 << 3;     // centro/zoom/orientación capturados
+pub const F_EVENTO: u32 = 1 << 4;   // registro de cambio de UI fuera de tick
 
 /// Origen del registro. Bandera, no cadena: el anillo no almacena texto.
 pub const FUENTE_FEED: u8 = 0;      // SimGpsFeed (fichero reproduciendo)
 pub const FUENTE_CANAL: u8 = 1;     // ticks que vienen del diseñador
 pub const FUENTE_HARDWARE: u8 = 2;  // GPS físico
 
-/// Un registro por tick. Campos fijos: enteros y flotantes de tamaño conocido,
-/// sin punteros ni heap. `sesion` lleva los 4 hex de `session_id` como u32
-/// (AD-18), no la cadena: el anillo no guarda texto.
+/// Códigos de evento de UI (4.2, D2). Ids numéricos: el anillo no guarda
+/// texto. Los que QML ya dispara se mapean aquí sin lógica nueva.
+pub mod evento {
+    pub const AVISO_RADAR: u16 = 1;
+    pub const AVISO_QUITA: u16 = 2;
+    pub const INDICACION_CAMBIA: u16 = 3;
+    pub const RECALCULO: u16 = 4;
+    pub const DR_ENTRA: u16 = 5;
+    pub const DR_SALE: u16 = 6;
+}
+
+/// Un registro por tick (o por cambio de UI declarado). Campos fijos:
+/// enteros y flotantes de tamaño conocido, sin punteros ni heap. `sesion`
+/// lleva los 4 hex de `session_id` como u32 (AD-18), no la cadena.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C)]
 pub struct Registro {
     /// Monótono en ms desde el arranque del proceso (reloj de `reloj_ms`).
     pub t_ms: i64,
-    /// Número de tick que lo generó (`entregados` del feed).
+    /// Número de tick que lo generó (`entregados` del feed); -1 si no hay
+    /// tick (registro de evento fuera de tick).
     pub n: i32,
     pub lat: f64,
     pub lon: f64,
@@ -49,6 +88,49 @@ pub struct Registro {
     pub fuente: u8,
     /// u32 con los 4 hex del `session_id` (AD-18).
     pub sesion: u32,
+    /// Banderas de grupos reales (F_GPS, F_NAV, F_AVISO, F_MAPA, F_EVENTO).
+    pub flags: u32,
+
+    // ── Navegación (sólo reales con F_NAV) ─────────────────────────────────
+    /// Paso activo de la guía (-1 si no hay).
+    pub paso: i32,
+    /// Distancia al paso siguiente (m); -1 desconocida.
+    pub dist_paso_m: f32,
+    /// Distancia restante al destino (m); -1 desconocida.
+    pub restante_m: f32,
+    /// ETA restante (s); -1 desconocida.
+    pub eta_s: i32,
+    /// Velocidad MOSTRADA por la navegación (km/h) — puede diferir de la
+    /// emitida por el GPS: ésa es la comparación que interesa (FR-45).
+    pub kmh_mostrada: f32,
+    /// Id de la ruta activa (hash u32 del shape; 0 si no hay).
+    pub ruta_id: u32,
+    /// Indicaciones de la vía: rumbo real (grados, 0 = norte) del shape en
+    /// el punto ajustado; -1 si no se puede leer.
+    rumbo_via: f32,
+
+    // ── Ajuste a ruta (sólo reales con F_NAV) ──────────────────────────────
+    /// Posición MOSTRADA (ajustada a ruta si dentro de snapDistM): lat/lon.
+    pub lat_mostrada: f64,
+    pub lon_mostrada: f64,
+    /// Distancia de la posición emitida a la ruta (m); -1 desconocida.
+    pub dist_ruta_m: f32,
+    /// Cuenta muerta activa y desde cuándo (ms monótonos; 0 si no hay).
+    pub dr_desde_ms: i64,
+
+    // ── Mapa (sólo reales con F_MAPA) ───────────────────────────────────────
+    pub mapa_lat: f64,
+    pub mapa_lon: f64,
+    pub mapa_zoom: f32,
+    /// Orientación del mapa (grados) e inclinación (pitch3d).
+    pub mapa_bearing: f32,
+    pub mapa_pitch: f32,
+
+    // ── Evento de UI (sólo con F_EVENTO) ───────────────────────────────────
+    /// Código del evento (módulo `evento`).
+    pub evento: u16,
+    /// Magnitud asociada al evento (distancia del radar, rumbo, …).
+    pub magnitud: f32,
 }
 
 /// Anillo de registros: `VecDeque` con capacidad fija y descarte del viejo
@@ -129,11 +211,22 @@ impl Anillo {
         self.registros.iter()
     }
 
-    /// Serialización del drenaje: SOLO aquí (AD-17). Formato plano, sin
-    /// dependencias: un array JSON de objetos con los campos del registro.
+    /// Serialización del drenaje: SOLO aquí (AD-17). Cabecera de esquema
+    /// (versión, sesión, build, aviso de sensibles) seguida del array de
+    /// registros (D3/D5 de la 4.2). Formato plano, sin dependencias.
     pub fn a_json(lote: &[Registro]) -> String {
-        let mut s = String::with_capacity(lote.len() * 160);
-        s.push('[');
+        let mut s = String::with_capacity(lote.len() * 320 + 256);
+        s.push_str(&format!(
+            "{{\"ver\":{},\"sesion\":\"{:08x}\",\"build\":\"{}\",\"sens\":[\"lat\",\"lon\"],\"n_reg\":{}", 
+            VER,
+            if lote.is_empty() { 0 } else { lote[0].sesion },
+            BUILD,
+            lote.len()
+        ));
+        // La cabecera NO se cierra aquí: el objeto termina al cerrar el array
+        // de registros (`]}` al final), para que todo el drenaje sea un solo
+        // documento JSON.
+        s.push_str(",\"reg\":[");
         for (i, r) in lote.iter().enumerate() {
             if i > 0 {
                 s.push(',');
@@ -156,9 +249,53 @@ impl Anillo {
             s.push_str(&r.fuente.to_string());
             s.push_str(",\"sesion\":\"");
             s.push_str(&format!("{:08x}", r.sesion));
-            s.push_str("\"}");
+            s.push_str("\",\"flags\":");
+            s.push_str(&r.flags.to_string());
+            if r.flags & F_NAV != 0 {
+                s.push_str(",\"paso\":");
+                s.push_str(&r.paso.to_string());
+                s.push_str(",\"dist_paso\":");
+                s.push_str(&r.dist_paso_m.to_string());
+                s.push_str(",\"restante\":");
+                s.push_str(&r.restante_m.to_string());
+                s.push_str(",\"eta\":");
+                s.push_str(&r.eta_s.to_string());
+                s.push_str(",\"kmh_mostrada\":");
+                s.push_str(&r.kmh_mostrada.to_string());
+                s.push_str(",\"ruta_id\":");
+                s.push_str(&r.ruta_id.to_string());
+                s.push_str(",\"rumbo_via\":");
+                s.push_str(&r.rumbo_via.to_string());
+                s.push_str(",\"lat_mostrada\":");
+                s.push_str(&r.lat_mostrada.to_string());
+                s.push_str(",\"lon_mostrada\":");
+                s.push_str(&r.lon_mostrada.to_string());
+                s.push_str(",\"dist_ruta\":");
+                s.push_str(&r.dist_ruta_m.to_string());
+                s.push_str(",\"dr_desde\":");
+                s.push_str(&r.dr_desde_ms.to_string());
+            }
+            if r.flags & F_MAPA != 0 {
+                s.push_str(",\"mapa_lat\":");
+                s.push_str(&r.mapa_lat.to_string());
+                s.push_str(",\"mapa_lon\":");
+                s.push_str(&r.mapa_lon.to_string());
+                s.push_str(",\"mapa_zoom\":");
+                s.push_str(&r.mapa_zoom.to_string());
+                s.push_str(",\"mapa_bearing\":");
+                s.push_str(&r.mapa_bearing.to_string());
+                s.push_str(",\"mapa_pitch\":");
+                s.push_str(&r.mapa_pitch.to_string());
+            }
+            if r.flags & F_EVENTO != 0 {
+                s.push_str(",\"evento\":");
+                s.push_str(&r.evento.to_string());
+                s.push_str(",\"magnitud\":");
+                s.push_str(&r.magnitud.to_string());
+            }
+            s.push('}');
         }
-        s.push(']');
+        s.push_str("]}");
         s
     }
 }
@@ -169,19 +306,58 @@ fn reloj_ms() -> i64 {
     BASE.get_or_init(std::time::Instant::now).elapsed().as_millis() as i64
 }
 
+/// Valores neutros de los grupos que no aplican: un campo neutro con su
+/// bandera a 0 significa «no observado», y ésa es la diferencia con «0» real.
+fn neutro() -> Registro {
+    Registro {
+        t_ms: 0,
+        n: -1,
+        lat: 0.0,
+        lon: 0.0,
+        kmh: 0.0,
+        acc: 0.0,
+        has_fix: false,
+        fuente: 0,
+        sesion: 0,
+        flags: 0,
+        paso: -1,
+        dist_paso_m: -1.0,
+        restante_m: -1.0,
+        eta_s: -1,
+        kmh_mostrada: -1.0,
+        ruta_id: 0,
+        rumbo_via: -1.0,
+        lat_mostrada: 0.0,
+        lon_mostrada: 0.0,
+        dist_ruta_m: -1.0,
+        dr_desde_ms: 0,
+        mapa_lat: 0.0,
+        mapa_lon: 0.0,
+        mapa_zoom: -1.0,
+        mapa_bearing: -1.0,
+        mapa_pitch: -1.0,
+        evento: 0,
+        magnitud: 0.0,
+    }
+}
+
 // ---------------------------------------------------------------------------
-// Cáscara publicada a QML. Tres métodos y nada más: el anillo no tiene
-// propiedades notificadoras porque NADIE lo lee por tick — se consulta al
-// drenar o en `estado`, y eso lo hace el consumidor, no el camino del tick.
+// Cáscara publicada a QML. Métodos: el anillo no tiene propiedades
+// notificadoras porque NADIE lo lee por tick — se consulta al drenar o en
+// `estado`, y eso lo hace el consumidor, no el camino del tick.
 // ---------------------------------------------------------------------------
 #[derive(QObject, Default)]
 pub struct Telemetria {
     base: qt_base_class!(trait QObject),
     anillo: Anillo,
 
-    /// Un registro por tick. Lo llama Main.qml desde el handler de
-    /// `position_changed` del feed (una llamada, cero lógica). `t_ms` se sella
-    /// aquí con el reloj monótono del proceso: QML no aporta relojes.
+    /// Un registro por tick con los grupos que QML pueda pasar. Lo llama
+    /// Main.qml desde el handler de `position_changed` del feed (una llamada,
+    /// cero lógica). `t_ms` se sella aquí con el reloj monótono del proceso:
+    /// QML no aporta relojes. Los grupos `nav_*`/`mapa_*` llegan DESACTIVADOS
+    /// (banderas a 0) salvo que QML pase `con_nav`/`con_mapa` en 1, y sólo
+    /// entonces se rellenan con los valores dados: si la navegación no está
+    /// activa, no se inventa un paso 0.
     pub anotar_pos: qt_method!(fn anotar_pos(
         &mut self,
         lat: f64,
@@ -191,18 +367,84 @@ pub struct Telemetria {
         has_fix: bool,
         n: i32,
         fuente: u8,
+        // Grupos opcionales (D2): 0 = ausente. Los valores de navegación se
+        // pasan SIEMPRE; sólo se guardan si `con_nav` es 1.
+        con_nav: u8,
+        paso: i32,
+        dist_paso_m: f32,
+        restante_m: f32,
+        eta_s: i32,
+        kmh_mostrada: f32,
+        ruta_id: u32,
+        rumbo_via: f32,
+        lat_mostrada: f64,
+        lon_mostrada: f64,
+        dist_ruta_m: f32,
+        dr_desde_ms: i64,
+        con_mapa: u8,
+        mapa_lat: f64,
+        mapa_lon: f64,
+        mapa_zoom: f32,
+        mapa_bearing: f32,
+        mapa_pitch: f32,
     ) {
-        self.anillo.anotar(Registro {
-            t_ms: reloj_ms(),
-            n,
-            lat,
-            lon,
-            kmh,
-            acc,
-            has_fix,
-            fuente,
-            sesion: self.anillo.sesion(),
-        });
+        let mut r = neutro();
+        r.t_ms = reloj_ms();
+        r.n = n;
+        r.lat = lat;
+        r.lon = lon;
+        r.kmh = kmh;
+        r.acc = acc;
+        r.has_fix = has_fix;
+        r.fuente = fuente;
+        r.sesion = self.anillo.sesion();
+        r.flags = F_GPS;
+        if con_nav == 1 {
+            r.flags |= F_NAV;
+            r.paso = paso;
+            r.dist_paso_m = dist_paso_m;
+            r.restante_m = restante_m;
+            r.eta_s = eta_s;
+            r.kmh_mostrada = kmh_mostrada;
+            r.ruta_id = ruta_id;
+            r.rumbo_via = rumbo_via;
+            r.lat_mostrada = lat_mostrada;
+            r.lon_mostrada = lon_mostrada;
+            r.dist_ruta_m = dist_ruta_m;
+            r.dr_desde_ms = dr_desde_ms;
+        }
+        if con_mapa == 1 {
+            r.flags |= F_MAPA;
+            r.mapa_lat = mapa_lat;
+            r.mapa_lon = mapa_lon;
+            r.mapa_zoom = mapa_zoom;
+            r.mapa_bearing = mapa_bearing;
+            r.mapa_pitch = mapa_pitch;
+        }
+        self.anillo.anotar(r);
+    }),
+
+    /// Cambio de UI fuera de tick (D2): aparece un aviso, cambia la
+    /// indicación, entra o sale la cuenta muerta. Lleva `n = -1` y su
+    /// instante; la magnitud es lo que cuantifica el cambio (distancia del
+    /// radar, rumbo nuevo…). `codigo` usa los ids del módulo `evento`.
+    pub anotar_evento: qt_method!(fn anotar_evento(
+        &mut self,
+        codigo: u16,
+        magnitud: f32,
+        lat: f64,
+        lon: f64,
+    ) {
+        let mut r = neutro();
+        r.t_ms = reloj_ms();
+        r.n = -1;
+        r.lat = lat;
+        r.lon = lon;
+        r.sesion = self.anillo.sesion();
+        r.flags = F_GPS | F_EVENTO;
+        r.evento = codigo;
+        r.magnitud = magnitud;
+        self.anillo.anotar(r);
     }),
 
     /// Anota la sesión en curso (AD-18) y vacía el anillo: las sesiones no se
@@ -213,19 +455,20 @@ pub struct Telemetria {
 
     /// Drena hasta `max` registros como JSON. Único punto de serialización;
     /// lotes o demanda, nunca al recoger (AD-17). La 4.3 lo llamará el flujo
-    /// en vivo; en la 4.1 lo prueba el guion.
+    /// en vivo; en la 4.1/4.2 lo prueba el guion.
     pub drenar: qt_method!(fn drenar(&mut self, max: i32) -> String {
         let lote = self.anillo.drenar(max.max(0) as usize);
         Anillo::a_json(&lote)
     }),
 
-    /// Estado corriente para el plano de control: `{activa, registros,
+    /// Estado corriente para el plano de control: `{ver, activa, registros,
     /// descartados, capacidad, sesion}`. `activa` es siempre true dentro del
     /// objeto — la puerta AD-19 se verifica por la EXISTENCIA del objeto, no
     /// por una bandera suya.
     pub estado: qt_method!(fn estado(&self) -> String {
         format!(
-            "{{\"activa\":true,\"registros\":{},\"descartados\":{},\"capacidad\":{},\"sesion\":\"{:08x}\"}}",
+            "{{\"ver\":{},\"activa\":true,\"registros\":{},\"descartados\":{},\"capacidad\":{},\"sesion\":\"{:08x}\"}}",
+            VER,
             self.anillo.len(),
             self.anillo.descartados(),
             CAPACIDAD,
@@ -239,21 +482,22 @@ mod tests {
     use super::*;
 
     fn reg(n: i32) -> Registro {
-        Registro {
-            t_ms: n as i64,
-            n,
-            lat: 40.0 + n as f64 / 1e5,
-            lon: -3.0,
-            kmh: 30.0,
-            acc: 5.0,
-            has_fix: true,
-            fuente: FUENTE_FEED,
-            sesion: 0x0badc0de,
-        }
+        let mut r = neutro();
+        r.t_ms = n as i64;
+        r.n = n;
+        r.lat = 40.0 + n as f64 / 1e5;
+        r.lon = -3.0;
+        r.kmh = 30.0;
+        r.acc = 5.0;
+        r.has_fix = true;
+        r.fuente = FUENTE_FEED;
+        r.sesion = 0x0badc0de;
+        r.flags = F_GPS;
+        r
     }
 
     /// El struct de registro cabe en su tamaño declarado: campos fijos sin
-    /// crecimiento silencioso (AC: «structs fijos»).
+    /// crecimiento silencioso (AC: «structs fijos»). 4.2 lo amplió a 256 B.
     #[test]
     fn el_registro_cabe_en_su_tamanio_declarado() {
         assert!(
@@ -283,7 +527,7 @@ mod tests {
     /// El llenado con el anillo lleno no bloquea ni pierde el orden: el
     /// registro nuevo entra SIEMPRE, viejos fuera.
     #[test]
-    fn un_registro_nuevo_entra_aunque_el_anillo_esté_lleno() {
+    fn un_registro_nuevo_entra_aunque_el_anillo_este_lleno() {
         let mut a = Anillo::nueva(1);
         for i in 0..CAPACIDAD {
             a.anotar(reg(i as i32));
@@ -336,26 +580,71 @@ mod tests {
         assert!(j.contains("\"sesion\":\"22222222\""), "el JSON lleva la sesión: {j}");
     }
 
-    /// El JSON del drenaje es plano y válido: se puede contar sus objetos y
-    /// cada campo declarado está (sin parser externo: conteo de llaves y
-    /// presencia de claves).
+    /// El JSON del drenaje abre con la cabecera de esquema (4.2, D3/D5):
+    /// versión, sesión, build y los sensibles marcados.
     #[test]
-    fn el_drenaje_serializa_solo_ahi() {
-        let mut a = Anillo::nueva(0xdeadbeef);
-        for i in 0..3 {
-            a.anotar(reg(i));
-        }
-        let lote = a.drenar(2);
+    fn el_drenaje_lleva_cabecera_de_esquema() {
+        let lote = vec![reg(0)];
         let j = Anillo::a_json(&lote);
-        assert_eq!(j.matches("{\"t\":").count(), 2);
+        assert!(j.starts_with("{\"ver\":1,"), "cabecera al principio: {j}");
+        assert!(j.contains("\"build\":\""), "la build viaja en la cabecera");
+        assert!(j.contains("\"sens\":[\"lat\",\"lon\"]"), "los sensibles marcados");
+        assert!(j.contains("\"n_reg\":1"));
         for clave in ["\"t\":", "\"n\":", "\"lat\":", "\"lon\":", "\"kmh\":",
-                      "\"acc\":", "\"fix\":", "\"fuente\":", "\"sesion\":"] {
+                      "\"acc\":", "\"fix\":", "\"fuente\":", "\"flags\":"] {
             assert!(j.contains(clave), "falta la clave {clave} en {j}");
         }
-        // Lo drenado sale del anillo: lo que queda no se serializa dos veces.
-        assert_eq!(a.len(), 1);
-        let json_vacio = Anillo::a_json(&[]);
-        assert_eq!(json_vacio, "[]");
+        assert_eq!(Anillo::a_json(&[]),
+                   "{\"ver\":1,\"sesion\":\"00000000\",\"build\":\""
+                   .to_owned() + BUILD + "\",\"sens\":[\"lat\",\"lon\"],\"n_reg\":0,\"reg\":[]}");
+    }
+
+    /// Sin banderas de grupo, el JSON NO inventa navegación ni mapa: los
+    /// campos neutros (paso -1, eta -1…) no aparecen — «no observado» y
+    /// «0» no se confunden (D1).
+    #[test]
+    fn los_grupos_ausentes_no_aparecen_en_el_json() {
+        let j = Anillo::a_json(&[reg(0)]);
+        assert!(!j.contains("\"paso\":"), "sin F_NAV no se cuelan campos de navegación: {j}");
+        assert!(!j.contains("\"mapa_zoom\":"), "sin F_MAPA no se cuelca mapa");
+        assert!(!j.contains("\"evento\":"), "sin F_EVENTO no se cuelan eventos");
+    }
+
+    /// Con las banderas puestas, cada grupo sale completo con sus claves.
+    #[test]
+    fn los_grupos_presentes_salen_completos() {
+        let mut r = reg(1);
+        r.flags |= F_NAV | F_MAPA;
+        r.paso = 3;
+        r.eta_s = 120;
+        r.kmh_mostrada = 31.5;
+        r.mapa_zoom = 15.0;
+        let j = Anillo::a_json(&[r]);
+        for clave in ["\"paso\":3", "\"eta\":120", "\"kmh_mostrada\":31.5",
+                      "\"mapa_zoom\":15", "\"dist_ruta\":", "\"dr_desde\":"] {
+            assert!(j.contains(clave), "falta {clave} en {j}");
+        }
+        let mut e = reg(2);
+        e.flags |= F_EVENTO;
+        e.evento = evento::AVISO_RADAR;
+        e.magnitud = 400.0;
+        let je = Anillo::a_json(&[e]);
+        assert!(je.contains("\"evento\":1"), "el aviso de radar sale: {je}");
+        assert!(je.contains("\"magnitud\":400"));
+    }
+
+    /// El evento fuera de tick lleva `n = -1`: el registro referencia el
+    /// instante, no un tick que no hubo (AC 4.2).
+    #[test]
+    fn el_evento_de_ui_no_espera_tick() {
+        let mut e = neutro();
+        e.t_ms = 1234;
+        e.n = -1;
+        e.sesion = 7;
+        e.flags = F_GPS | F_EVENTO;
+        e.evento = evento::INDICACION_CAMBIA;
+        let a = Anillo::a_json(&[e]);
+        assert!(a.contains("\"n\":-1"), "el evento sin tick lleva n=-1: {a}");
     }
 
     // La cáscara QML (`Telemetria::default()`) NO se prueba aquí: construir un
