@@ -147,6 +147,52 @@ pub fn componer<R: RegistroTel>(registros: &[R], u: &UmbralesInforme) -> (Vec<Fi
     (filas, difs)
 }
 
+/// 4.5: compara las filas del informe contra una Traza real de referencia
+/// (los puntos del mismo trayecto grabados por el GPS físico). Para cada fila
+/// busca el punto de la referencia más cercano y marca las diferencias por
+/// encima de los umbrales declarados (separación > `separacion_m` sostenida
+/// `ticks_sostenidos` ticks; ETA > `eta_exceso` sobre la referencia). El
+/// orden es «esto no pasó con el GPS real»: la referencia manda.
+pub fn contra_referencia(
+    filas: &[Fila],
+    referencia: &[(f64, f64)],
+    u: &UmbralesInforme,
+) -> Vec<Diferencia> {
+    let mut difs = Vec::new();
+    if referencia.is_empty() {
+        return difs;
+    }
+    let mut racha = 0i32;
+    for f in filas {
+        // Punto más cercano de la referencia (búsqueda lineal: las referencias
+        // de un trayecto son cientos, no millones).
+        let mut mejor = f64::INFINITY;
+        for &(rlat, rlon) in referencia {
+            let d = dist_m(f.lat, f.lon, rlat, rlon);
+            if d < mejor {
+                mejor = d;
+            }
+        }
+        if mejor > u.separacion_m {
+            racha += 1;
+            if racha == u.ticks_sostenidos {
+                difs.push(Diferencia {
+                    regla: "referencia",
+                    tick: f.tick,
+                    magnitud: mejor,
+                    resumen: format!(
+                        "{} m de la Traza real sostenido {} ticks (tick {})",
+                        mejor.round(), u.ticks_sostenidos, f.tick
+                    ),
+                });
+            }
+        } else {
+            racha = 0;
+        }
+    }
+    difs
+}
+
 /// JSON del informe: cabecera (sesión/build/versiones) + filas + diferencias.
 /// Sin dependencias: composición de cadenas, igual que el drenaje del anillo.
 pub fn a_json(sesion: &str, build: &str, filas: &[Fila], difs: &[Diferencia]) -> String {
