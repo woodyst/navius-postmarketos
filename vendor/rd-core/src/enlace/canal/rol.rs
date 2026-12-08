@@ -1213,6 +1213,14 @@ impl RolDisenador {
             // armazón antes de esta máquina (`canal_cliente.rs`). Aquí se dejan
             // pasar sin cortar: cerrar por un acuse tiraría una sesión viva.
             Mensaje::FileReady(_) | Mensaje::PanelDecision(_) => Salida::new(),
+            // 4.3: los lotes de Telemetría y las instantáneas los **manda el
+            // teléfono** (el anillo drena y el Timer lo envía): al diseñador le
+            // llegan y los consume el armazón (`canal_cliente.rs`, señal
+            // `tel_lote`/`snapshot_recibida`). Igual que los acuses: se dejan
+            // pasar sin cortar — cerrar por un lote tiraría una sesión viva
+            // (pasado real en la verificación de la 4.3: el primer lote
+            // mataba la sesión y sólo llegaba uno).
+            Mensaje::TelLote(_) | Mensaje::Snapshot(_) => Salida::new(),
             // Y los del otro sentido (`file_push`, `file_trozo`, `session_start`)
             // los manda ESTE extremo: recibirlos es un emisor confundido y es
             // `protocolo`. Antes se dejaban pasar con los acuses y así se perdió
@@ -2965,6 +2973,38 @@ mod pruebas {
             &mut dx,
         );
         assert!(!sal.cerrar);
+    }
+
+    /// 4.3: un lote de Telemetría o una instantánea NO cierran la sesión ni
+    /// se rechazan como «inesperado»: los manda el teléfono y los consume el
+    /// armazón. Pasado real en la verificación: el primer `tel_lote` mataba la
+    /// sesión del arnés y sólo llegaba uno.
+    #[test]
+    fn el_lote_de_telemetria_no_corta_la_sesion() {
+        let mut e = Esc::nuevo();
+        let mut rz = RolDisenador::nuevo();
+        let mut zx = CtxDisenador {
+            claves: &e.cz,
+            pares: &mut e.pz,
+            nombre: "despacho",
+            version: "0.1",
+            ahora: AH,
+            ahora_ms: AH * 1000,
+        };
+        use crate::enlace::canal::mensajes::{Snapshot, TelLote};
+        for m in [
+            Mensaje::TelLote(TelLote { datos: "{\"ver\":1,\"reg\":[]}".into() }),
+            Mensaje::Snapshot(Snapshot { datos: "{}".into() }),
+        ] {
+            let nombre = format!("{m:?}");
+            let sal = rz.tratar(m.into(), &mut zx);
+            assert!(!sal.cerrar, "un {nombre} no cierra la sesión");
+            assert!(
+                !sal.sucesos.iter().any(|x| matches!(x, Suceso::Rechazo { .. })),
+                "ni se rechaza como inesperado: {:?}",
+                sal.sucesos
+            );
+        }
     }
 
     /// 3.2: la dirección del Fichero, en el rol que faltaba. `file_push`,
