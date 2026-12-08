@@ -465,6 +465,31 @@ pub struct Telemetria {
         Anillo::a_json(&lote).into()
     }),
 
+    /// 4.4: vuelca un lote DRENADO a un fichero de expediente (append, una
+    /// línea JSON por lote). La serialización ya ocurrió en `drenar`; aquí
+    /// sólo se escribe lo que salió del anillo (AD-17). Devuelve "" o el
+    /// motivo en español. El llamante (QML) pasa el `session_id` en la ruta:
+    /// el expediente se llama `<session_id>.jsonl` y vive en `ficheros_sim/`.
+    pub volcar_json: qt_method!(fn volcar_json(&mut self, ruta: QString, json: QString) -> QString {
+        use std::io::Write;
+        let ruta_str = ruta.to_string();
+        let p = std::path::Path::new(ruta_str.as_str());
+        if let Some(dir) = p.parent() {
+            if let Err(e) = std::fs::create_dir_all(dir) {
+                return QString::from(format!("no se pudo crear {}: {e}", dir.display()));
+            }
+        }
+        match std::fs::OpenOptions::new().create(true).append(true).open(p) {
+            Ok(mut f) => {
+                if writeln!(f, "{json}").is_err() {
+                    return QString::from("no se pudo escribir el expediente");
+                }
+                QString::from("")
+            }
+            Err(e) => QString::from(format!("no se pudo abrir {}: {e}", p.display())),
+        }
+    }),
+
     /// Estado corriente para el plano de control: `{ver, activa, registros,
     /// descartados, capacidad, sesion}`. `activa` es siempre true dentro del
     /// objeto — la puerta AD-19 se verifica por la EXISTENCIA del objeto, no

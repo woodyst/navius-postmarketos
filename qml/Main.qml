@@ -1138,22 +1138,35 @@ ApplicationWindow {
     }
     // 4.3: bandera del flujo (la pone `tel_orden`; nunca detiene la grabación).
     property bool _telSuspendido: false
-    // 4.3: drenaje del anillo con cadencia ~250 ms, SÓLO con sesión viva y
-    // flujo reanudado. El anillo no tiene propiedades que notificar: aquí no
-    // se lee nada por tick, se drena en lote (AD-17). Un lote vacío no se
-    // manda: el cable se ahorra y el diseñador sabe que no hay nada nuevo.
+    // 4.4: el expediente de Telemetría de la sesión en curso, junto al
+    // registro de la 3.5 (`ficheros_sim/`). El `session_id` es el hilo
+    // conductor (AD-18): Fichero, telemetría y traza se casan por él, y el
+    // expediente sobrevive a reiniciar Navius (FR-33).
+    readonly property string _telExpedientePath:
+        dataDirUri + "/ficheros_sim/telemetria-" + (root._registroSessionId !== "" ? root._registroSessionId : "sin-sesion") + ".jsonl"
+    // 4.3/4.4: drenaje del anillo con cadencia ~250 ms. UN solo consumidor
+    // del anillo con DOS bocas: el expediente local (siempre que la puerta
+    // esté abierta y haya sesión anotada — la grabación es independiente del
+    // enlace, FR-33) y el canal `tel` (sólo con sesión viva y flujo
+    // reanudado; `tel_suspend` corta esta boca sin detener la grabación).
+    // El anillo no tiene propiedades que notificar: aquí no se lee nada por
+    // tick, se drena en lote (AD-17). Un lote vacío no se escribe ni se
+    // manda.
     Timer {
         interval: 250
         repeat: true
-        running: root.simGpsRealActivo && !root._telSuspendido && canal.emparejado
+        running: root.simGpsRealActivo && telemetriaPasiva.item !== null
         onTriggered: {
             // La sesión se sondea AQUÍ, no en el binding: una lectura dentro
             // del drenaje del canal es el fallo de reentrancia que ya se cazó
             // una vez (2.5, `entregados_feed`).
-            if (!canal.hay_sesion()) return
-            if (telemetriaPasiva.item === null) return
             var lote = telemetriaPasiva.item.drenar(64)
             if (lote === "[]" || lote.length < 20) return
+            // Boca 1: el expediente local (4.4).
+            var errVol = telemetriaPasiva.item.volcar_json(root._telExpedientePath, lote)
+            if (errVol.length > 0) console.warn("[tel] expediente:", errVol)
+            // Boca 2: el canal, si hay sesión viva y el flujo no está cortado.
+            if (root._telSuspendido || !canal.hay_sesion()) return
             var err = canal.enviar_tel(lote)
             if (err.length > 0) console.warn("[canal] tel no emitido:", err)
         }
