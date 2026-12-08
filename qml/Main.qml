@@ -75,7 +75,11 @@ ApplicationWindow {
     Connections {
         target: simFeed
         enabled: telemetriaPasiva.item !== null
-        onPositionChanged: {
+        // El nombre del handler es `onPosition_changed` (con guion bajo): la
+        // señal de qmetaobject se publica tal cual, igual que en GpsSource.qml
+        // (`function onPosition_changed()`). `onPositionChanged` no existe y
+        // Connections lo rechazaba (pasado real en el banco de la 4.1).
+        function onPosition_changed() {
                         // Una llamada por tick entregado. `n` es el contador
                         // de entregados del propio feed; `fuente` 0 = feed.
                         // 4.2: los grupos de navegación y mapa viajan en la
