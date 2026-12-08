@@ -51,12 +51,18 @@ construir() {
     cp -r "$ORIGEN/src/enlace" "$destino/src/enlace"
     cp -r "$ORIGEN/src/contrato" "$destino/src/contrato"
     recortar_pruebas "$ORIGEN/src/contrato/mod.rs" > "$destino/src/contrato/mod.rs"
+    # 4.6: la detección de incidentes es pura (sin Qt ni red) y el teléfono
+    # la corre sobre lo drenado del anillo: viaja en el recorte.
+    recortar_pruebas "$ORIGEN/src/incidentes.rs" > "$destino/src/incidentes.rs"
     cat > "$destino/src/lib.rs" << 'RS'
-//! Núcleo Route Designer, recorte para Navius: el canal y las constantes del
-//! contrato del Fichero (ver LEEME.txt).
+//! Núcleo Route Designer, recorte para Navius: el canal, las constantes del
+//! contrato del Fichero y la detección de incidentes (ver LEEME.txt).
 
 /// Constantes del Fichero de simulación (versión, tabla de `navius:`).
 pub mod contrato;
+
+/// Detección de incidentes sobre la Telemetría (4.6, FR-38).
+pub mod incidentes;
 
 pub mod enlace {
     pub mod canal;

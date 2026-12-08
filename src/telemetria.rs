@@ -300,6 +300,22 @@ impl Anillo {
     }
 }
 
+/// Puente 4.6: el `Registro` del anillo cumple el contrato de
+/// `rd_core::incidentes::RegistroTel`, así la detección pura se corre sobre
+/// registros ya drenados sin copiar ni serializar nada.
+impl rd_core::incidentes::RegistroTel for Registro {
+    fn n(&self) -> i32 { self.n }
+    fn t_ms(&self) -> i64 { self.t_ms }
+    fn lat(&self) -> f64 { self.lat }
+    fn lon(&self) -> f64 { self.lon }
+    fn has_fix(&self) -> bool { self.has_fix }
+    fn acc(&self) -> f32 { self.acc }
+    fn flags(&self) -> u32 { self.flags }
+    fn lat_mostrada(&self) -> f64 { self.lat_mostrada }
+    fn lon_mostrada(&self) -> f64 { self.lon_mostrada }
+    fn evento(&self) -> u16 { self.evento }
+}
+
 /// Reloj monótono del proceso, el mismo que usa el feed (`sim_gps_feed.rs`).
 fn reloj_ms() -> i64 {
     static BASE: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
@@ -463,6 +479,37 @@ pub struct Telemetria {
     pub drenar: qt_method!(fn drenar(&mut self, max: i32) -> QString {
         let lote = self.anillo.drenar(max.max(0) as usize);
         Anillo::a_json(&lote).into()
+    }),
+
+    /// 4.6 (FR-38): detección de incidentes sobre lo que hay en el anillo
+    /// SIN consumirlo (vista, no drenaje): separación mostrada↔emitida
+    /// sostenida, radar esperado ausente y reactividad anómala tras recuperar
+    /// el fix. `radares` es JSON `[[lat,lon],…]` (los del trayecto del
+    /// Fichero, que pasa QML). Devuelve JSON
+    /// `[{tipo,tick,t_ms,magnitud,lat,lon},…]`; con detección apagada la
+    /// llamada ni existe (la bandera la pone QML, no el anillo).
+    pub incidentes_json: qt_method!(fn incidentes_json(&self, radares: QString) -> QString {
+        use rd_core::incidentes::{detectar, Umbrales};
+        let rs: Vec<Registro> = self.anillo.vista().copied().collect();
+        // Parseo plano de `[[lat,lon],…]` sin serde_json (el crate del
+        // teléfono no lo trae y no se añade una dependencia por esto): los
+        // pares se separan por comas y cada uno por espacios.
+        let texto = radares.to_string();
+        let limpio = texto.trim_start_matches('[').trim_end_matches(']');
+        let mut radares_ref: Vec<(f64, f64)> = Vec::new();
+        for par in limpio.split("],[") {
+            let mut campos = par.split([',', ' ', '[', ']']).filter(|s| !s.is_empty());
+            if let (Some(a), Some(b)) = (campos.next(), campos.next()) {
+                if let (Ok(lat), Ok(lon)) = (a.parse::<f64>(), b.parse::<f64>()) {
+                    radares_ref.push((lat, lon));
+                }
+            }
+        }
+        let v = detectar(&rs, &radares_ref, &Umbrales::default());
+        let partes: Vec<String> = v.iter().map(|i| format!(
+            "{{\"tipo\":{},\"tick\":{},\"t\":{},\"mag\":{:.1},\"lat\":{:.6},\"lon\":{:.6}}}",
+            i.tipo, i.tick, i.t_ms, i.magnitud, i.lat, i.lon)).collect();
+        QString::from(format!("[{}]", partes.join(",")))
     }),
 
     /// 4.4: vuelca un lote DRENADO a un fichero de expediente (append, una
