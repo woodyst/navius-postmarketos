@@ -1166,7 +1166,12 @@ ApplicationWindow {
             // del drenaje del canal es el fallo de reentrancia que ya se cazó
             // una vez (2.5, `entregados_feed`).
             var lote = telemetriaPasiva.item.drenar(64)
-            if (lote === "[]" || lote.length < 20) return
+            // El drenaje ya no devuelve `[]`: lleva cabecera de esquema y
+            // `"n_reg":0` cuando no había nada. Escribir lotes vacíos infla el
+            // expediente sin información (pasado real en el banco del 8/12:
+            // 107 líneas vacías mientras los registros reales caían en el
+            // fichero de la sesión).
+            if (lote.indexOf("\"n_reg\":0") >= 0) return
             // Boca 1: el expediente local (4.4).
             var errVol = telemetriaPasiva.item.volcar_json(root._telExpedientePath, lote)
             if (errVol.length > 0) console.warn("[tel] expediente:", errVol)
