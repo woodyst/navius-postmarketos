@@ -11850,6 +11850,15 @@ ApplicationWindow {
                 root._ackNota = "reproduce_bd: " + root._reproduceAviso
             }
         }
+        else if (/^incidentes(\s|$)/i.test(cmd)) {
+            // 4.6 (FR-38): la lista de incidentes sobre lo que hay en el
+            // anillo SIN consumirlo. La vía sin GUI de `incidentes.listar`.
+            if (telemetriaPasiva.item === null) {
+                root._ackNota = "incidentes: la puerta de depuración está apagada (no hay objeto)"
+            } else {
+                root._ackNota = "incidentes: " + telemetriaPasiva.item.incidentes_json("[]")
+            }
+        }
         else if (/^tel(\s|$)/i.test(cmd)) {
             // 4.1: la telemetría pasiva por el puerto de Debug. `tel estado`
             // enseña el anillo sin consumirlo; `tel drenar [max]` lo drena
