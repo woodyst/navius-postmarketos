@@ -456,16 +456,20 @@ pub struct Telemetria {
     /// Drena hasta `max` registros como JSON. Único punto de serialización;
     /// lotes o demanda, nunca al recoger (AD-17). La 4.3 lo llamará el flujo
     /// en vivo; en la 4.1/4.2 lo prueba el guion.
-    pub drenar: qt_method!(fn drenar(&mut self, max: i32) -> String {
+    // `QString`, no `String`: qmetaobject de este Qt 5 sólo conoce los tipos
+    // de Qt como retorno de `qt_method` (la convención del repo: `tracks_json`,
+    // `estado_json`, `estado` del feed). Con `String` el método ni se
+    // registraba: «Unknown method return type: String» en el banco.
+    pub drenar: qt_method!(fn drenar(&mut self, max: i32) -> QString {
         let lote = self.anillo.drenar(max.max(0) as usize);
-        Anillo::a_json(&lote)
+        Anillo::a_json(&lote).into()
     }),
 
     /// Estado corriente para el plano de control: `{ver, activa, registros,
     /// descartados, capacidad, sesion}`. `activa` es siempre true dentro del
     /// objeto — la puerta AD-19 se verifica por la EXISTENCIA del objeto, no
     /// por una bandera suya.
-    pub estado: qt_method!(fn estado(&self) -> String {
+    pub estado: qt_method!(fn estado(&self) -> QString {
         format!(
             "{{\"ver\":{},\"activa\":true,\"registros\":{},\"descartados\":{},\"capacidad\":{},\"sesion\":\"{:08x}\"}}",
             VER,
@@ -473,7 +477,7 @@ pub struct Telemetria {
             self.anillo.descartados(),
             CAPACIDAD,
             self.anillo.sesion()
-        )
+        ).into()
     }),
 }
 
