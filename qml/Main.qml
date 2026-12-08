@@ -11882,6 +11882,17 @@ ApplicationWindow {
                 var maxTel = restoTel.replace(/^drenar\s*/i, "").trim()
                 var loteTel = telemetriaPasiva.item.drenar(maxTel.length > 0 ? parseInt(maxTel, 10) : 64)
                 root._ackNota = "tel drenar: " + loteTel
+            } else if (restoTel === "probe") {
+                // 4.x: una anotación manual con valores fijos — prueba que el
+                // OBJETO y el MÉTODO funcionan sin depender del enganche de
+                // `position_changed`. Si `probe` sube el contador y la
+                // reproducción no, el fallo está en el Connections.
+                telemetriaPasiva.item.anotar_pos(40.4168, -3.7038, 30.0, 5.0,
+                                                 true, -1, 2,
+                                                 0, 0, 0, 0, 0, 0, 0, 0,
+                                                 0, 0, 0, 0, 0,
+                                                 0, 0, 0, 0, 0, 0)
+                root._ackNota = "tel probe: anotado a mano"
             } else if (restoTel === "" || restoTel.toLowerCase() === "estado") {
                 root._ackNota = "tel estado: " + telemetriaPasiva.item.estado()
             } else if (/^sesion\s+[0-9a-fA-F]{1,8}$/.test(restoTel)) {
