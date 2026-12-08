@@ -30,7 +30,7 @@ use rd_core::enlace::canal::{
 use rd_core::enlace::canal::clave::pin_seis_digitos;
 use rd_core::enlace::canal::mensajes::{
     ErrorCtl, EstadoDispositivo, FilePush, FileReady, FileTrozo, Hello, PanelDecision, Relleno,
-    SessionStart,
+    SessionStart, Snapshot, TelLote,
 };
 use rd_core::enlace::canal::fichero::{self, DecisionPanel, Ficha};
 use crate::sim_ficheros::{self, Evento, Inicio, Transferencia};
@@ -794,6 +794,12 @@ pub struct SimCanalQObj {
     /// toca hacer con el feed. `Main.qml` es el único cable entre los dos (D5):
     /// `pausar`, `reanudar` o `vaciar_pendientes`. `parar` no emite nada.
     pub control_reproduccion: qt_signal!(accion: QString),
+    /// 4.3: el diseñador mandó `tel_orden` (`suspend`/`resume`). QML corta o
+    /// reanuda el drenaje del anillo; la grabación local NO se detiene.
+    pub tel_orden: qt_signal!(orden: QString),
+    /// 4.3: el diseñador pidió una instantánea (`snapshot_req`). QML compone
+    /// el estado corriente y lo responde con `enviar_snapshot`.
+    pub snapshot_pedida: qt_signal!(),
     /// 3.2a: un Fichero terminó de aterrizar y verificar su sha256. La 3.2b
     /// refresca la lista al oírlo (sin watcher ni sondeo, D5); la 3.2a lo deja
     /// como el único aviso de «hay fila nueva».
@@ -1002,6 +1008,45 @@ pub struct SimCanalQObj {
             .as_ref()
             .map(|s| s.reservada())
             .unwrap_or(false)
+    }),
+
+    /// 4.3: ¿hay sesión con el diseñador? Lo sondea el Timer del drenaje.
+    pub hay_sesion: qt_method!(fn hay_sesion(&self) -> bool {
+        self.estado.borrow().sesion_conexion.is_some()
+    }),
+
+    /// 4.3: encola un lote de Telemetría por `Canal::Tel` (el drenaje del
+    /// anillo lo llama QML cada ~250 ms; QML es el único orquestador). La cola
+    /// ya está acotada a 4 MB con `tel_dropped` en rd-core: si se llena, se
+    /// tiran los lotes viejos y el diseñador se entera — aquí no se decide
+    /// nada (AD-14). Devuelve "" o el motivo en español.
+    pub enviar_tel: qt_method!(fn enviar_tel(&mut self, datos: QString) -> QString {
+        if self.ocupado() {
+            return QString::from("el canal está drenando; el lote se reintentará");
+        }
+        let id = match self.estado.borrow().sesion_conexion {
+            Some(id) => id,
+            None => return QString::from("sin sesión con el diseñador: no hay a quién mandar telemetría"),
+        };
+        let msg = Mensaje::TelLote(TelLote { datos: datos.to_string() });
+        self.enviar(id, &msg);
+        QString::from("")
+    }),
+
+    /// 4.3: responde una `snapshot_req` con el estado corriente (FR-32).
+    /// `datos` es el JSON que compone QML (estado del canal, navegación,
+    /// mapa y elementos accionables).
+    pub enviar_snapshot: qt_method!(fn enviar_snapshot(&mut self, datos: QString) -> QString {
+        if self.ocupado() {
+            return QString::from("el canal está drenando; la instantánea se reintentará");
+        }
+        let id = match self.estado.borrow().sesion_conexion {
+            Some(id) => id,
+            None => return QString::from("sin sesión con el diseñador"),
+        };
+        let msg = Mensaje::Snapshot(Snapshot { datos: datos.to_string() });
+        self.enviar(id, &msg);
+        QString::from("")
     }),
 
     /// 3.2a: la lista de Ficheros del dispositivo, en JSON. La lista **es el
@@ -2083,6 +2128,18 @@ impl SimCanalQObj {
         }
         if let Mensaje::SessionStart(arranque) = &msg.mensaje {
             self.on_session_start(id, arranque.clone());
+            return;
+        }
+        // 4.3: las órdenes de Telemetría y la petición de instantánea se
+        // resuelven AQUÍ, antes de la máquina de fases (igual que 14/16/17):
+        // `rol` no las conoce y su rama `otro` cortaría la sesión. El
+        // anillo local sigue grabando SEA CUAL sea la orden (FR-33).
+        if let Mensaje::TelOrden(orden) = &msg.mensaje {
+            self.tel_orden(QString::from(orden.orden.clone()));
+            return;
+        }
+        if matches!(msg.mensaje, Mensaje::SnapshotReq) {
+            self.snapshot_pedida();
             return;
         }
         if matches!(msg.mensaje, Mensaje::FileReady(_) | Mensaje::PanelDecision(_)) {

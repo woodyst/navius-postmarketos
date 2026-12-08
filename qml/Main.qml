@@ -450,6 +450,27 @@ ApplicationWindow {
         root._registroCerrado = true
     }
 
+    // 4.3 (FR-32): qué elementos de la interfaz son accionables AHORA. Es una
+    // lista DECLARADA y corta — el recorrido completo del árbol de UI (geometría
+    // y visibilidad de cada elemento) es la cara pesada de la instantánea y
+    // sólo tiene sentido cuando el diseñador la pida de verdad; esto le da los
+    // controles que un agente puede operar sin ver la pantalla.
+    function _elementosAccionables() {
+        var lista = []
+        function add(id, etiqueta, activo) {
+            if (activo) lista.push({ id: id, etiqueta: etiqueta })
+        }
+        add("calcular_ruta", "Calcular ruta", root._navActive)
+        add("simulacion", "Panel de simulación", true)
+        add("conectar", "Conectar con el teléfono", !canal.emparejado)
+        add("reproducir", "Reproducir fichero local", root.simGpsRealActivo)
+        add("detener_reproduccion", "Detener reproducción",
+            root._reproduceFicheroActivo === true)
+        add("controles", "Controles de reproducción", true)
+        add("prefs_debug", "Ajustes de depuración", true)
+        return lista
+    }
+
     function _reproduceParar(motivo) {
         // El cierre se anota ANTES de vaciar la cola: el contador de
         // entregados vive en el feed y `_reproduceParar` lo pone a cero.
@@ -1093,6 +1114,48 @@ ApplicationWindow {
             root._ficheroAviso = "«" + nombre + "» " + i18n.tr("no arrancó:") + " " + root._reproduceAviso
             console.warn("[canal] arranque local de «" + nombre + "» (sesión " + sesion_id
                          + ") no arrancó: " + root._reproduceAviso)
+        }
+        // 4.3: el diseñador cortó o reanudó el flujo de Telemetría. Sólo se
+        // marca la bandera: el anillo local sigue grabando SEA CUAL sea la
+        // orden (FR-33), y el Timer de drenaje abajo es el que la obedece.
+        function onTel_orden(orden) {
+            if (orden === "suspend") root._telSuspendido = true
+            else if (orden === "resume") root._telSuspendido = false
+            else console.warn("[canal] tel_orden desconocida:", orden)
+        }
+        // 4.3: instantánea bajo demanda (FR-32). Se compone AHORA (estado
+        // corriente, no el último del flujo) y se responde por el canal.
+        function onSnapshot_pedida() {
+            if (telemetriaPasiva.item === null) return
+            var snap = { ver: 1, t: Date.now(),
+                         feed: JSON.parse(simFeed.estado()),
+                         tel: JSON.parse(telemetriaPasiva.item.estado()),
+                         nav: root._navActive, canal: JSON.parse(canal.estado_json()),
+                         accionables: root._elementosAccionables ? root._elementosAccionables() : [] }
+            var err = canal.enviar_snapshot(JSON.stringify(snap))
+            if (err.length > 0) console.warn("[canal] snapshot no emitida:", err)
+        }
+    }
+    // 4.3: bandera del flujo (la pone `tel_orden`; nunca detiene la grabación).
+    property bool _telSuspendido: false
+    // 4.3: drenaje del anillo con cadencia ~250 ms, SÓLO con sesión viva y
+    // flujo reanudado. El anillo no tiene propiedades que notificar: aquí no
+    // se lee nada por tick, se drena en lote (AD-17). Un lote vacío no se
+    // manda: el cable se ahorra y el diseñador sabe que no hay nada nuevo.
+    Timer {
+        interval: 250
+        repeat: true
+        running: root.simGpsRealActivo && !root._telSuspendido && canal.emparejado
+        onTriggered: {
+            // La sesión se sondea AQUÍ, no en el binding: una lectura dentro
+            // del drenaje del canal es el fallo de reentrancia que ya se cazó
+            // una vez (2.5, `entregados_feed`).
+            if (!canal.hay_sesion()) return
+            if (telemetriaPasiva.item === null) return
+            var lote = telemetriaPasiva.item.drenar(64)
+            if (lote === "[]" || lote.length < 20) return
+            var err = canal.enviar_tel(lote)
+            if (err.length > 0) console.warn("[canal] tel no emitido:", err)
         }
     }
     // Contador plano de control del feed de vuelta al canal (D5): es lo único
