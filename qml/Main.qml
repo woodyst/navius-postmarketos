@@ -11954,6 +11954,17 @@ ApplicationWindow {
                 var maxTel = restoTel.replace(/^drenar\s*/i, "").trim()
                 var loteTel = telemetriaPasiva.item.drenar(maxTel.length > 0 ? parseInt(maxTel, 10) : 64)
                 root._ackNota = "tel drenar: " + loteTel
+            } else if (restoTel === "probe_sep") {
+                // 4.6: probe con grupo nav y posición MOSTRADA desplazada
+                // ~1,1 km de la emitida: la regla de separación sostenida
+                // (> 30 m, 3 ticks seguidos) debe señalarla. Se llama tres
+                // veces seguidas desde el guion.
+                telemetriaPasiva.item.anotar_pos(40.4168, -3.7038, 30.0, 5.0,
+                                                 true, -1, 2,
+                                                 1, 0, 100.0, 1000.0, 600, 30.0, 7, -1,
+                                                 40.5168, -3.7038, 1200.0, 0,
+                                                 0, 0, 0, 0, 0, 0)
+                root._ackNota = "tel probe_sep: anotado con mostrada a 1,1 km"
             } else if (restoTel === "pausa_dren") {
                 root._telDrenajePausado = true
                 root._ackNota = "tel pausa_dren: el anillo empieza a acumular (el informe tendrá filas)"
