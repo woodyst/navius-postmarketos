@@ -7,8 +7,12 @@ pkgdesc="Fast, local neural text to speech system (rhasspy/piper), built native 
 url="https://github.com/rhasspy/piper"
 arch="all"
 license="MIT"
-depends="onnxruntime espeak-ng fmt spdlog"
-makedepends="cmake samurai g++ onnxruntime-dev espeak-ng-dev fmt-dev spdlog-dev"
+depends="onnxruntime espeak-ng spdlog"
+makedepends="cmake samurai g++ patchelf onnxruntime-dev espeak-ng-dev fmt-dev spdlog-dev"
+# fmt se enlaza en modo header-only (-DCMAKE_CXX_FLAGS=-DFMT_HEADER_ONLY):
+# sin él el binario pide libfmt.so.11 (el fmt del chroot de build) y en
+# dispositivos con Alpine edge (fmt 12, libfmt.so.12) la instalación falla.
+# Header-only elimina la dependencia en tiempo de ejecución.
 subpackages=""
 options="!check" # ctest de piper-phonemize necesita datos de voz de test que no vendorizamos
 
@@ -60,6 +64,7 @@ build() {
 
 	cmake -B "$srcdir/build-phonemize" -S "$phonemize_src" \
 		-DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_CXX_FLAGS="-DFMT_HEADER_ONLY" \
 		-DCMAKE_INSTALL_PREFIX="$phonemize_install" \
 		-DCMAKE_INSTALL_LIBDIR=lib \
 		-DONNXRUNTIME_DIR="$ort_root" \
@@ -76,12 +81,21 @@ build() {
 	# be reachable via piper-phonemize's own install dir, which re-exports them.
 	cmake -B build \
 		-DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_CXX_FLAGS="-DFMT_HEADER_ONLY" \
 		-DPIPER_PHONEMIZE_DIR="$phonemize_install" \
 		-DFMT_DIR=/usr \
 		-DSPDLOG_DIR=/usr \
 		-DCMAKE_SKIP_RPATH=ON \
 		-GNinja
 	cmake --build build
+
+	# FMT_HEADER_ONLY deja las funciones de fmt inline, pero el enlace sigue
+	# arrastrando DT_NEEDED libfmt.so.11 (el fmt del chroot de build). En
+	# dispositivos con Alpine edge (fmt 12, libfmt.so.12) eso rompe la
+	# instalación. Con FMT_HEADER_ONLY no queda ningún símbolo de fmt sin
+	# definir en el binario (spdlog arrastra SU propia dependencia de fmt,
+	# satisfecha por el fmt del dispositivo), así que se quita la entrada.
+	patchelf --remove-needed libfmt.so.11 build/piper
 }
 
 package() {

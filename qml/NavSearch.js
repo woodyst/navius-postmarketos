@@ -2263,7 +2263,13 @@ function fetchRadars(shape, callback) {
         // Lo que llega despues de cancelar no se parsea siquiera.
         if (_gen !== _radarGen) { _logMsg("↯ radares descartados: la ruta ya no esta"); return }
         if (!text) {
-            if (!local.fijos.length && !local.tramos.length) callback({fijos:[], tramos:[], error: !!failed})
+            // SIEMPRE hay callback final: si Overpass falla pero la caché tiene
+            // datos, antes no se avisaba a nadie — el llamante se quedaba
+            // esperando para siempre (_radarFetching clavado en true, sin
+            // aviso de fuentes caídas) y los radares en caché parecían
+            // «no funcionar». cache:true + error:true = «esto es solo caché».
+            callback({fijos: local.fijos, tramos: local.tramos,
+                      fromCache: true, cacheOnly: true, error: !!failed})
             return
         }
         _parseRadarResponse(text, shape, function(remote) {
@@ -2285,7 +2291,11 @@ function fetchRadarsBbox(minLat, minLon, maxLat, maxLon, callback) {
         callback({fijos: local.fijos, tramos: local.tramos, fromCache: true})
     _overpassPost(bbox, function(text, failed) {
         if (!text) {
-            if (!local.fijos.length && !local.tramos.length) callback({fijos:[], tramos:[], error: !!failed})
+            // Mismo criterio que fetchRadars: callback final siempre, para que
+            // el llamante sepa que las fuentes fallaron y lo que muestra es
+            // caché (ver fetchRadars).
+            callback({fijos: local.fijos, tramos: local.tramos,
+                      fromCache: true, cacheOnly: true, error: !!failed})
             return
         }
         _parseRadarResponse(text, null, function(remote) {

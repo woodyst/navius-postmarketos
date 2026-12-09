@@ -1501,9 +1501,34 @@ ApplicationWindow {
     onTtsSpeakingChanged: mediaPanel.duck(ttsSpeaking)
 
     property bool   _osmScoutActive:   false  // true si OSM Scout Server detectado al arrancar
+    // Disponibilidad REAL, medida en continuo por osmScoutMonitor: el servidor
+    // puede arrancar o morir en cualquier momento (lo activan otras apps o el
+    // propio usuario). Antes solo se comprobaba al pulsar «Detectar» en
+    // Ajustes (o al arrancar con preferOsmScout), así que la app vivía con un
+    // estado rancio: creía que estaba disponible cuando ya no, o no se enteraba
+    // de que había aparecido. _osmScoutUp es la fuente de verdad de «hay
+    // servidor local» (mapa, rutas y POIs offline); _osmScoutActive es la
+    // opción elegida por el usuario, que además exige preferOsmScout.
+    property bool   _osmScoutUp:       false
+    property bool   _osmScoutMonitorPending: false   // detección del monitor en vuelo
     property bool   _mapOffline:       false  // true cuando sin internet (detectado por OfflineBanner)
     property bool   _tileServerFailed: false  // true cuando servidor tiles no responde → usando OSM Scout
+    // Al cambiar _tileServerFailed se reaplica el modo día/noche YA (no esperar
+    // al estilo cargado ni al timer de 60 s del modo «auto»): las asignaciones
+    // llaman a _relightAfterSourceChange() directamente (un handler
+    // on_<prop>Changed sobre esta propiedad no compila en este Qt).
     property bool   _rerouteBeepedOffline: false  // ya avisamos de sin internet; no repetir hasta restaurar
+    // Recálculo pendiente de conexión (#5): si nos desviamos sin internet y sin
+    // servidor local, antes el recálculo se abortaba en silencio (un pitido y
+    // listo) y el conductor no se enteraba de que Navius llevaba un tramo sin
+    // recalcular. Ahora queda guardado y la barra de estado lo dice de forma
+    // PERMANENTE; en cuanto vuelve la conexión (o aparece OSM Scout), el
+    // desvío sigue detectado y NavBar vuelve a pedir offRoute() — el recálculo
+    // sale solo, y el aviso se retira.
+    property bool   _reroutePendiente:   false
+    readonly property string _reroutePendienteMsg: _reroutePendiente
+        ? i18n.tr("⚠ Recálculo pendiente · sin conexión y sin servidor local")
+        : ""
     property bool   _settingsSyncBlocked: true    // true durante arranque y apply; false en uso normal
     property string _shareToken:   ""             // token del share activo (vacío = no compartiendo)
     property bool   _shareCreating: false         // esperando respuesta de POST /share
@@ -1514,6 +1539,14 @@ ApplicationWindow {
     // (qmlscene + QtWebEngine). Sin ellos instalados, el botón no aparece.
     readonly property bool _gmapsAvailable: navProc.gmaps_available()
     property bool   _radarFetchWarned: false // ya se avisó de fallo de radares; evita repetir en cada bbox
+    // Estado de las fuentes de radares, para el aviso PERMANENTE de la barra de
+    // estado. Antes el único aviso era un _startupMsg transitorio (5 s) que se
+    // perdía: el conductor seguía confiando en que le informarían cuando las
+    // fuentes (Overpass) llevaban el viaje caídas. _radarCacheOnly distingue
+    // «sin radares» de «radares solo de caché» (los últimos guardados), que es
+    // lo que se muestra cuando hay datos locales pero las fuentes no responden.
+    property bool   _radarSourcesDown: false
+    property bool   _radarCacheOnly:   false
 
     property var    _statusQueue:   []      // cola de mensajes de error {text, color}
     property var    _statusCurrent: null    // mensaje mostrándose ahora
@@ -2022,6 +2055,49 @@ ApplicationWindow {
             _setEffectiveUrl(appSettings.valhallaUrl)
             root._startupMsg = i18n.tr("Servidor: ") + appSettings.valhallaUrl.replace("https://","").replace("http://","")
             startupMsgTimer.restart()
+            // Aunque no se prefiera OSM Scout, la app debe SABER si está
+            // disponible (mapa offline, POIs y fallback de rutas los usan):
+            // comprobación pasiva, sin arrancar el servidor.
+            NavSearch.detectOsmScout(function(found) {
+                root._osmScoutUp = found
+                satModel.log_to_file("OSM Scout (pasivo): " + (found ? "disponible" : "no disponible"))
+            }, false)
+        }
+    }
+
+    // Monitor de disponibilidad de OSM Scout Server (15 s, pasivo: no lo
+    // arranca). Mantiene _osmScoutUp en todo momento y reacciona a los cambios:
+    //  - el servidor MUERE con el modo local activo → fallback a valhalla
+    //    (rutas y búsqueda) con aviso claro, en vez de rutas que no salen;
+    //  - aparece con preferOsmScout marcado → se aplica la preferencia.
+    Timer {
+        id: osmScoutMonitor
+        interval: 15000; repeat: true
+        running: true   // siempre activo (es barato: un GET local)
+        onTriggered: {
+            if (root._osmScoutMonitorPending) return
+            root._osmScoutMonitorPending = true
+            NavSearch.detectOsmScout(function(found) {
+                root._osmScoutMonitorPending = false
+                if (found === root._osmScoutUp) return
+                root._osmScoutUp = found
+                satModel.log_to_file("OSM Scout monitor: " + (found ? "APARECIDO" : "MUERTO"))
+                if (found && appSettings.preferOsmScout) {
+                    root._applyOsmScoutPreference()
+                } else if (!found && root._osmScoutActive) {
+                    // El servidor local ha caído con el modo local activo:
+                    // deshacer el modo local y decirlo, para que las rutas no
+                    // se queden bloqueadas contra un servidor muerto.
+                    root._osmScoutActive = false
+                    NavSearch.setOsmScoutSearch(false)
+                    searchPanel.setOsmScoutSearch(false)
+                    NavSearch.setRouteBlocked(false)
+                    searchPanel.setRouteBlocked(false)
+                    _setEffectiveUrl(appSettings.valhallaUrl)
+                    root._startupMsg = i18n.tr("⚠ OSM Scout dejó de responder · rutas con el servidor online")
+                    startupMsgTimer.restart()
+                }
+            }, false)
         }
     }
 
@@ -2221,27 +2297,54 @@ ApplicationWindow {
             root._radarFijos  = result.fijos
             root._radarTramos = result.tramos
             root._updateRadarLayers()
-            // La respuesta "fromCache" es solo un adelanto instantáneo de la caché local;
-            // _radarFetching sigue true hasta que la petición real a Overpass concluye,
-            // para no lanzar peticiones solapadas mientras se conduce.
-            if (result.fromCache) return
+            // La respuesta "fromCache" sin cacheOnly es solo un adelanto
+            // instantáneo de la caché local; _radarFetching sigue true hasta que
+            // la petición real a Overpass concluye, para no lanzar peticiones
+            // solapadas mientras se conduce. El callback FINAL (con cacheOnly
+            // cuando las fuentes fallaron y lo que se muestra es caché) siempre
+            // llega: antes, si Overpass fallaba con caché disponible, no llegaba
+            // NUNCA y _radarFetching se clavaba en true — sin más refresco y
+            // sin aviso (radares «que no funcionaban» en el viaje de Granada).
+            if (result.fromCache && !result.cacheOnly) return
             _radarFetching  = false
             root._handleRadarFetchResult(result)
         })
     }
 
-    // Avisa una vez si falla la obtención de radares (todos los servidores Overpass agotados);
-    // no repite el aviso hasta que un fetch vuelva a tener éxito.
+    // Fuentes de radares caídas → aviso PERMANENTE en la barra de estado (no
+    // transitorio): o «radares no disponibles», o «radares de caché» si lo que
+    // se muestra sale de la caché local. Se limpia solo cuando un fetch vuelve
+    // a tener éxito. El _startupMsg transitorio se mantiene como eco inmediato.
     function _handleRadarFetchResult(result) {
         if (result.error) {
+            root._radarSourcesDown = true
+            root._radarCacheOnly   = !!(result.fijos && (result.fijos.length || (result.tramos && result.tramos.length)))
             if (!root._radarFetchWarned) {
                 root._radarFetchWarned = true
-                root._startupMsg = i18n.tr("⚠ No se pudieron obtener los radares · revisa la conexión")
+                root._startupMsg = root._radarCacheOnly
+                    ? i18n.tr("⚠ Radares de caché · fuentes no disponibles")
+                    : i18n.tr("⚠ No se pudieron obtener los radares · revisa la conexión")
                 startupMsgTimer.restart()
             }
         } else {
-            root._radarFetchWarned = false
+            root._radarFetchWarned  = false
+            root._radarSourcesDown  = false
+            root._radarCacheOnly    = false
         }
+    }
+
+    // #4: al cambiar la fuente de mapa (servidor tiles caído/recuperado) el modo
+    // día/noche se reaplica YA, sin demora.
+    function _relightAfterSourceChange() {
+        if (mapView._layersInit) Qt.callLater(function() { mapView.applyLightMode() })
+    }
+
+    // Texto del aviso permanente (vacío = nada que avisar).
+    readonly property string _radarWarnMsg: {
+        if (!_radarSourcesDown) return ""
+        return _radarCacheOnly
+            ? i18n.tr("⚠ Radares de caché · fuentes no disponibles")
+            : i18n.tr("⚠ Radares no disponibles · revisa la conexión")
     }
 
     function _clearRadarState() {
@@ -4216,6 +4319,11 @@ ApplicationWindow {
 
     // Map bearing smooth
     property real _mapBearingDeg:  0     // bearing actual suavizado del mapa
+    // Ancla de la ventana de baja velocidad (giro conservador <5 km/h, ver
+    // onGpsTick): rumbo de referencia y momento desde el que se mide un giro
+    // sostenido. 0 en _lowSpeedAnchorMs = sin ancla (acaba de bajar de 5 km/h).
+    property real _lowSpeedAnchorRad: 0
+    property real _lowSpeedAnchorMs:  0
     property real _lastBearingMs:  0     // ms del último tick que actualizó el bearing
     property real _smoothBisRel:   0     // offset bisector suavizado (°), τ=1.5s
     property real _smoothMapTgt:   0     // target bearing mapa suavizado (°), τ=1.5s
@@ -4464,8 +4572,34 @@ ApplicationWindow {
             // cada segundo entre el heading del snap (atrasado) y el del interp (adelantado).
             var _isFollowingRoute = root._navActive && !root._navPaused
                                     && navBar.routeData && root._snapToRoute
-            if (!isReal || !_isFollowingRoute)
-                root._dispTargetRad = _effectiveHeadRad
+            // A muy baja velocidad (<5 km/h) el rumbo del chip es ruido: dar
+            // golpes bruscos al mapa. Se congela salvo giro REAL sostenido
+            // (|Δ|>25° medido desde el ancla, en >2 s) — hasta que se vea claro
+            // que de verdad nos movemos/curvamos. Pedido 09/12/2026.
+            // OJO: esto va aquí y no en los ticks reales con ruta activa, que
+            // son del pipeline de interpolación (pisarlos → giro mal).
+            if (!isReal || !_isFollowingRoute) {
+                var _spdMsNow = (navBar.gpsSpeedKmh || 0) / 3.6
+                if (_spdMsNow < 1.4) {
+                    var _nowLs = Date.now()
+                    if (root._lowSpeedAnchorMs === 0) {
+                        root._lowSpeedAnchorRad = _effectiveHeadRad
+                        root._lowSpeedAnchorMs  = _nowLs
+                    }
+                    var _hdgDelta = _effectiveHeadRad - root._lowSpeedAnchorRad
+                    _hdgDelta = ((_hdgDelta % (2 * Math.PI)) + 3 * Math.PI) % (2 * Math.PI) - Math.PI
+                    if (Math.abs(_hdgDelta) > 0.44 && (_nowLs - root._lowSpeedAnchorMs) > 2000) {
+                        root._dispTargetRad = _effectiveHeadRad
+                        root._lowSpeedAnchorRad = _effectiveHeadRad
+                        root._lowSpeedAnchorMs  = _nowLs
+                    }
+                    // si no: se mantiene el último rumbo (sin golpes en parado)
+                } else {
+                    root._dispTargetRad = _effectiveHeadRad
+                    root._lowSpeedAnchorRad = 0
+                    root._lowSpeedAnchorMs  = 0
+                }
+            }
 
             // Canal de cálculo: _drHeadRad solo en ticks reales.
             // El suavizado de _dispHeadRad lo hace el bloque bearing en onGpsTick.
@@ -4528,11 +4662,29 @@ ApplicationWindow {
                                 _oLat = _sp0b[1] + gpsSource._curShapeFrac * (_sp1b[1] - _sp0b[1])
                                 _oLon = _sp0b[0] + gpsSource._curShapeFrac * (_sp1b[0] - _sp0b[0])
                             }
-                            var _midPt = root._routeAheadPoint(_ahdM / 2)
-                            if (_midPt !== null) {
-                                var _dLat = (_midPt.lat - _oLat) * 111319
-                                var _dLon = (_midPt.lon - _oLon) * 111319 * Math.cos(_oLat * Math.PI / 180)
-                                _mapTgt = Math.atan2(_dLon, _dLat) * 180 / Math.PI
+                            // Bisectriz ideal (punto más a la derecha y más a la
+                            // izquierda por delante, centro del ángulo entre
+                            // ambos) sobre el shape de la ruta DESDE la posición
+                            // ajustada. Antes solo había un punto medio
+                            // look-ahead: en curvas largas (Negratín, Chaparros)
+                            // el mapa iba detrás del giro en vez de anticiparlo
+                            // simétricamente. El shape de ruta es [[lon,lat],…]:
+                            // se adapta a puntos {lat,lon} para _idealBisectorRad.
+                            if (_shpB && _shpB.length > 1) {
+                                var _ptsB = []
+                                for (var _pb = 0; _pb < _shpB.length; _pb++)
+                                    _ptsB.push({ lat: _shpB[_pb][1], lon: _shpB[_pb][0] })
+                                var _fromB = Math.max(0, gpsSource._curShapeIdx)
+                                _mapTgt = gpsSource._idealBisectorRad(
+                                    _ptsB, _fromB, _oLat, _oLon, _ahdM,
+                                    root._mapBearingDeg * Math.PI / 180) * 180 / Math.PI
+                            } else {
+                                var _midPt = root._routeAheadPoint(_ahdM / 2)
+                                if (_midPt !== null) {
+                                    var _dLat = (_midPt.lat - _oLat) * 111319
+                                    var _dLon = (_midPt.lon - _oLon) * 111319 * Math.cos(_oLat * Math.PI / 180)
+                                    _mapTgt = Math.atan2(_dLon, _dLat) * 180 / Math.PI
+                                }
                             }
                         }
                         // Recorrer nodos de maniobra dentro de routeAheadSecs:
@@ -4869,6 +5021,8 @@ ApplicationWindow {
 
         onDayUrlChanged:      if (_layersInit) Qt.callLater(applyLightMode)
         onNightUrlChanged:    if (_layersInit) Qt.callLater(applyLightMode)
+        // (_usingOsmScoutMaps se gestiona con un Connections externo: no es
+        // propiedad propia del plugin MapboxMap y su handler no compila aquí.)
         onPositronUrlChanged: if (_layersInit) Qt.callLater(applyLightMode)
         onBrightUrlChanged:   if (_layersInit) Qt.callLater(applyLightMode)
         onFiordUrlChanged:    if (_layersInit) Qt.callLater(applyLightMode)
@@ -8173,14 +8327,20 @@ ApplicationWindow {
             if (wps.length < 2) {
                 navBar._rerouting = false; navBar._status = "nav"; return
             }
-            // Sin internet y sin OSM Scout local → no intentar recalcular (fallaría)
+            // Sin internet: recalcular con el servidor LOCAL si hay OSM Scout
+            // (el camino de abajo ya lo permite: la URL efectiva es 127.0.0.1).
+            // Sin internet y sin servidor local → no intentar (fallaría tras
+            // 3 reintentos de 15 s en silencio): dejar constancia PERMANENTE de
+            // que hay un recálculo pendiente hasta que vuelva la conexión.
             if (root._mapOffline && !root._osmScoutActive) {
+                root._reroutePendiente = true
                 if (!root._rerouteBeepedOffline) {
                     navTts.alert_beep()
                     root._rerouteBeepedOffline = true
                 }
                 navBar._rerouting = false; navBar._status = "nav"; return
             }
+            root._reroutePendiente = false
             // Ya se recalculo antes en este desvio: antes de volver a pedir
             // ruta hay que saber DONDE estamos.
             //
@@ -11043,6 +11203,7 @@ ApplicationWindow {
             NavSearch.pingTileServer("https://navius-maps.egpsistemas.com/tiles/planet/", lat, lon, function(alive) {
                 if (alive) return
                 root._tileServerFailed = true
+                root._relightAfterSourceChange()
                 navTts.alert_beep()
                 if (root._osmScoutActive) {
                     root._startupMsg = i18n.tr("Mapas: servidor no disponible · usando OSM Scout")
@@ -11066,6 +11227,7 @@ ApplicationWindow {
                 if (!alive) return
                 tileRecoveryTimer.stop()
                 root._tileServerFailed = false
+                root._relightAfterSourceChange()
                 navTts.alert_beep()
                 root._startupMsg = i18n.tr("Servidor de mapas recuperado · restaurando")
                 startupMsgTimer.restart()
@@ -11075,6 +11237,16 @@ ApplicationWindow {
 
 
     // ── Conectividad ─────────────────────────────────────────────────────
+    // #4: al cambiar la fuente de mapa (OSM Scout ↔ remoto) el modo día/noche se
+    // reaplica YA. Connections externo: _usingOsmScoutMaps es una propiedad
+    // QML del propio MapboxMap (no del plugin) y su handler inline no compilaba.
+    Connections {
+        target: mapView
+        function onUsingOsmScoutMapsChanged() {
+            if (mapView._layersInit) Qt.callLater(function() { mapView.applyLightMode() })
+        }
+    }
+
     OfflineBanner {
         id:           offlineBanner
         topY:         root._navActive ? root._navBarScreenHeight : 0
@@ -11117,6 +11289,7 @@ ApplicationWindow {
                         if (!alive) return
                         tileRecoveryTimer.stop()
                         root._tileServerFailed = false
+                root._relightAfterSourceChange()
                         navTts.alert_beep()
                         root._startupMsg = i18n.tr("Conexión restaurada · volviendo a mapas online")
                         startupMsgTimer.restart()
@@ -11453,12 +11626,19 @@ ApplicationWindow {
             text: root._ttsPregenBusy   ? (i18n.tr("Pre-procesando motor TTS") + " " + root._ttsPregenProgress)
                 : gpsSource.drActive    ? i18n.tr("GPS impreciso. Simulando trayecto.")
                 : root._statusCurrent   ? root._statusCurrent.text
+                // Aviso PERMANENTE de fuentes de radares caídas: por encima del
+                // mensaje transitorio de arranque, para que no se pierda a los
+                // 5 s (el conductor no debe confiar en un aviso que ya no está).
+                : root._radarWarnMsg    ? root._radarWarnMsg
+                : root._reroutePendienteMsg ? root._reroutePendienteMsg
                 : root._startupMsg      ? root._startupMsg
                 : mapView._tileBusy     ? i18n.tr("Cargando mapa…")
                 :                         ("v" + root._version)
             color: root._ttsPregenBusy  ? "#FFA000"
                  : gpsSource.drActive   ? "#FF8A65"
                  : root._statusCurrent  ? root._statusCurrent.color
+                 : root._radarWarnMsg   ? (root._radarCacheOnly ? "#FFB74D" : "#EF5350")
+                 : root._reroutePendienteMsg ? "#EF5350"
                  : root._startupMsg     ? (root._osmScoutActive ? "#66BB6A" : "#B0BEC5")
                  : mapView._tileBusy    ? "#80CBC4"
                  :                        "#90A4AE"

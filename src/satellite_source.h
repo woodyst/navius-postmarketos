@@ -131,6 +131,10 @@ class SatelliteSource {
     QGeoPositionInfoSource   *m_pos_src    = nullptr;
     PosDataC                  m_pos        = {0, 0, -1, -1, false};
     bool                      m_pos_updated  = false;
+    // Última posición NMEA aceptada (referencia del mando blando de 2 km en
+    // poll_nmea_position).
+    double                    m_prevPosLat   = 0;
+    double                    m_prevPosLon   = 0;
     bool                      m_start_called = false;
     // Shared flag to safely cancel the background pos-source callback if we're destroyed.
     std::shared_ptr<std::atomic<bool>> m_alive { std::make_shared<std::atomic<bool>>(true) };
@@ -256,8 +260,14 @@ class SatelliteSource {
                         m_pos.lat        = c.latitude();
                         m_pos.lon        = c.longitude();
                         m_pos.speed_ms   = -1;
+                        // geoclue2 reporta la precisión como 0 cuando no la
+                        // conoce (y el 0 se mostraba como «±0 m», que es
+                        // mentira: parece un fix de laboratorio). 0 o negativo
+                        // = sin dato → -1, que la UI oculta.
                         m_pos.accuracy_m = lastKnown.hasAttribute(QGeoPositionInfo::HorizontalAccuracy)
-                                         ? lastKnown.attribute(QGeoPositionInfo::HorizontalAccuracy) : -1;
+                                         ? qMax(0.0, lastKnown.attribute(QGeoPositionInfo::HorizontalAccuracy))
+                                         : -1;
+                        if (m_pos.accuracy_m <= 0.0) m_pos.accuracy_m = -1;
                         m_pos.has_fix    = false;  // cached, not current fix
                         m_pos_updated    = true;
                         NAVIUS_TRACE("[navius] pos_src: last known %.4f,%.4f acc=%.0f\n",
@@ -274,8 +284,12 @@ class SatelliteSource {
                                 m_pos.lon        = c.longitude();
                                 m_pos.speed_ms   = p.hasAttribute(QGeoPositionInfo::GroundSpeed)
                                                  ? p.attribute(QGeoPositionInfo::GroundSpeed) : -1;
+                                // Mismo criterio que lastKnown: el 0 de geoclue
+                                // («no lo sé») no es una precisión de 0 metros.
                                 m_pos.accuracy_m = p.hasAttribute(QGeoPositionInfo::HorizontalAccuracy)
-                                                 ? p.attribute(QGeoPositionInfo::HorizontalAccuracy) : -1;
+                                                 ? qMax(0.0, p.attribute(QGeoPositionInfo::HorizontalAccuracy))
+                                                 : -1;
+                                if (m_pos.accuracy_m <= 0.0) m_pos.accuracy_m = -1;
                                 m_pos.has_fix    = true;
                                 m_pos_updated    = true;
                                 NAVIUS_TRACE("[navius] pos_src: fix %.5f,%.5f acc=%.1f\n",
@@ -418,7 +432,50 @@ public:
         return e;
     }
 
+    // Vía ALTERNATIVA de posición, por el mismo camino que los satélites:
+    // el NMEA crudo del módem (GGA/GSA/RMC, ver nmea_sat_source.h). geoclue2
+    // en postmarketOS sirve la fuente de red (~25 km) y sus fixes GNSS no
+    // traen HorizontalAccuracy (la UI mostraba «±0 m» o nada); el chip del
+    // módem sí da posición y precisión (estimada del HDOP del GSA). Cuando
+    // hay fix NMEA, MANDA sobre lo que sirva geoclue; si no, se queda el valor
+    // de geoclue (con el 0→-1 ya aplicado en el plugin). Se llama desde el
+    // mismo sitio que take_sat_updated: cada lectura de posición del modelo.
+    void poll_nmea_position() {
+        if (!m_nmea || !m_nmea->available()) return;
+        const NmeaPos &np = m_nmea->position();
+        if (!np.hasFix || (np.lat == 0 && np.lon == 0)) return;
+        // Blindaje: un NaN (o fuera de rango) aborta el proceso más abajo en
+        // QtPositioning ("latitude must not be NaN"). GGA a medias puede dar
+        // NaN; no dejarlo pasar a m_pos.
+        if (!std::isfinite(np.lat) || !std::isfinite(np.lon)
+                || np.lat < -90.0 || np.lat > 90.0
+                || np.lon < -180.0 || np.lon > 180.0) return;
+        // Mando blando: el NMEA del módem puede ir desfasado del fix de
+        // geoclue (el chip tarda unos segundos en arrancar tras geoclue ya
+        // sirve algo). Si las dos posiciones discrepan más de 2 km, geoclue
+        // manda — así la vía NMEA solo mejora lo que geoclue ya tiene
+        // (precisión/velocidad frescas del chip) sin poder clavarse en una
+        // posición vieja. Cobrado el 09/12/2026: «ahora no posiciona bien».
+        // Se compara contra la última posición NMEA ACEPTADA (referencia del
+        // mando blando), no contra el fix actual que se va a sobrescribir.
+        if (m_prevPosLat != 0 || m_prevPosLon != 0) {
+            const double dLatKm = (np.lat - m_prevPosLat) * 111.19;
+            const double dLonKm = (np.lon - m_prevPosLon) * 111.19
+                                * std::cos(m_prevPosLat * M_PI / 180.0);
+            if (std::sqrt(dLatKm * dLatKm + dLonKm * dLonKm) > 2.0) return;
+        }
+        m_prevPosLat = np.lat;
+        m_prevPosLon = np.lon;
+        m_pos.lat        = np.lat;
+        m_pos.lon        = np.lon;
+        m_pos.speed_ms   = np.speedMs;
+        m_pos.accuracy_m = np.accM;
+        m_pos.has_fix    = true;
+        m_pos_updated    = true;
+    }
+
     bool take_pos_updated() {
+        poll_nmea_position();
         bool v = m_pos_updated;
         m_pos_updated = false;
         return v;

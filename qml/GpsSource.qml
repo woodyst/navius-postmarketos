@@ -1356,6 +1356,23 @@ Item {
 
         var oLat   = _lastRealTickPos ? _lastRealTickPos.lat : pts[si].lat
         var oLon   = _lastRealTickPos ? _lastRealTickPos.lon : pts[si].lon
+        return _idealBisectorRad(pts, si, oLat, oLon, distM, mapBearingRad)
+    }
+
+    // Bisectriz ideal del giro del mapa (spec del usuario): el punto por delante
+    // más a la DERECHA alcanzable en distM y el más a la IZQUIERDA; el mapa gira
+    // al centro del ángulo que forman las líneas hacia ambos. Versión genérica
+    // sobre una polilínea de puntos {lat,lon} desde el índice `fromIdx`, con el
+    // origen `oLat/oLon` (posición AJUSTADA a la ruta, nunca el fix crudo —
+    // pedido explícito del usuario 2026-12). La usa el modo sim (vía
+    // _simRouteIdealBisectorRad) y también la ruta real de navegación (Main.qml),
+    // que antes se conformaba con el punto medio look-ahead — de ahí los giros
+    // mal calculados en curvas largas como la del Negratín.
+    function _idealBisectorRad(pts, fromIdx, oLat, oLon, distM, mapBearingRad) {
+        if (!pts || pts.length < 2 || distM <= 0) return mapBearingRad
+        var n      = pts.length
+        var si     = fromIdx
+        if (si >= n - 1) return mapBearingRad
         var cosLat = Math.cos(oLat * Math.PI / 180)
         var K      = 111319
         var skipM  = 8.0  // puntos casi sobre el vehículo: su bearing es ruido, se ignoran
@@ -1400,6 +1417,7 @@ Item {
         bisectorCtrPt = ctrPt
         return bisector
     }
+
 
     // ── Utilidades geométricas ────────────────────────────────────────────────
     function _advanceDist(speedMs, dt) { return speedMs * dt }

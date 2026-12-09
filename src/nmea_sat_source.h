@@ -1,4 +1,5 @@
 #pragma once
+#include <cmath>
 #include <QtCore/QObject>
 #include <QtCore/QVector>
 #include <QtCore/QString>
@@ -33,6 +34,18 @@
 static constexpr unsigned int MM_LOC_SOURCE_GPS_RAW  = 2;
 static constexpr unsigned int MM_LOC_SOURCE_GPS_NMEA = 4;
 
+// Posición derivada del NMEA del módem (GGA+GSA+RMC), para cuando geoclue2
+// no da precisión (en epo2 sirve la fuente de red —25 km— y el fix GNSS no
+// trae HorizontalAccuracy: la app mostraba «±0 m» o nada). La precisión se
+// estima del HDOP del GSA (acc ≈ HDOP × 5 m, UERE típica de smartphone).
+struct NmeaPos {
+    double lat      = 0;
+    double lon      = 0;
+    double speedMs  = -1;
+    double accM     = -1;   // -1 = sin dato
+    bool   hasFix   = false;
+};
+
 class NmeaSatSource {
     QString m_modem_path;
     QTimer *m_poll_timer = nullptr;
@@ -41,6 +54,9 @@ class NmeaSatSource {
     QVector<SpVehicle> m_vehicles;
     bool m_updated   = false;
     bool m_available = false;  // true tras localizar un módem con Location
+
+    NmeaPos m_pos;
+    bool m_pos_updated = false;
 
     // --- localizar el módem con capacidad Location ---
     // Prueba las rutas de objeto habituales de ModemManager (casi todos los
@@ -93,6 +109,20 @@ class NmeaSatSource {
         QDBusReply<void> r = loc.call(QStringLiteral("Setup"), wanted, false);
         NAVIUS_TRACE("[navius] nmea: Setup(sources=%u) valid=%d err=%s\n",
                 wanted, r.isValid() ? 1 : 0, r.error().message().toUtf8().constData());
+    }
+
+    // "DDMM.mmm" (lat) o "DDDMM.mmm" (lon) → grados decimales SIN signo (el
+    // hemisferio lo aplica quien llama, con el indicador N/S/E/O). 0 si no
+    // se puede parsear.
+    static double parse_coord(const QString &s) {
+        if (s.isEmpty()) return 0;
+        bool ok = false;
+        double v = s.toDouble(&ok);
+        if (!ok || v <= 0) return 0;
+        double deg = v / 100.0;
+        double whole = std::floor(deg);
+        double min   = deg - whole;
+        return whole + min / 60.0;
     }
 
     static int talker_to_system(const QString &talker) {
@@ -161,6 +191,44 @@ class NmeaSatSource {
             if (type == QLatin1String("GSV")) { ++gsvLines; ++gsvByTalker[talker]; }
             else if (type == QLatin1String("GSA")) ++gsaLines;
             else ++otherLines;
+
+            // ── Frases de POSICIÓN (GGA/GSA/RMC) ──
+            if (type == QLatin1String("GGA") && f.size() >= 10) {
+                // GGA: time, lat, N/S, lon, E/W, fixQuality, numSV, HDOP, alt, ...
+                bool ok = false;
+                int fixQ = f[6].toInt(&ok);
+                if (ok && fixQ >= 1) {
+                    double lat = NmeaSatSource::parse_coord(f[1]);
+                    double lon = NmeaSatSource::parse_coord(f[3]);
+                    if (f[2] == QLatin1String("S")) lat = -lat;
+                    if (f[4] == QLatin1String("W")) lon = -lon;
+                    // Solo con coordenadas finitas y en rango: un NaN aquí
+                    // aborta el proceso en QtPositioning ("latitude must not
+                    // be NaN" — cobrado el 09/12/2026 en epo2).
+                    if (std::isfinite(lat) && std::isfinite(lon)
+                            && lat >= -90.0 && lat <= 90.0
+                            && lon >= -180.0 && lon <= 180.0
+                            && (lat != 0 || lon != 0)) {
+                        m_pos.lat    = lat;
+                        m_pos.lon    = lon;
+                        m_pos.hasFix = true;
+                        m_pos_updated = true;   // la precisión se completa abajo (GSA)
+                    }
+                }
+            } else if (type == QLatin1String("GSA") && f.size() >= 15) {
+                // GSA campo 15 = HDOP (vacío si sin fix)
+                bool ok = false;
+                double hdop = f[14].toDouble(&ok);
+                if (ok && hdop > 0)
+                    m_pos.accM = qBound(1.0, hdop * 5.0, 100.0);
+            } else if (type == QLatin1String("RMC") && f.size() >= 8) {
+                // RMC: time, status, lat, N/S, lon, E/W, speed(nudos), track, date...
+                if (f[2] == QLatin1String("A")) {
+                    bool ok = false;
+                    double spd = f[7].toDouble(&ok);
+                    if (ok && spd >= 0) m_pos.speedMs = spd * 0.514444;  // nudos → m/s
+                }
+            }
 
             if (type == QLatin1String("GSV") && f.size() >= 4) {
                 int talkerSystem = talker_to_system(talker);
@@ -305,4 +373,9 @@ public:
     }
 
     const QVector<SpVehicle> &vehicles() const { return m_vehicles; }
+
+    // Posición NMEA (GGA/GSA/RMC). take_pos_updated(): true cuando hay un
+    // GGA nuevo desde la última lectura.
+    bool take_pos_updated() { bool v = m_pos_updated; m_pos_updated = false; return v; }
+    const NmeaPos &position() const { return m_pos; }
 };
