@@ -126,6 +126,8 @@ GRID_UNIT_PX=6 navius        # forzar el tamaño del grid unit
 
 - [Instalación en postmarketOS](docs/instalacion.es.md) — [English](docs/install.en.md)
 - [Notas del port](docs/port.es.md) — [English](docs/port.en.md)
+- [Depuración y simulación de GPS](docs/depuracion.es.md) — [English](docs/debug.en.md)
+- [API de depuración (especificación pública)](docs/API-DEPURACION.md)
 - [Empaquetado](packaging/README.md)
 
 ## Licencia
