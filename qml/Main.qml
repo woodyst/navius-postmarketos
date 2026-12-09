@@ -1127,14 +1127,21 @@ ApplicationWindow {
         // 4.3: instantánea bajo demanda (FR-32). Se compone AHORA (estado
         // corriente, no el último del flujo) y se responde por el canal.
         function onSnapshot_pedida() {
-            if (telemetriaPasiva.item === null) return
-            var snap = { ver: 1, t: Date.now(),
-                         feed: JSON.parse(simFeed.estado()),
-                         tel: JSON.parse(telemetriaPasiva.item.estado()),
-                         nav: root._navActive, canal: JSON.parse(canal.estado_json()),
-                         accionables: root._elementosAccionables ? root._elementosAccionables() : [] }
-            var err = canal.enviar_snapshot(JSON.stringify(snap))
-            if (err.length > 0) console.warn("[canal] snapshot no emitida:", err)
+            // Diferido con `callLater`: la señal llega DENTRO del drenaje del
+            // canal (bombeo C++ → Rust → señal), y `enviar_snapshot` vería el
+            // guardado `drenando` activo y diría «el canal está drenando» — la
+            // misma trampa de reentrancia que se cazó en 2.5 con
+            // `entregados_feed`. Pasado real en la prueba de la 5.1.
+            Qt.callLater(function () {
+                if (telemetriaPasiva.item === null) return
+                var snap = { ver: 1, t: Date.now(),
+                             feed: JSON.parse(simFeed.estado()),
+                             tel: JSON.parse(telemetriaPasiva.item.estado()),
+                             nav: root._navActive, canal: JSON.parse(canal.estado_json()),
+                             accionables: root._elementosAccionables ? root._elementosAccionables() : [] }
+                var err = canal.enviar_snapshot(JSON.stringify(snap))
+                if (err.length > 0) console.warn("[canal] snapshot no emitida:", err)
+            })
         }
     }
     // 4.3: bandera del flujo (la pone `tel_orden`; nunca detiene la grabación).
