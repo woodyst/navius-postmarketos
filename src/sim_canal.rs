@@ -643,6 +643,11 @@ struct Conexion {
     /// `.parcial` vive en disco; aquí sólo se guarda para no releer la ficha
     /// en cada trozo. `None` = no hay push en curso.
     fichero: Option<Transferencia>,
+    /// Sesión LOCAL en reproducción (3.5): el feed lo mueve el Reproductor de
+    /// QML, no el receptor de tanda. Las órdenes de reproducción del diseñador
+    /// se enrutan a `orden_reproductor` en vez de al receptor (que las
+    /// rechazaría por inactivo).
+    sesion_local: bool,
 }
 
 /// Cuentas de la masa recibida por el canal de datos (Story 2.7, D5).
@@ -809,6 +814,12 @@ pub struct SimCanalQObj {
     /// esta señal al Reproductor y a la cola del feed, con la exclusividad del
     /// productor que ya vive en `Main.qml`.
     pub fichero_iniciado: qt_signal!(nombre: QString, sesion_id: QString),
+    /// Orden de reproducción del diseñador sobre una sesión LOCAL (3.5):
+    /// `pause`/`resume`/`speed`/`seek`/`stop`. El receptor de tanda está
+    /// inactivo (el feed lo mueve el Reproductor de QML), así que la orden se
+    /// pasa a QML en vez de al receptor. `v` es el factor ×1 (speed) y `t_ms`
+    /// el instante dentro de la traza (seek).
+    pub orden_reproductor: qt_signal!(op: QString, v: f64, t_ms: i64),
 
     // ── estado interno (no publicado) ──────────────────────────────────────
     /// Todo el estado del protocolo. Un solo hilo (AD-10): el de QML.
@@ -1945,6 +1956,7 @@ impl SimCanalQObj {
                 buffer: Vec::new(),
                 cola: ColaEmision::nueva(),
                 receptor: ReceptorTicks::nuevo(),
+                sesion_local: false,
                 progreso_en_ms: 0,
                 resumen_emision: None,
                 masa: Masa::default(),
@@ -2236,6 +2248,20 @@ impl SimCanalQObj {
                     Reproduccion::M_SIN_EMISION,
                     "sin sesión no hay emisión que gobernar",
                 ))
+            } else if !con.receptor.activo() && con.sesion_local {
+                // Sesión local en reproducción: el feed lo mueve QML. La
+                // orden se pasa allí (pause/resume/speed/seek/stop sobre el
+                // Reproductor) y se contesta sin tocar el receptor.
+                let v = orden.v.unwrap_or(1.0);
+                let t = orden.t_ms.unwrap_or(0);
+                drop(e);
+                self.orden_reproductor(
+                    QString::from(orden.op.clone()),
+                    v,
+                    t,
+                );
+                eprintln!("[canal] reproduce «{}» pasada al reproductor local", orden.op);
+                return;
             } else {
                 let r = con.receptor.control(&orden, ahora_ms());
                 if r.is_ok() {
@@ -2634,6 +2660,12 @@ impl SimCanalQObj {
         // Nada arranca solo y aquí no se toca `SimGpsFeed`: se avisa del único
         // sitio que puede iniciar y la 3.2b hace el `abrir → cargar_ticks →
         // iniciar`, con la exclusividad que ya vive en `Main.qml`.
+        {
+            let mut e = self.estado.borrow_mut();
+            if let Some(con) = e.conexiones.get_mut(&id) {
+                con.sesion_local = true;
+            }
+        }
         self.fichero_iniciado(
             QString::from(arranque.fichero),
             QString::from(arranque.sesion_id),
@@ -3215,6 +3247,7 @@ mod pruebas {
             buffer: Vec::new(),
             cola: ColaEmision::nueva(),
             receptor: ReceptorTicks::nuevo(),
+                sesion_local: false,
             progreso_en_ms: 0,
             resumen_emision: None,
             masa: Masa::default(),

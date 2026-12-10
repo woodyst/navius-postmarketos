@@ -29,6 +29,12 @@ ApplicationWindow {
     id: root
     objectName: 'mainView'
 
+    // Distancia look-ahead usada por el bearing del mapa (debug del arco
+    // showAheadArcDebug). En root para que el bloque del bearing (ámbito de
+    // appSettings) pueda asignarla: al principio quedó declarada en mapView y
+    // cada tick reventaba «Cannot assign to non-existent property».
+    property real _debugAheadDistM: 0
+
     // Maximizada, que es lo que corresponde en un teléfono: el compositor la
     // ajusta al área ÚTIL (descontando el panel de Phosh). Pedir Screen.height
     // a pelo hacía que la ventana sobresaliera por abajo y se perdiera la barra
@@ -1119,6 +1125,18 @@ ApplicationWindow {
         // 4.3: el diseñador cortó o reanudó el flujo de Telemetría. Sólo se
         // marca la bandera: el anillo local sigue grabando SEA CUAL sea la
         // orden (FR-33), y el Timer de drenaje abajo es el que la obedece.
+        // Órdenes de reproducción del diseñador sobre una sesión LOCAL
+        // (Fichero en reproducción): las aplica el MISMO feed que los
+        // controles locales del teléfono (SimGpsFeed), así parar/retomar/
+        // ritmo/saltar valen igual venga de donde venga.
+        function onOrden_reproductor(op, v, t_ms) {
+            if (op === "pause") { simFeed.pausar(); return }
+            if (op === "resume") { simFeed.reanudar(); return }
+            if (op === "speed") { simFeed.velocidad(Math.round(v * 100)); return }
+            if (op === "seek") { simFeed.saltar_a(t_ms); return }
+            if (op === "stop") { simFeed.detener(); return }
+            console.warn("[canal] orden_reproductor desconocida:", op)
+        }
         function onTel_orden(orden) {
             if (orden === "suspend") root._telSuspendido = true
             else if (orden === "resume") root._telSuspendido = false
@@ -1369,6 +1387,7 @@ ApplicationWindow {
         property bool   showGpsSmoothDebug:   false // muestra panel de funciones de suavizado GPS
         property bool   showImuDebug:         false // muestra panel de debug IMU (NavImu)
         property bool   showBisectorDebug:    false // muestra líneas bisector giro mapa en el mapa
+        property bool   showAheadArcDebug:    true  // arco routeAheadSecs + corte con la vía (debug giro mapa)
         property bool   showSlDebug:     false // muestra el overlay de límites de velocidad por tramo
         property int    speedAlertPct:      2    // % sobre el límite que activa la alerta
         property bool   speedAlertEnabled: true  // activa/desactiva el aviso de exceso de velocidad
@@ -2018,6 +2037,11 @@ ApplicationWindow {
             searchPanel.setRouteBlocked(true)
             _setEffectiveUrl("http://127.0.0.1:8553/v2")  // URL especulativa
             satModel.log_to_file("OSM Scout: iniciando detección…")
+            // autoLaunch=true: con la preferencia activada, si el servidor está
+            // instalado pero no corre (arranque del teléfono, lo cerró el
+            // sistema), se ACTIVAMOS por D-Bus aquí mismo — antes solo se
+            // miraba si ya estaba corriendo y había que ir a Opciones →
+            // «Detectar» a mano (pedido del usuario, 09/12/2026).
             NavSearch.detectOsmScout(function(found) {
                 // Si mientras se detectaba el usuario ha desmarcado la opcion, el
                 // resultado ya no vale: mandaria al servidor local a alguien que
@@ -2031,6 +2055,7 @@ ApplicationWindow {
                 NavSearch.setOsmScoutSearch(found)
                 searchPanel.setOsmScoutSearch(found)
                 satModel.log_to_file("OSM Scout detect result: " + (found ? "ACTIVO" : "no disponible"))
+                root._osmScoutUp = found
                 if (found) {
                     NavSearch.setRouteBlocked(false)
                     searchPanel.setRouteBlocked(false)
@@ -2043,7 +2068,7 @@ ApplicationWindow {
                     NavSearch.setRouteBlocked(false)
                     searchPanel.setRouteBlocked(false)
                 }
-            })
+            }, true)   // autoLaunch: preferencia activada = queremos el servidor
         } else {
             // Al desmarcar hay que deshacer TODO lo que puso el modo local, no
             // solo la URL: el buscador conmuta con este mismo interruptor.
@@ -4648,9 +4673,13 @@ ApplicationWindow {
                     if (!navBar._rerouting) {
                         // Distancia look-ahead del bisector (común para sim y ruta real)
                         var _ahdM = 0
+                        root._debugAheadDistM = 0
                         if (gpsSource.simRoutePoints) {
                             _ahdM = gpsSource._simWantedVisibleAheadDistM(appSettings.routeAheadSecs)
-                            _mapTgt = gpsSource._simRouteIdealBisectorRad(_ahdM, root._mapBearingDeg * Math.PI / 180) * 180 / Math.PI
+                            _mapTgt = gpsSource._simRouteIdealBisectorRad(
+                                _ahdM, root._mapBearingDeg * Math.PI / 180,
+                                _vehHdgDeg * Math.PI / 180,
+                                gpsSource._simPointAtDist(gpsSource.simIdx, _ahdM)) * 180 / Math.PI
                         } else if (root._navActive && navBar.routeData) {
                             _ahdM  = root._routeAheadDistM(appSettings.routeAheadSecs)
                             var _oLat  = gpsSource.lat, _oLon = gpsSource.lon
@@ -4677,7 +4706,9 @@ ApplicationWindow {
                                 var _fromB = Math.max(0, gpsSource._curShapeIdx)
                                 _mapTgt = gpsSource._idealBisectorRad(
                                     _ptsB, _fromB, _oLat, _oLon, _ahdM,
-                                    root._mapBearingDeg * Math.PI / 180) * 180 / Math.PI
+                                    root._mapBearingDeg * Math.PI / 180,
+                                    _vehHdgDeg * Math.PI / 180,
+                                    root._routeAheadPoint(_ahdM)) * 180 / Math.PI
                             } else {
                                 var _midPt = root._routeAheadPoint(_ahdM / 2)
                                 if (_midPt !== null) {
@@ -4732,6 +4763,7 @@ ApplicationWindow {
                                 _sharpNext = (_ang > 45)
                             }
                         }
+                        root._debugAheadDistM = _ahdM
                         root._nextTurnSharp = _sharpNext
                         if (_antiMapTgt !== null) {
                             // Anticipación: dentro de 2 s del giro brusco → bearing de salida
@@ -5822,7 +5854,8 @@ ApplicationWindow {
                      (appSettings.showRadarTramo && root._radarTramos.length > 0) ||
                      root._commAlertasVisibles.length > 0 ||
                      root._commLimites.length > 0 ||
-                     appSettings.showBisectorDebug)
+                     appSettings.showBisectorDebug ||
+                     appSettings.showAheadArcDebug)
 
         onPaint: {
             var ctx = getContext("2d")
@@ -5993,6 +6026,58 @@ ApplicationWindow {
                     ctx.fillStyle = "#44FF88"; ctx.fill()
                     ctx.fillStyle = "white"
                     ctx.fillText("ctr", _sc.x + units.gu(1.8), _sc.y + units.gu(0.5))
+                }
+            }
+
+            // Debug del ángulo del bearing: líneas desde la posición hasta los
+            // extremos angular (menor=izquierda, mayor=derecha) que usa el
+            // bisector, la bisectriz en medio, y punto rojo en el corte con la
+            // vía a routeAheadSecs (distancia de ruta, no en línea recta).
+            if (appSettings.showAheadArcDebug && root._debugAheadDistM > 1
+                    && mapView.metersPerPixel > 0 && root._hasArrow) {
+                var _av = root._geoToScreen(gpsSource.lat, gpsSource.lon)
+                // Radio del arco en px: la distancia look-ahead a escala del mapa
+                var _arPx = root._debugAheadDistM / mapView.metersPerPixel
+                var _cp = null
+                if (gpsSource.simRoutePoints && gpsSource.simRoutePoints.length > 1)
+                    _cp = gpsSource._simPointAtDist(gpsSource.simIdx, root._debugAheadDistM)
+                else
+                    _cp = root._routeAheadPoint(root._debugAheadDistM)
+                // Ángulo del bisector: líneas desde la posición hasta los extremos
+                // angular (mayor=derecha, menor=izquierda) que usa el bearing, y la
+                // bisectriz en medio.
+                function _bisLineDebug(pt, color) {
+                    if (!pt) return
+                    var sp = root._geoToScreen(pt.lat, pt.lon)
+                    ctx.beginPath(); ctx.moveTo(_av.x, _av.y); ctx.lineTo(sp.x, sp.y)
+                    ctx.strokeStyle = color; ctx.lineWidth = units.gu(0.3); ctx.stroke()
+                }
+                _bisLineDebug(gpsSource.bisectorMinPt, "#FF4444")
+                _bisLineDebug(gpsSource.bisectorMaxPt, "#4488FF")
+                if (gpsSource.bisectorMinPt && gpsSource.bisectorMaxPt) {
+                    var _bSm = root._geoToScreen(gpsSource.bisectorMinPt.lat, gpsSource.bisectorMinPt.lon)
+                    var _bSx = root._geoToScreen(gpsSource.bisectorMaxPt.lat, gpsSource.bisectorMaxPt.lon)
+                    // media de los ángulos de pantalla de ambos extremos
+                    var _aSm = Math.atan2(_bSm.y - _av.y, _bSm.x - _av.x)
+                    var _aSx = Math.atan2(_bSx.y - _av.y, _bSx.x - _av.x)
+                    var _aD  = _aSx - _aSm
+                    while (_aD >  Math.PI) _aD -= 2 * Math.PI
+                    while (_aD < -Math.PI) _aD += 2 * Math.PI
+                    var _aC  = _aSm + _aD / 2
+                    ctx.beginPath(); ctx.moveTo(_av.x, _av.y)
+                    ctx.lineTo(_av.x + Math.cos(_aC) * _arPx, _av.y + Math.sin(_aC) * _arPx)
+                    ctx.strokeStyle = "#44FF88"; ctx.lineWidth = units.gu(0.35); ctx.stroke()
+                }
+                // Punto de corte con la vía
+                if (_cp) {
+                    var _cps = root._geoToScreen(_cp.lat, _cp.lon)
+                    ctx.beginPath(); ctx.arc(_cps.x, _cps.y, units.gu(1.1), 0, Math.PI * 2)
+                    ctx.fillStyle = "#FF1744"; ctx.fill()
+                    ctx.strokeStyle = "white"; ctx.lineWidth = units.gu(0.25); ctx.stroke()
+                    ctx.fillStyle = "white"
+                    ctx.font = units.gu(1.2) + "px sans-serif"
+                    ctx.fillText(Math.round(root._debugAheadDistM) + " m",
+                                 _cps.x + units.gu(1.4), _cps.y + units.gu(0.5))
                 }
             }
 
