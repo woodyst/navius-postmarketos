@@ -3,7 +3,7 @@ resolver = "2"
 
 [package]
 name = "navius"
-version = "1.0.17"
+version = "1.0.18"
 authors = ["Eduardo García-Mádico Portabella <woodyst@gmail.com>"]
 edition = "2021"
 # Suelo del toolchain, escrito y no supuesto: `quick-xml 0.42` (lector del
