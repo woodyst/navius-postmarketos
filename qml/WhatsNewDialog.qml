@@ -13,9 +13,21 @@ Item {
     property bool showAtStartup: true
 
     // Actualizar en cada deploy (formato: YYYY-MM-DD HH:mm:ss)
-    readonly property string currentVersion: "2026-10-13 16:00:00"
+    readonly property string currentVersion: "2026-12-10 15:00:00"
 
     readonly property var changelog: [
+        {
+            date:    "10 diciembre 2026 · 15:00",
+            changes: [
+                { icon: "🧭", text: i18n.tr("El mapa gira de forma continua y anticipada en curvas: la orientación sale de la dirección de la ruta por delante, sin giros a bandos ni retraso al salir de una curva") },
+                { icon: "📡", text: i18n.tr("Precisión de posición real (±X m) en la vista de velocidad: geoclue con estimación del HDOP y, de respaldo, la del NMEA del módem") },
+                { icon: "🚨", text: i18n.tr("Avisos permanentes y legibles: radares de caché o no disponibles y recálculo de ruta pendiente se muestran en una línea propia sobre la barra de estado, sin solaparse con otros textos") },
+                { icon: "🌗", text: i18n.tr("El modo día/noche se aplica al instante al cambiar la fuente de mapas (conexión, OSM Scout), sin esperar al siguiente ciclo") },
+                { icon: "📶", text: i18n.tr("La vuelta de la conexión se detecta en menos de un minuto: el servidor de mapas se reintenta cada 60 s y se restaura solo") },
+                { icon: "🗺", text: i18n.tr("OSM Scout: disponibilidad comprobada cada 15 s y arrancado automático al activarlo en Ajustes, sin ir a «Detectar» a mano") },
+                { icon: "🔊", text: i18n.tr("La voz de las rotondas ya no cae al sintetizador de respaldo: piper-tts enlazado sin libfmt, compatible con cualquier versión de Alpine") }
+            ]
+        },
         {
             date:    "13 octubre 2026 · 16:00",
             changes: [
