@@ -1384,7 +1384,10 @@ Rectangle {
                 Label { anchors.centerIn: parent; text: i18n.tr("Borrar ruta")
                     color: "#B0BEC5"; font.pixelSize: ts(1.8) }
                 MouseArea { anchors.fill: parent; onClicked: {
-                    panel._dests       = []
+                    // BORRA SOLO LA RUTA: los destinos se mantienen para poder
+                    // recalcular con «CALCULAR RUTA» sin volver a ponerlos uno
+                    // a uno (pedido del usuario 10/12/2026). Para quitarlos ya,
+                    // se quitan uno a uno desde la lista de destinos.
                     panel._routes      = []
                     panel._st          = "idle"
                     panel._pendingCalc = false
