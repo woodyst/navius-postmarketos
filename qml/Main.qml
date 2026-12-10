@@ -4669,8 +4669,21 @@ ApplicationWindow {
                     // enseñar hacia dónde va el coche de verdad (recálculo, giro brusco).
                     var _rawHdgDeg = gpsSource.mapHeadRad * 180 / Math.PI
                     var _vehHdgDeg = gpsSource.mapHeadRawRad * 180 / Math.PI
-                    var _mapTgt = navBar._rerouting ? _vehHdgDeg : _rawHdgDeg
-                    if (!navBar._rerouting) {
+                    // Salto largo de posición GPS (fix nuevo muy lejos de la
+                    // posición mostrada/interpolada): las líneas del bisector se
+                    // calcularían desde puntos viejos hasta que la interp se
+                    // recalcule → deriva fea. Mientras dure, el mapa apunta a la
+                    // dirección de rodadura y NO se aplica la bisectriz (pedido
+                    // del usuario 10/12/2026). Se apaga solo al acercarse de nuevo.
+                    var _bigJump = false
+                    if (root._navActive && gpsSource._lastRealTickPos) {
+                        _bigJump = gpsSource._haversineM(
+                                        gpsSource.lat, gpsSource.lon,
+                                        gpsSource._lastRealTickPos.lat,
+                                        gpsSource._lastRealTickPos.lon) > 50
+                    }
+                    var _mapTgt = (navBar._rerouting || _bigJump) ? _vehHdgDeg : _rawHdgDeg
+                    if (!navBar._rerouting && !_bigJump) {
                         // Distancia look-ahead del bisector (común para sim y ruta real)
                         var _ahdM = 0
                         root._debugAheadDistM = 0

@@ -3992,6 +3992,27 @@ Rectangle {
                 }
             }
 
+            // ── Debug del ángulo de giro del mapa ─────────────────────
+            PrefListItem {
+                visible: panel.cfg && panel.cfg.debugMode
+                width: parent.width
+                dividerColor: pal.divider
+                bgIdle: pal.bgCard
+                highlightColor: pal.highlight
+                title.text: i18n.tr("Debug ángulo de giro del mapa")
+                title.color: pal.fgPrimary
+                title.font.pixelSize: ts(1.8)
+                subtitle.text: i18n.tr("Pinta el punto de corte a routeAheadSecs sobre la vía y las líneas del ángulo del bisector (izquierda, derecha y bisectriz)")
+                subtitle.color: pal.fgSecondary
+                subtitle.font.pixelSize: ts(1.5)
+                subtitle.wrapMode: Text.WordWrap
+                Switch {
+                    id: swShowAheadArcDebug
+                    checked: panel.cfg ? panel.cfg.showAheadArcDebug : false
+                    onCheckedChanged: if (panel.cfg) panel.cfg.showAheadArcDebug = checked
+                }
+            }
+
             // ── Mostrar ticks GPS ────────────────────────────────────────
             PrefListItem {
                 visible: panel.cfg && panel.cfg.debugMode

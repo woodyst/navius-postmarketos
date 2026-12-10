@@ -1347,16 +1347,40 @@ Item {
     //   ctrPt (verde) = punto de la ruta cuyo ángulo es el más próximo al bisector
     // Los tres son puntos reales de la ruta → siempre sobre la ruta, y verde queda
     // angularmente entre rojo y azul por construcción.
-    function _simRouteIdealBisectorRad(distM, mapBearingRad) {
-        if (!simRoutePoints || simRoutePoints.length < 2 || distM <= 0) return mapBearingRad
+    function _simRouteIdealBisectorRad(distM, mapBearingRad, fallbackRad, aheadPt) {
+        var fb = (fallbackRad === undefined) ? mapBearingRad : fallbackRad
+        if (!simRoutePoints || simRoutePoints.length < 2 || distM <= 0) return fb
         var pts    = simRoutePoints
         var n      = pts.length
         var si     = simIdx
-        if (si >= n - 1) return mapBearingRad
+        if (si >= n - 1) return fb
 
         var oLat   = _lastRealTickPos ? _lastRealTickPos.lat : pts[si].lat
         var oLon   = _lastRealTickPos ? _lastRealTickPos.lon : pts[si].lon
-        return _idealBisectorRad(pts, si, oLat, oLon, distM, mapBearingRad)
+        if (aheadPt === undefined) aheadPt = _simPointAtDist(si, distM)
+        return _idealBisectorRad(pts, si, oLat, oLon, distM, mapBearingRad, fb, aheadPt)
+    }
+
+    // Punto sobre simRoutePoints a distM metros por delante de simIdx (para el
+    // debug del arco look-ahead en Main.qml).
+    function _simPointAtDist(si, distM) {
+        if (!simRoutePoints || simRoutePoints.length < 2 || si >= simRoutePoints.length - 1) return null
+        var pts = simRoutePoints
+        var rem = distM
+        var K = 111319
+        for (var i = si; i < pts.length - 1; i++) {
+            var dLat = (pts[i + 1].lat - pts[i].lat) * K
+            var dLon = (pts[i + 1].lon - pts[i].lon) * K * Math.cos(pts[i].lat * Math.PI / 180)
+            var segLen = Math.sqrt(dLat * dLat + dLon * dLon)
+            if (rem <= segLen && segLen > 0) {
+                var t = rem / segLen
+                return { lat: pts[i].lat + t * (pts[i + 1].lat - pts[i].lat),
+                         lon: pts[i].lon + t * (pts[i + 1].lon - pts[i].lon) }
+            }
+            rem -= segLen
+        }
+        var last = pts[pts.length - 1]
+        return { lat: last.lat, lon: last.lon }
     }
 
     // Bisectriz ideal del giro del mapa (spec del usuario): el punto por delante
@@ -1368,14 +1392,21 @@ Item {
     // _simRouteIdealBisectorRad) y también la ruta real de navegación (Main.qml),
     // que antes se conformaba con el punto medio look-ahead — de ahí los giros
     // mal calculados en curvas largas como la del Negratín.
-    function _idealBisectorRad(pts, fromIdx, oLat, oLon, distM, mapBearingRad) {
-        if (!pts || pts.length < 2 || distM <= 0) return mapBearingRad
+    // `aheadPt`: punto read-ahead (posición a distM sobre la ruta, calculado por
+    // quien llama). Si la línea del vehículo a ESE punto es más a la izquierda
+    // que el mínimo calculado sobre los vértices, SUSTITUYE al extremo izquierdo
+    // (pedido del usuario 10/12). El fallback para vértices <8 m y para «sin
+    // candidatos» es la dirección de rodadura (fb).
+    function _idealBisectorRad(pts, fromIdx, oLat, oLon, distM, mapBearingRad, fallbackRad, aheadPt) {
+        var fb = (fallbackRad === undefined) ? mapBearingRad : fallbackRad
+        if (!pts || pts.length < 2 || distM <= 0) return fb
         var n      = pts.length
         var si     = fromIdx
-        if (si >= n - 1) return mapBearingRad
+        if (si >= n - 1) return fb
         var cosLat = Math.cos(oLat * Math.PI / 180)
         var K      = 111319
-        var skipM  = 8.0  // puntos casi sobre el vehículo: su bearing es ruido, se ignoran
+        var skipM  = 8.0  // vértices casi sobre el vehículo: bearing ruidoso →
+                          // la dirección de rodadura los sustituye (no se descartan)
 
         var cumDist = 0.0
         var minRel  =  999, maxRel = -999
@@ -1383,26 +1414,57 @@ Item {
         var cand    = []   // {rel,lat,lon} de cada punto válido, para elegir el central
         var fwdHdg  = mapBearingRad  // referencia para decidir izquierda/derecha
 
+        function _relOf(brg) {
+            var r = brg - fwdHdg
+            while (r >  Math.PI) r -= 2 * Math.PI
+            while (r < -Math.PI) r += 2 * Math.PI
+            return r
+        }
+
+        // Media circular ponderada: en vez de elegir el vértice extremo mínimo/
+        // máximo (que salta de un vértice a otro al pasar el vehículo → giro a saltos),
+        // se promedian TODOS los bearings con peso = distancia al vehículo (los
+        // lejanos, que describen hacia dónde va la curva, pesan más). Varía de
+        // forma continua conforme avanza el coche. Pedido del usuario 10/12.
+        var sumSin = 0, sumCos = 0, sumW = 0
+
         for (var i = si; i < n - 1; i++) {
             cumDist += _haversineM(pts[i].lat, pts[i].lon, pts[i + 1].lat, pts[i + 1].lon)
             if (cumDist > distM) break
             // Bearing desde el vehículo hasta el punto pts[i+1]
             var dLat = (pts[i + 1].lat - oLat) * K
             var dLon = (pts[i + 1].lon - oLon) * K * cosLat
-            if (Math.sqrt(dLat * dLat + dLon * dLon) < skipM) continue
-            var brg = Math.atan2(dLon, dLat)
-            // Ángulo relativo al bearing del mapa, normalizado a ±π
-            var rel = brg - fwdHdg
-            while (rel >  Math.PI) rel -= 2 * Math.PI
-            while (rel < -Math.PI) rel += 2 * Math.PI
+            var dPts = Math.sqrt(dLat * dLat + dLon * dLon)
+            var brg, w
+            if (dPts < skipM) {
+                brg = fb; w = 1   // demasiado cerca: dirección de rodadura
+            } else {
+                brg = Math.atan2(dLon, dLat)
+                w   = dPts        // peso = distancia: los lejanos mandan
+            }
+            var rel = _relOf(brg)
             cand.push({rel: rel, lat: pts[i + 1].lat, lon: pts[i + 1].lon})
+            sumSin += w * Math.sin(rel); sumCos += w * Math.cos(rel); sumW += w
             if (rel < minRel) { minRel = rel; minPt = {lat: pts[i+1].lat, lon: pts[i+1].lon} }
             if (rel > maxRel) { maxRel = rel; maxPt = {lat: pts[i+1].lat, lon: pts[i+1].lon} }
         }
 
-        if (cand.length === 0) { bisectorMinPt = null; bisectorMaxPt = null; bisectorCtrPt = null; return mapBearingRad }
+        if (aheadPt) {
+            // El punto de corte read-ahead entra en la media con peso propio (el
+            // mayor: está a la distancia look-ahead completa) y se usa además
+            // para los extremos de debug (sustituye al extremo que pise).
+            var aDLat = (aheadPt.lat - oLat) * K
+            var aDLon = (aheadPt.lon - oLon) * K * cosLat
+            var aRel  = _relOf(Math.atan2(aDLon, aDLat))
+            var aW    = distM
+            sumSin += aW * Math.sin(aRel); sumCos += aW * Math.cos(aRel); sumW += aW
+            if (aRel < minRel) { minRel = aRel; minPt = aheadPt }
+            if (aRel > maxRel) { maxRel = aRel; maxPt = aheadPt }
+        }
 
-        var ctrRel   = (minRel + maxRel) / 2        // ángulo medio entre rojo y azul
+        if (sumW <= 0) { bisectorMinPt = null; bisectorMaxPt = null; bisectorCtrPt = null; return fb }
+
+        var ctrRel   = Math.atan2(sumSin, sumCos)  // media circular ponderada
         var bisector = fwdHdg + ctrRel
 
         // verde = punto de la ruta cuyo ángulo está más cerca del bisector (sobre la ruta)
@@ -1411,6 +1473,7 @@ Item {
             var d = Math.abs(cand[c].rel - ctrRel)
             if (d < bestD) { bestD = d; ctrPt = {lat: cand[c].lat, lon: cand[c].lon} }
         }
+        if (aheadPt && minPt === aheadPt) ctrPt = aheadPt
 
         bisectorMinPt = minPt
         bisectorMaxPt = maxPt
