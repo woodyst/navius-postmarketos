@@ -19,11 +19,19 @@ running postmarketOS with Phosh should work.
 - Turn-by-turn navigation with voice guidance, online and offline routing
   (Valhalla).
 - Vector maps (mapbox-gl-qml), online or offline through OSM Scout Server.
-- Fixed and average-speed camera warnings with a persistent local cache.
+- Fixed and average-speed camera warnings with a persistent local cache — if the
+  online sources are down, stored radars keep working and a permanent status-bar
+  notice says so ("cached radars" vs "unavailable").
 - Dead reckoning in tunnels (position follows the route shape, IMU as a
   supporting signal).
 - GNSS satellite view (GPS, GLONASS, Galileo, BeiDou) reading NMEA straight from
   ModemManager.
+- Real position accuracy shown (±X m): geoclue with the HDOP-based estimate
+  patched in and, as a fallback, the accuracy from the modem's NMEA.
+- Automatic day/night mode reapplied instantly when the map source changes
+  (connect/disconnect, OSM Scout) instead of waiting for the next cycle.
+- Offline reroute: a permanent "reroute pending" notice, with automatic
+  recovery when internet comes back.
 - Four speech engines: Piper (neural), Mimic HTS, PicoTTS and espeak-ng.
 - Interface in 12 languages.
 
@@ -33,7 +41,9 @@ The package is built with [pmbootstrap](https://postmarketos.org/pmbootstrap).
 It needs two aports that are not in the official pmaports and live in the local
 tree (`pmaports/temp/`): `navius` (this project) and `piper-tts` (rhasspy/piper
 built from source for musl — the `piper` package in Alpine is libratbag/Piper, a
-GUI for gaming mice, entirely unrelated).
+GUI for gaming mice, entirely unrelated). `piper-tts` is built with
+`-DFMT_HEADER_ONLY` and without linking `libfmt` (the fmt version changes
+between Alpine releases and the binary used to stop starting).
 
 ```sh
 # fast iteration: builds from a local source tree, nothing to commit
@@ -68,12 +78,24 @@ flatpak install flathub io.github.rinigus.OSMScoutServer
 ```
 
 You do not need to start it yourself: Navius launches it on demand (D-Bus
-activation). **The first time you must download the maps for your region from its
+activation), checks passively every 15 s so it always knows whether it is
+available, and if you enable "use OSM Scout" in Settings it starts it right at
+launch — before you had to go to Settings → "Detect" by hand. **The first time
+you must download the maps for your region from its
 own interface, with the Valhalla routing engine enabled** — a fresh install ships
 no maps, and if you download a region without the Valhalla part search works but
 route computation does not (the `valhalla/` routing-tiles subfolder is missing). If
 the local server has no routes, Navius falls back to the online routing server. See
 [Installing on postmarketOS](docs/install.en.md).
+
+### Position accuracy: geoclue patch (optional)
+
+For the accuracy (±X m) to arrive through Qt's normal path, Alpine's geoclue
+aport carries a small patch: `get_accuracy_from_hdop()` returned 0 for HDOP ≤ 1
+and the Qt plugin treats that as "unknown accuracy". The patched aport (2.8.2
+source + APKBUILD + instructions) lives in the project tree, `geoclue/`. Without
+it Navius still shows accuracy: it derives it from the modem's NMEA as a fallback
+(see `docs/port.en.md`).
 
 ### Dependencies worth knowing about
 

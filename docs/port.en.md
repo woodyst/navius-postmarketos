@@ -59,6 +59,69 @@ The same four engines, built differently:
 Piper's binary installs as `/usr/bin/piper-tts` because in Alpine the name
 `piper` is already taken by libratbag/Piper, a GUI for configuring mice.
 
+The `piper-tts` APKBUILD builds with `-DFMT_HEADER_ONLY` and strips the
+`libfmt.so` dependency with `patchelf`: the fmt version changes between Alpine
+releases (11 ↔ 12) and the linked binary stopped starting. Without this fix
+every non-cached phrase fell back to espeak (the piper daemon died at startup).
+
+## Position accuracy (geoclue)
+
+Qt's `geoclue2` plugin asked for horizontal accuracy and geoclue 2.8.2 gave it
+wrong: `get_accuracy_from_hdop()` returned **0** for HDOP ≤ 1 (a good fix), and
+the plugin treats 0.0 as "unknown" — Navius showed nothing ("±0 m" was a visual
+lie). Fixed on two complementary fronts:
+
+1. **Patched geoclue aport** (2.8.2 source + APKBUILD kept in the project tree):
+   the estimate becomes continuous (≈ HDOP × 5 m, bounded). Note the Alpine
+   package does not ship geoclue's systemd unit in the base apk — it has to be
+   recreated (see the tree's README).
+2. **Modem NMEA path** (`src/nmea_sat_source.h` + `src/satellite_source.h`):
+   the same source that feeds the satellite view (GGA/GSA/RMC) provides position,
+   speed and HDOP-based accuracy. Applied as a **soft override**: only when it
+   differs from geoclue's position by less than 2 km — a stale chip fix must not
+   pin the position, but a geoclue fix without an accuracy attribute is worth
+   complementing.
+
+A 0 that may still arrive from geoclue is treated as "no data" and the label is
+hidden instead of showing "±0 m".
+
+## Map rotation (bearing)
+
+The map rotates to the **bisector of the angle** formed by the lines from the
+route-snapped position to the farthest reachable point on the left and on the
+right within `routeAheadSecs` seconds of route (`GpsSource._idealBisectorRad`
++ the bearing block in `Main.qml`):
+
+- **Circular weighted mean** of all bearings of the vertices within the
+  look-ahead distance, weighted by distance to the vehicle (farther points,
+  which describe where the curve goes, weigh more), with the read-ahead cutoff
+  point weighted maximum. Picking hard min/max extremes made the target jump
+  between vertices and the map "drift" side to side in curves.
+- Vertices closer than 8 m: their bearing is noise → they contribute the
+  **driving direction** instead.
+- No candidates (end of route, short look-ahead): driving direction, never the
+  previous bearing (it stayed stuck rotated when leaving a curve).
+- Long position jump (>50 m between displayed position and last fix): the map
+  goes to driving direction and the bisector pauses until the position
+  recalculates nearby.
+- Below ~5 km/h the heading freezes unless there is a real sustained turn
+  (>25° in >2 s).
+
+On-screen debug: Settings → "Debug map rotation angle" (red cutoff point at
+`routeAheadSecs` on the road + red/blue/green angle lines).
+
+## Day/night and map source changes
+
+The correct style (day/night by hour in auto mode) is reapplied **whenever**
+the map source changes (connection drop/restore, OSM Scout, cache): the
+`onDayUrlChanged`/`onNightUrlChanged`/… handlers and the
+`Connections { onUsingOsmScoutMapsChanged }` call `applyLightMode()` without
+gating on `_layersInit` — that flag is false exactly while the style reloads and
+the relight was lost, leaving the map in day until the 60 s timer corrected it.
+Also, with the map server down the 60 s proactive ping keeps retrying (before,
+only the 5 min recovery timer did → "it takes ages to notice the connection is
+back").
+
 An earlier attempt ran Piper's official glibc binary through `gcompat`. It
 worked on test phrases and crashed on real data: glibc's C++ exception ABI is
 not compatible with Alpine's native libstdc++, which `gcompat` ends up loading.

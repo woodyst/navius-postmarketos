@@ -44,6 +44,19 @@ first time.
 
 Without it Navius still works, but needs a connection for maps and routing.
 
+Navius checks whether the server is available every 15 s and, if you enable
+"use OSM Scout" in Settings, it launches it at startup without you having to do
+anything.
+
+### Position accuracy: geoclue patch (optional)
+
+For the accuracy (±X m) to arrive through Qt's normal path, Alpine's geoclue
+aport carries a small patch: `get_accuracy_from_hdop()` returned 0 for HDOP ≤ 1
+and the Qt plugin treats that as "unknown accuracy". The patched aport (2.8.2
+source + APKBUILD + instructions, including the systemd unit the package does not
+ship) lives in the project tree, `geoclue/`. Without it Navius still shows
+accuracy: it derives it from the modem's NMEA as a fallback.
+
 ## 4. First run
 
 The app shows up in the launcher as **Navius**. On first run:

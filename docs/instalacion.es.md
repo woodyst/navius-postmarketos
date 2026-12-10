@@ -45,6 +45,18 @@ primera vez.
 
 Sin él, Navius funciona igual pero necesita conexión para el mapa y las rutas.
 
+Navius comprueba si el servidor está disponible cada 15 s y, si marcas «usar
+OSM Scout» en Ajustes, lo lanza al arrancar sin que tengas que pulsar nada.
+
+### Precisión de posición: parche de geoclue (opcional)
+
+Para que la precisión (±X m) llegue por la vía normal de Qt, el aport geoclue de
+Alpine lleva un parche pequeño: `get_accuracy_from_hdop()` devolvía 0 para
+HDOP ≤ 1 y el plugin Qt lo trata como «precisión desconocida». El aport
+parcheado (fuente 2.8.2 + APKBUILD + instrucciones, incluida la unidad systemd
+que el paquete no trae) vive en el árbol del proyecto, `geoclue/`. Sin él,
+Navius igualmente muestra precisión: la saca del NMEA del módem como respaldo.
+
 ## 4. Primer arranque
 
 La aplicación aparece en el lanzador como **Navius**. En el primer arranque:

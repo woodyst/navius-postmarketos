@@ -44,6 +44,44 @@ la referencia de Ubuntu Touch corregida por un factor medido en dispositivo
 Los bindings de QML que llaman a `gu()` no se reevalúan solos, así que el cambio
 se aplica al reiniciar la aplicación.
 
+## Giro del mapa (bearing)
+
+El mapa gira a la **bisectriz del ángulo** que forman las líneas desde la
+posición ajustada a la ruta hasta el punto más a la izquierda y el más a la
+derecha alcanzables en `routeAheadSecs` segundos de ruta. Implementation
+(`GpsSource._idealBisectorRad` + llamada desde el bloque de bearing de
+`Main.qml`):
+
+- **Media circular ponderada** de todos los bearings de los vértices dentro de
+  la distancia look-ahead, con peso = distancia al vehículo (los lejanos,
+  que describen hacia dónde va la curva, pesan más) y el punto de corte
+  read-ahead con peso máximo. Elegir los extremos duros hacía que el target
+  saltara de vértice y el mapa «deriveara» de lado a lado en curva.
+- Vértices a <8 m del vehículo: su bearing es ruido → aportan la **dirección
+  de rodadura**.
+- Sin candidatos (fin de ruta, look-ahead corto): rumbo de rodadura, nunca el
+  bearing anterior (se quedaba clavado girado al salir de una curva).
+- Salto largo de posición (>50 m entre posición mostrada y último fix): el
+  mapa va a rodadura y la bisectriz se pausa hasta que la posición se
+  recalcule cerca.
+- Debajo de ~5 km/h el rumbo se congela salvo giro real sostenido (>25° en
+  >2 s).
+
+Debug en pantalla: Opciones → «Debug ángulo de giro del mapa» (punto rojo de
+corte a `routeAheadSecs` sobre la vía + líneas roja/azul/verde del ángulo).
+
+## Día/noche y cambio de fuente de mapa
+
+El estilo correcto (día/noche según la hora en modo auto) se reaplica **siempre**
+que cambia la fuente de mapa (corte/recuperación de conexión, OSM Scout, caché):
+los handlers `onDayUrlChanged`/`onNightUrlChanged`/etc. y el
+`Connections { onUsingOsmScoutMapsChanged }` llaman a `applyLightMode()` sin
+guardar `_layersInit` — ese flag queda a false justo al recargarse el style y
+el relight se perdía, dejando el mapa en día hasta que lo corregía el timer de
+60 s. Además, con el servidor de mapas caído el ping proactivo de 60 s sigue
+reintentando (antes solo lo hacía el timer de recuperación de 5 min → «tarda
+mucho en detectar que volvió la conexión»).
+
 ## Voz
 
 Los cuatro motores siguen ahí, pero compilados de otra manera:
@@ -58,10 +96,36 @@ Los cuatro motores siguen ahí, pero compilados de otra manera:
 El binario de Piper se instala como `/usr/bin/piper-tts` porque en Alpine el
 nombre `piper` ya lo ocupa libratbag/Piper, una GUI para configurar ratones.
 
+El APKBUILD de `piper-tts` compila con `-DFMT_HEADER_ONLY` y quita con
+`patchelf` la dependencia de `libfmt.so`: la versión de fmt cambia entre
+releases de Alpine (11 ↔ 12) y el binario enlazado dejaba de arrancar.
+Sin este arreglo TODAS las frases no cacheadas caían a espeak (el daemon de
+piper moría al iniciar) — de ahí el «salga de la rotonda» en la voz sintética.
+
 Un intento anterior ejecutaba el binario oficial glibc de Piper a través de
 `gcompat`. Funcionaba con frases de prueba y se caía con datos reales: el ABI de
 excepciones de C++ de glibc no es compatible con la libstdc++ nativa de Alpine
 que `gcompat` acaba cargando. Por eso se compila desde fuente.
+
+## Precisión de posición (geoclue)
+
+El plugin `geoclue2` de Qt pedía la precisión horizontal y geoclue 2.8.2 la
+daba mal: `get_accuracy_from_hdop()` devolvía **0** para HDOP ≤ 1 (fix bueno),
+y el plugin trata 0.0 como «precisión desconocida» — Navius no mostraba nada
+(«±0 m» era mentira visual). Se arregla por dos vías complementarias:
+
+1. **Aport geoclue parcheado** (fuente 2.8.2 + APKBUILD en el árbol de este
+   proyecto, `~/prog_ia/navius/geoclue`): la estimación pasa a ser continua
+   (≈ HDOP × 5 m, acotada). Además, el paquete Alpine no trae la unidad systemd
+   de geoclue en el apk base: hay que recrearla (ver el README del árbol).
+2. **Vía NMEA del módem** (`src/nmea_sat_source.h` + `src/satellite_source.h`):
+   la misma fuente que da los satélites (GGA/GSA/RMC) aporta posición, velocidad
+   y precisión del HDOP. Se aplica como **mando blando**: solo si difiere de la
+   posición de geoclue menos de 2 km — un fix del chip desfasado no puede clavar
+   la posición, pero un geoclue sin atributo de precisión sí se complementa.
+
+El 0 que aún pudiera llegar de geoclue se trata como «sin dato» y la etiqueta
+se oculta en vez de mostrar «±0 m».
 
 ## Satélites
 

@@ -2361,7 +2361,9 @@ ApplicationWindow {
     // #4: al cambiar la fuente de mapa (servidor tiles caído/recuperado) el modo
     // día/noche se reaplica YA, sin demora.
     function _relightAfterSourceChange() {
-        if (mapView._layersInit) Qt.callLater(function() { mapView.applyLightMode() })
+        // Sin guardar _layersInit: ver onDayUrlChanged — el flag es false justo
+        // al recargar el style y el relight se perdía (mapa clavado en día).
+        Qt.callLater(function() { mapView.applyLightMode() })
     }
 
     // Texto del aviso permanente (vacío = nada que avisar).
@@ -5064,14 +5066,20 @@ ApplicationWindow {
         cacheDatabaseDefaultPath: !_usingOsmScoutMaps
         cacheDatabaseMaximalSize: _usingOsmScoutMaps ? 0 : appSettings.mapCacheMaxMb * 1024 * 1024
 
-        onDayUrlChanged:      if (_layersInit) Qt.callLater(applyLightMode)
-        onNightUrlChanged:    if (_layersInit) Qt.callLater(applyLightMode)
+        // El día/noche se reaplica SIEMPRE que cambia la fuente de mapa
+        // (desconexión/reconexión, OSM Scout, …), sin depender de _layersInit:
+        // al recargarse el style ese flag queda a false justo cuando se llama y
+        // el relight se perdía — el mapa se quedaba en día hasta que lo
+        // corregía el lightTimer de 60 s (bug del 10/12/2026). applyLightMode
+        // solo asigna styleUrl; el plugin lo aplica cuando el style esté listo.
+        onDayUrlChanged:      Qt.callLater(applyLightMode)
+        onNightUrlChanged:    Qt.callLater(applyLightMode)
         // (_usingOsmScoutMaps se gestiona con un Connections externo: no es
         // propiedad propia del plugin MapboxMap y su handler no compila aquí.)
-        onPositronUrlChanged: if (_layersInit) Qt.callLater(applyLightMode)
-        onBrightUrlChanged:   if (_layersInit) Qt.callLater(applyLightMode)
-        onFiordUrlChanged:    if (_layersInit) Qt.callLater(applyLightMode)
-        onDarkUrlChanged:     if (_layersInit) Qt.callLater(applyLightMode)
+        onPositronUrlChanged: Qt.callLater(applyLightMode)
+        onBrightUrlChanged:   Qt.callLater(applyLightMode)
+        onFiordUrlChanged:    Qt.callLater(applyLightMode)
+        onDarkUrlChanged:     Qt.callLater(applyLightMode)
 
         onErrorChanged: {
             satModel.log_to_file("MapboxMap.error: " + error)
@@ -5239,6 +5247,10 @@ ApplicationWindow {
 
         // ── Style (day/night/auto) ─────────────────────────────────────────
         function applyLightMode() {
+            console.log("DIANIGHT applyLightMode: mode=" + appSettings.mapStyleMode
+                + " light=" + appSettings.lightMode + " osmScout=" + _usingOsmScoutMaps
+                + " navius=" + _navius + " tileFailed=" + root._tileServerFailed
+                + " styleUrl=" + styleUrl)
             _forcedStyle = ""   // limpia override temporal del botón
             var mode = appSettings.mapStyleMode
             if (mode === "satellite") { if (styleUrl !== satelliteStyleUrl) styleUrl = satelliteStyleUrl; return }
@@ -5376,6 +5388,7 @@ ApplicationWindow {
 
         // ── Layer initialization ───────────────────────────────────────────
         onStyleUrlChanged: {
+            console.log("DIANIGHT styleUrl → " + styleUrl)
             if (_layersInit) root._saveMapViewState()   // guarda antes del reload
             _layersInit = false
             _tileBusy = true
@@ -11280,7 +11293,26 @@ ApplicationWindow {
         interval: 60000; repeat: true; running: true
         onTriggered: {
             satModel.log_to_file("tileServerPingTimer: failed=" + root._tileServerFailed + " offline=" + root._mapOffline + " navius=" + mapView._navius)
-            if (root._tileServerFailed || root._mapOffline || !mapView._navius) return
+            // OJO (bug 10/12): el ping proactivo NO debe salir cuando hay fallo —
+            // era la única vía de recuperación rápida y dejaba la vuelta de la
+            // conexión en manos del tileRecoveryTimer (5 min) → «tarda mucho en
+            // detectar que volvió». Con fallo, se reintenta aquí cada 60 s.
+            if (root._mapOffline || !mapView._navius) return
+            if (root._tileServerFailed) {
+                var latR = mapView._lastLat || appSettings.lastLat
+                var lonR = mapView._lastLon || appSettings.lastLon
+                NavSearch.pingTileServer("https://navius-maps.egpsistemas.com/tiles/planet/", latR, lonR, function(aliveR) {
+                    satModel.log_to_file("tileServerPing (recuperación): " + (aliveR ? "OK" : "FALLO"))
+                    if (!aliveR) return
+                    tileRecoveryTimer.stop()
+                    root._tileServerFailed = false
+                    root._relightAfterSourceChange()
+                    navTts.alert_beep()
+                    root._startupMsg = i18n.tr("Servidor de mapas recuperado · restaurando")
+                    startupMsgTimer.restart()
+                })
+                return
+            }
             var lat = mapView._lastLat || appSettings.lastLat
             var lon = mapView._lastLon || appSettings.lastLon
             NavSearch.pingTileServer("https://navius-maps.egpsistemas.com/tiles/planet/", lat, lon, function(alive) {
@@ -11314,10 +11346,11 @@ ApplicationWindow {
         }
     }
 
-    // Cada 5 min comprueba si el servidor de tiles original volvió
+    // Respaldo cada 60 s (el ping proactivo de arriba ya reintenta con fallo,
+    // este timer cubre el caso offline→online del banner)
     Timer {
         id: tileRecoveryTimer
-        interval: 300000; repeat: true
+        interval: 60000; repeat: true
         onTriggered: {
             var lat = mapView._lastLat || appSettings.lastLat
             var lon = mapView._lastLon || appSettings.lastLon
@@ -11341,7 +11374,7 @@ ApplicationWindow {
     Connections {
         target: mapView
         function onUsingOsmScoutMapsChanged() {
-            if (mapView._layersInit) Qt.callLater(function() { mapView.applyLightMode() })
+            Qt.callLater(function() { mapView.applyLightMode() })
         }
     }
 
