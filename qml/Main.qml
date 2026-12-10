@@ -8,6 +8,7 @@
 
 import QtQuick 2.7
 import QtQuick.Controls 2.15
+import QtQuick.Layouts 1.15
 import QtQuick.Window 2.2
 import QtPositioning 5.4
 import QtQuick.LocalStorage 2.0
@@ -11732,6 +11733,45 @@ ApplicationWindow {
         height: 0
     }
 
+    // ── Banner de avisos permanentes (una línea por ENCIMA de la barra de
+    // estado): los avisos de radares y de recálculo pendiente no caben en el
+    // Label centrado de la barra (se solapaban con los demás textos — bug del
+    // 10/12/2026). Aquí tienen línea propia, a ancho completo y con color de
+    // alerta. El mensaje transitorio de arranque sigue en la barra.
+    readonly property string _warnBannerMsg: _radarWarnMsg
+        ? _radarWarnMsg
+        : _reroutePendienteMsg ? _reroutePendienteMsg : ""
+    Rectangle {
+        id: warnBanner
+        visible: root._warnBannerMsg !== ""
+        anchors { left: parent.left; right: parent.right; bottom: statusBar.top }
+        height: units.gu(3.2 * appSettings.textScale)
+        color: root._radarCacheOnly ? "#4E342E" : "#4E1C1B"
+        z: 6
+
+        Rectangle {
+            anchors { bottom: parent.bottom; left: parent.left; right: parent.right }
+            height: units.gu(0.1)
+            color: root._radarCacheOnly ? "#FFB74D" : "#EF5350"
+            opacity: 0.7
+        }
+
+        Label {
+            anchors {
+                left: parent.left; leftMargin: units.gu(1.5)
+                right: parent.right; rightMargin: units.gu(1.5)
+                verticalCenter: parent.verticalCenter
+            }
+            text: root._warnBannerMsg
+            color: root._radarCacheOnly ? "#FFB74D" : "#EF5350"
+            font.pixelSize: units.gu(1.6 * appSettings.textScale)
+            font.bold: true
+            wrapMode: Text.WordWrap
+            maximumLineCount: 2
+            elide: Text.ElideRight
+        }
+    }
+
     // ── Status bar (siempre abajo) ────────────────────────────────────────
     Rectangle {
         id: statusBar
@@ -11746,30 +11786,38 @@ ApplicationWindow {
             height: units.gu(0.1); color: "#29B6F6"; opacity: 0.5
         }
 
+        // Fila real: «Navius» | mensaje central (elástica, se trunca) | SAT.
+        // Los anchors independientes se pisaban con textos largos (bug del
+        // 10/12/2026); con layout en fila el solape es imposible por diseño.
+        RowLayout {
+            anchors {
+                left: parent.left; leftMargin: units.gu(1.5)
+                right: parent.right; rightMargin: units.gu(1.5)
+                verticalCenter: parent.verticalCenter
+            }
+            spacing: units.gu(1)
+
         Label {
-            anchors { left: parent.left; leftMargin: units.gu(1.5); verticalCenter: parent.verticalCenter }
+            Layout.alignment: Qt.AlignVCenter
             text: "Navius"
             color: "#B0BEC5"; font.pixelSize: units.gu(1.9 * appSettings.textScale); font.bold: true
         }
 
         Label {
-            anchors.centerIn: parent
+            Layout.fillWidth: true
+            Layout.alignment: Qt.AlignVCenter
+            elide: Text.ElideRight
             text: root._ttsPregenBusy   ? (i18n.tr("Pre-procesando motor TTS") + " " + root._ttsPregenProgress)
                 : gpsSource.drActive    ? i18n.tr("GPS impreciso. Simulando trayecto.")
                 : root._statusCurrent   ? root._statusCurrent.text
-                // Aviso PERMANENTE de fuentes de radares caídas: por encima del
-                // mensaje transitorio de arranque, para que no se pierda a los
-                // 5 s (el conductor no debe confiar en un aviso que ya no está).
-                : root._radarWarnMsg    ? root._radarWarnMsg
-                : root._reroutePendienteMsg ? root._reroutePendienteMsg
+                // Los avisos permanentes (radares, recálculo) viven en warnBanner,
+                // por encima de esta barra: aquí no cabían y se solapaban.
                 : root._startupMsg      ? root._startupMsg
                 : mapView._tileBusy     ? i18n.tr("Cargando mapa…")
                 :                         ("v" + root._version)
             color: root._ttsPregenBusy  ? "#FFA000"
                  : gpsSource.drActive   ? "#FF8A65"
                  : root._statusCurrent  ? root._statusCurrent.color
-                 : root._radarWarnMsg   ? (root._radarCacheOnly ? "#FFB74D" : "#EF5350")
-                 : root._reroutePendienteMsg ? "#EF5350"
                  : root._startupMsg     ? (root._osmScoutActive ? "#66BB6A" : "#B0BEC5")
                  : mapView._tileBusy    ? "#80CBC4"
                  :                        "#90A4AE"
@@ -11777,7 +11825,7 @@ ApplicationWindow {
         }
 
         Item {
-            anchors { right: parent.right; rightMargin: units.gu(1); verticalCenter: parent.verticalCenter }
+            Layout.alignment: Qt.AlignVCenter
             width: units.gu(9); height: parent.height
 
             Row {
@@ -11798,6 +11846,7 @@ ApplicationWindow {
                 }
             }
             MouseArea { anchors.fill: parent; onClicked: satPanel.visible = !satPanel.visible }
+        }
         }
 
         // Barra de progreso pre-generación TTS

@@ -18,8 +18,10 @@ use std::path::{Path, PathBuf};
 
 use rd_core::contrato::{compatibilidad, Compatibilidad};
 use rd_core::enlace::canal::fichero::{
-    self, motivo, Ficha, Recepcion, RechazoFichero, EXT, NOMBRE_MAX,
+    self, motivo, Ficha, Recepcion, RechazoFichero, EXT,
 };
+#[cfg(test)]
+use rd_core::enlace::canal::fichero::NOMBRE_MAX;
 
 /// Subdirectorio de datos donde aterrizan los Ficheros. El mismo sitio que
 /// fija `main.rs` para el resto de datos (`~/.local/share/navius`).

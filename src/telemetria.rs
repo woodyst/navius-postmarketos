@@ -44,23 +44,33 @@ pub const CAPACIDAD: usize = 4096;
 /// Techo declarado del tamaño del registro (4.2 lo sube de 128 a 256). La
 /// prueba lo verifica con `size_of`: si alguien añade un campo que lo haga
 /// crecer, el test falla y obliga a decidir.
+// Lo usan las pruebas de tamaño y los consumidores del esquema (documentado
+// en TELEMETRIA-ESQUEMA.md); el compilador no ve el uso desde tests.
+#[allow(dead_code)]
 pub const TAM_MAX_B: usize = 256;
 
 // Banderas del registro (`flags`): qué grupos son reales.
 pub const F_GPS: u32 = 1 << 0;      // el GPS del tick (siempre en anotar_pos)
 pub const F_NAV: u32 = 1 << 1;      // navegación activa (ruta, paso, ETA…)
+#[allow(dead_code)]  // contrato del esquema; lo usan tests/consumidores
 pub const F_AVISO: u32 = 1 << 2;    // hay un aviso asociado al registro
 pub const F_MAPA: u32 = 1 << 3;     // centro/zoom/orientación capturados
 pub const F_EVENTO: u32 = 1 << 4;   // registro de cambio de UI fuera de tick
 
 /// Origen del registro. Bandera, no cadena: el anillo no almacena texto.
+#[allow(dead_code)]  // contrato del esquema; los usa la serialización
 pub const FUENTE_FEED: u8 = 0;      // SimGpsFeed (fichero reproduciendo)
+#[allow(dead_code)]  // contrato del esquema; los usa la serialización
 pub const FUENTE_CANAL: u8 = 1;     // ticks que vienen del diseñador
+#[allow(dead_code)]  // contrato del esquema; los usa la serialización
 pub const FUENTE_HARDWARE: u8 = 2;  // GPS físico
 
 /// Códigos de evento de UI (4.2, D2). Ids numéricos: el anillo no guarda
 /// texto. Los que QML ya dispara se mapean aquí sin lógica nueva.
 pub mod evento {
+    // Ids del contrato de UI (TELEMETRIA-ESQUEMA.md); los dispara QML vía
+    // nombres, el compilador no ve el uso desde fuera.
+    #![allow(dead_code)]
     pub const AVISO_RADAR: u16 = 1;
     pub const AVISO_QUITA: u16 = 2;
     pub const INDICACION_CAMBIA: u16 = 3;
@@ -175,6 +185,7 @@ impl Anillo {
         self.registros.len()
     }
 
+    #[allow(dead_code)]  // API del anillo; la usan consumidores externos
     pub fn is_empty(&self) -> bool {
         self.registros.is_empty()
     }

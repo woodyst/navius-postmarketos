@@ -75,6 +75,15 @@ build() {
 	# usamos; una de ellas (vid_gb_ap) directamente no compila tal cual
 	# viene el árbol fuente (falta un fichero), de ahí quedar fuera.
 	cd "$builddir"/extras/mimic
+	# Mimic NO se recompila si no ha cambiado (solución bpi): el caché vive
+	# en /var/cache/distfiles (montado persistente en el chroot de abuild,
+	# sobrevive a los builddir desechados). Si no existe, se compila una vez
+	# y se guarda ahí para las siguientes.
+	_cache_dir=/var/cache/distfiles
+	if [ ! -f _build/.libs/libttsmimic_lang_cmu_us_slt_hts.a ]; then
+		if [ -f "$_cache_dir/navius-mimic-build.tar.gz" ]; then
+			tar xzf "$_cache_dir/navius-mimic-build.tar.gz"
+		else
 	./autogen.sh
 	rm -rf _build && mkdir _build
 	cd _build
@@ -93,9 +102,14 @@ build() {
 	# vsprintf fortificado en cst_file_stdio.c; falsa alarma de análisis
 	# estático más estricto, no un bug real — se downgradea sin tocar el
 	# código vendorizado.
-	make -j"$(nproc)" \
-		CFLAGS="-Wno-error=stringop-overflow" \
-		CPPFLAGS="-Wno-error=stringop-overflow"
+		make -j"$(nproc)" \
+			CFLAGS="-Wno-error=stringop-overflow" \
+			CPPFLAGS="-Wno-error=stringop-overflow"
+		# Genera el caché para los siguientes builds (desde extras/mimic/)
+		cd ..
+		tar czf "$_cache_dir/navius-mimic-build.tar.gz" _build
+	fi
+	fi
 
 	MIMIC_SRC="$builddir"/extras/mimic
 	MIMIC_LIBS="$MIMIC_SRC"/_build/.libs
@@ -119,13 +133,22 @@ build() {
 	# pico2wave.c) ya están aplicados en el repo — no son parte de este
 	# build() sino correcciones permanentes de portabilidad musl.
 	cd "$builddir"/vendor/picotts/svoxpico
-	rm -rf autom4te.cache .libs Makefile configure aclocal.m4 config.log \
-		config.status libtool ltmain.sh compile depcomp install-sh \
-		missing config.guess config.sub *.lo *.o Makefile.in libttspico.la \
-		2>/dev/null || true
-	./autogen.sh
-	./configure
-	make -j"$(nproc)"
+	# Igual que mimic: caché persistente en /var/cache/distfiles para no
+	# recompilar svoxpico (autotools completo) en cada build.
+	if [ ! -f .libs/libttspico.a ]; then
+		rm -rf autom4te.cache .libs Makefile configure aclocal.m4 config.log \
+			config.status libtool ltmain.sh compile depcomp install-sh \
+			missing config.guess config.sub *.lo *.o Makefile.in libttspico.la \
+			2>/dev/null || true
+		if [ -f /var/cache/distfiles/navius-picotts-build.tar.gz ]; then
+			tar xzf /var/cache/distfiles/navius-picotts-build.tar.gz
+		else
+			./autogen.sh
+			./configure
+			make -j"$(nproc)"
+			tar czf /var/cache/distfiles/navius-picotts-build.tar.gz .libs
+		fi
+	fi
 
 	# picolangdir es solo el default compilado — en runtime nav_tts.rs
 	# siempre pasa NAVIUS_PICO_LANG (ver pico2wave.c:72), pero deben
@@ -166,7 +189,23 @@ build() {
 	# main.rs la lee con option_env!("NAVIUS_VERSION"). Así el número solo se
 	# mantiene en un sitio, el del paquete.
 	export NAVIUS_VERSION="$pkgver"
-	cargo build --release --locked
+	# Las dependencias de Rust NO se descargan ni compilan de cero en cada
+	# build (mismo patrón que el caché de mimic): el registry cacheado vive
+	# en extras/cargo-cache.tar.gz DENTRO del árbol fuente (fuera de git, lo
+	# sincroniza rsync a la máquina de build). Si existe se extrae y se
+	# compila offline; si no, la primera vez se descarga todo (y el tarball
+	# se genera a mano en el árbol una vez, con el script de más abajo).
+	export CARGO_HOME="$builddir/.cargo-cache"
+	if [ -f /var/cache/distfiles/navius-cargo-cache.tar.gz ]; then
+		mkdir -p "$CARGO_HOME"
+		tar xzf /var/cache/distfiles/navius-cargo-cache.tar.gz -C "$CARGO_HOME"
+		cargo build --release --locked --offline || cargo build --release --locked
+	else
+		cargo build --release --locked
+		# Guarda el registry cacheado para los siguientes builds (los
+		# builddir se desechan; /var/cache/distfiles persiste)
+		tar czf /var/cache/distfiles/navius-cargo-cache.tar.gz -C "$CARGO_HOME" .
+	fi
 }
 
 package() {

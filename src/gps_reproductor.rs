@@ -1296,6 +1296,7 @@ pub fn abrir_fichero(ruta: &str) -> Result<(File, Resumen), Rechazo> {
 
 /// 3.6: abre en modo crudo (D1/D4): sin sintéticos, sin exigir la cabecera
 /// del contrato, y declarando lo que la traza real no graba (D2).
+#[allow(dead_code)]  // lo usan los tests de reproducción cruda
 pub fn abrir_fichero_crudo(ruta: &str) -> Result<(File, Resumen), Rechazo> {
     abrir_fichero_con(ruta, true)
 }
@@ -1465,6 +1466,7 @@ fn abrir_fichero_con(ruta: &str, crudo: bool) -> Result<(File, Resumen), Rechazo
 /// Una traza de la BD ya contada y validada, lista para abrir.
 pub struct BdTraza {
     pub track_id: String,
+    #[allow(dead_code)]  // nombre de la traza; lo leen consumidores del BD
     pub nombre: String,
     pub n: usize,
 }
