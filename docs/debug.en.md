@@ -53,6 +53,50 @@ local.
    options off. The listener dies instantly and the device returns to the
    hardware GPS source.
 
+## Map-rotation debugging (1.0.19)
+
+The map bearing works like this: on every **real fix** a target angle is
+latched, and a 10 Hz timer eases the map rotation toward it (duration =
+interval between fixes, smoothstep). The target depends on "Predictive map
+rotation" (Settings → Navigation):
+
+- **On**: bisector = distance-weighted circular mean of the route vertices
+  ahead (front cone ±90°, smooth attenuation between 60° and 90°,
+  vertices closer than 8 m replaced by the driving direction) plus the
+  read-ahead point at `routeAheadSecs`. A missing extreme is replaced by a
+  virtual line along the driving direction. The target never turns more
+  than 12° relative to the previous one (per-fix limit; the following fixes
+  cover the rest).
+- **Off**: driving direction = exact angle between the last two raw fixes
+  (recomputed only when the fix advances ≥2 m).
+
+The debug plane (`showAheadArcDebug`, on with `debugMode`) draws, anchored
+to the vehicle marker in the rotated map frame:
+
+- **Yellow**: the applied target angle (`tgt − bearing`).
+- **Green**: the real computed bisector (what the algorithm asks for before
+  caps and fallbacks; if it diverges from the yellow line, a cap, the
+  anticipation or a fallback substituted the bisector).
+- **Red/blue**: the angular extremes of the vertex cone.
+- **Cyan "f-1" and green "f0"**: the two raw fixes that define the driving
+  direction, with their white segment.
+
+In simulation/replay (including `reproduce`) the raw fix owns the display:
+the vehicle is drawn on the received position, interpolated ticks do not
+move it, and the latency lead (`gpsLeadS`) is disabled — there is no real
+latency to compensate. Real driving keeps the 1 s lead (HAL→LLS→D-Bus
+compensation, commit 29c3e60).
+
+Related debug commands:
+
+- `cargarruta <gpx>` — loads a GPX from disk as a navigation route (shape +
+  destinations), so route snapping and the bisector work during playback.
+- `reproduce <gpx>` — feeds the GPS with the GPX trace.
+
+The ack (`navius_ack`) publishes rotation diagnostics: `tgt=` (target),
+`bb=` (current bearing), `dd=` (driving direction), `fa=` (angle between
+the two debug fixes), `pb=` (predictive on) and `isR=` (real tick).
+
 ## What it does NOT do
 
 - It does not change navigation behaviour: the simulation feeds the same

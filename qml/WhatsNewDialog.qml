@@ -13,9 +13,20 @@ Item {
     property bool showAtStartup: true
 
     // Actualizar en cada deploy (formato: YYYY-MM-DD HH:mm:ss)
-    readonly property string currentVersion: "2026-12-10 15:00:00"
+    readonly property string currentVersion: "2026-12-16 01:30:00"
 
     readonly property var changelog: [
+        {
+            date:    "16 diciembre 2026 · 01:30",
+            changes: [
+                { icon: "🧭", text: i18n.tr("Giro del mapa corregido: el ángulo se fija con precisión en cada posición real y el mapa gira hacia él de forma suave, sin giros a bandos ni saltos bruscos en curvas cerradas") },
+                { icon: "🎛", text: i18n.tr("Nueva opción «Giro de mapa predictivo» en Ajustes: activada, el mapa anticipa el giro siguiendo la ruta; desactivada, sigue el rumbo de marcha sin anticipar") },
+                { icon: "📍", text: i18n.tr("En simulación y reproducción de rutas el vehículo se dibuja sobre la posición real recibida, ya sin adelanto fantasma: los puntos de depuración coinciden con el coche") },
+                { icon: "🛣", text: i18n.tr("Selección de ruta en tiempo real desde el Diseñador de rutas: al enviar e iniciar un fichero, la ruta también se carga como destino de navegación (ajuste a vía y giro predictivo activos durante la reproducción)") },
+                { icon: "🐛", text: i18n.tr("Depuración del giro: comandos «cargarruta» y plano de ángulos con los dos puntos de posición que definen la dirección, el bisector real calculado y la línea del ángulo objetivo") },
+                { icon: "🗺", text: i18n.tr("El bisector del giro ya no se contamina en horquillas: solo participan los tramos de ruta por delante, con atenuación suave en los bordes y línea virtual cuando falta un extremo") }
+            ]
+        },
         {
             date:    "10 diciembre 2026 · 15:00",
             changes: [

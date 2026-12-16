@@ -1118,10 +1118,19 @@ ApplicationWindow {
         // camino que la lista y el panel; aquí no se le cuenta nada al diseñador:
         // la decisión fue suya.
         function onFichero_iniciado(nombre, sesion_id) {
-            if (root._iniciarFicheroLocal(nombre)) return
-            root._ficheroAviso = "«" + nombre + "» " + i18n.tr("no arrancó:") + " " + root._reproduceAviso
-            console.warn("[canal] arranque local de «" + nombre + "» (sesión " + sesion_id
-                         + ") no arrancó: " + root._reproduceAviso)
+            if (!root._iniciarFicheroLocal(nombre)) {
+                root._ficheroAviso = "«" + nombre + "» " + i18n.tr("no arrancó:") + " " + root._reproduceAviso
+                console.warn("[canal] arranque local de «" + nombre + "» (sesión " + sesion_id
+                             + ") no arrancó: " + root._reproduceAviso)
+                return
+            }
+            // Selección de ruta en tiempo real (pedido del usuario 10/12/2026):
+            // además de alimentar el GPS, el Fichero del diseñador se carga como
+            // RUTA de navegación (shape + destinos) para que el ajuste a vía y
+            // el bisector trabajen durante la reproducción.
+            var _rutaFich = canal.ruta_fichero(nombre)
+            if (_rutaFich.length > 0)
+                root._cargarRutaGpx(_rutaFich, null)
         }
         // 4.3: el diseñador cortó o reanudó el flujo de Telemetría. Sólo se
         // marca la bandera: el anillo local sigue grabando SEA CUAL sea la
@@ -1193,6 +1202,60 @@ ApplicationWindow {
     // El anillo no tiene propiedades que notificar: aquí no se lee nada por
     // tick, se drena en lote (AD-17). Un lote vacío no se escribe ni se
     // manda.
+    // Bearing del mapa movido en el PERIODO INTERPOLADO (10 Hz): el fix real
+    // solo fija _mapBearingTgtDeg y este timer lo persigue con τ=0.35 s
+    // (95% en ~1 s; velocidad proporcional a la distancia → aceleración y
+    // desaceleración suaves, sin saltos entre fixes). Pedido del usuario
+    // 10/12/2026.
+    Timer {
+        id: bearingTimer
+        interval: 100; repeat: true
+        running: true
+        // Transición con ACELERACIÓN Y DESACELERACIÓN hacia el objetivo FIJADO
+        // en el último tick real (no persecución exponencial continua: esa se
+        // retrasaba cuando el objetivo cambiaba en cada tick — pedido del
+        // usuario 10/12/2026: «el objetivo se establece a cada tick y queda
+        // fijado hasta el siguiente; la aceleración/desaceleración se hacen en
+        // el periodo interpolado»). Cada tick real fija _mapBearingFromDeg/
+        // _mapBearingToDeg/_mapBearingT0Ms y aquí se interpola con smoothstep
+        // (arranque y parada suaves) en 1 segundo.
+        onTriggered: {
+            if (root._mapBearingT0Ms <= 0) return
+            var _now = Date.now()
+            var _dur = root._mapBearingDurMs
+            var _t = (_now - root._mapBearingT0Ms) / _dur
+            if (_t >= 1.0) {
+                root._mapBearingDeg = root._mapBearingToDeg
+                root._mapBearingT0Ms = 0
+            } else {
+                if (_t < 0) _t = 0
+                var _e = _t * _t * (3.0 - 2.0 * _t)   // smoothstep: acelera y frena
+                var _df = (((root._mapBearingToDeg - root._mapBearingFromDeg) % 360) + 540) % 360 - 180
+                root._mapBearingDeg = root._mapBearingFromDeg + _df * _e
+            }
+            root._lastBearingMs = _now
+            if (mapView) {
+                mapView._bearingAuto = true
+                mapView.bearing = root._mapBearingDeg
+                mapView._bearingAuto = false
+                // GIRAR Y RECENTRAR VAN JUNTOS: _navFollowCenter depende del
+                // bearing (el ancla del vehículo está desplazada del centro en
+                // la dirección del bearing). Si el mapa gira y el centro no se
+                // recalcula, el punto geográfico bajo el ancla se desliza en
+                // LATERAL respecto a la posición mostrada — el usuario lo
+                // detectó: «el coche se desplaza lateralmente».
+                if (mapView.followMode && appSettings.bearingMode === "heading"
+                        && mapView.metersPerPixel > 0
+                        && !isNaN(mapView._dispLat) && mapView._dispLat !== 0) {
+                    mapView._gpsUpdating = true
+                    mapView.center = mapView._navFollowCenter(mapView._dispLat,
+                                                              mapView._dispLon)
+                    mapView._gpsUpdating = false
+                }
+            }
+        }
+    }
+
     Timer {
         interval: 250
         repeat: true
@@ -1315,7 +1378,15 @@ ApplicationWindow {
         manualLat:       appSettings.manualLat
         manualLon:       appSettings.manualLon
         interpolationHz: appSettings.drHz
-        gpsLeadS:        appSettings.gpsLeadS
+        // En simulación/replay/posición manual el adelanto por latencia se anula:
+        // el fix llega en el instante en que describe la posición, no hay
+        // HAL/LLS/D-Bus que compensar (en conducción real se conserva, commit
+        // 29c3e60). El interp sigue manejando el display — sobre la ruta si hay,
+        // y en dirección de marcha si no la hay.
+        gpsLeadS:        (appSettings.simMode || root._trackReplayActive
+                          || root._reproduceFicheroActivo
+                          || appSettings.manualPosActive)
+                         ? 0 : appSettings.gpsLeadS
         useHardwareSpeed: appSettings.useHardwareSpeed
         smoothGps:          appSettings.drEnabled
         snapToRouteEnabled: appSettings.snapToRouteEnabled
@@ -1434,7 +1505,8 @@ ApplicationWindow {
         property string overpassServer:    "navius"   // "external" | "navius"
         property bool   routeAdjustZoom:   true     // usa velocidades Valhalla de tramos para autoZoom
         property int    routeAheadSecs:        10   // segundos de anticipación del giro de ruta (1-45)
-        property int    maxPredictiveTurnDeg:  30   // ángulo máximo de giro predictivo del mapa (°, 0-90)
+        property int    maxPredictiveTurnDeg:  90   // ángulo máximo de giro predictivo del mapa (°, 0-90). Subido de 30: en curvas la bisectriz se aparta más y con cap 30 el mapa iba RETRASADO (medido con telemetría, 10/12/2026)
+        property bool   predictiveBearing:    true  // giro de mapa predictivo (bisectriz); si no, rumbo de marcha
         property bool   snapToRouteEnabled: true   // ajustar posición visual al shape de la ruta
         property int    snapDistM:          11      // distancia máx de ajuste a la ruta (m, 5-15)
         property int    offRouteDistM:     11       // distancia para detectar desvío y recalcular (m, 5-15)
@@ -3418,6 +3490,51 @@ ApplicationWindow {
     }
 
     // Inicia la navegación con la ruta dada. Usado desde searchPanel y routeSelectPanel.
+    // Lee un GPX del disco y arranca navegación sobre él: el track se usa como
+    // shape de ruta (una maniobra que lo cubre entero) y los extremos como
+    // destinos. Lo usan `cargarruta` (debug) y el arranque de un Fichero
+    // recibido del diseñador (selección de ruta en tiempo real).
+    function _cargarRutaGpx(rutaGpx, cb) {
+        // XHR necesita URI: ruta pelada → file://
+        var _uri = rutaGpx
+        if (_uri.indexOf("://") < 0) _uri = "file://" + _uri
+        var _xhr = new XMLHttpRequest()
+        _xhr.open("GET", _uri)
+        _xhr.onreadystatechange = function() {
+            if (_xhr.readyState !== 4) return
+            if (_xhr.status !== 200 && _xhr.status !== 0) { if (cb) cb(false, "no se pudo leer el gpx"); return }
+            var _pts = []
+            var _re = /trkpt[^>]*lat="([-0-9.eE]+)"[^>]*lon="([-0-9.eE]+)"/g
+            var _m
+            while ((_m = _re.exec(_xhr.responseText)) !== null)
+                _pts.push([parseFloat(_m[2]), parseFloat(_m[1])])  // [lon,lat]
+            if (_pts.length < 2) { if (cb) cb(false, "gpx sin puntos"); return }
+            var _lastI = _pts.length - 1
+            // Longitud y tiempo reales de la shape: sin ellos _routeAheadDistM
+            // daría 0 (maniobra de largo 0) y el mapa se quedaba SIN
+            // anticipation, persiguiendo la marcha con retardo (bug del giro
+            // retrasado, 10/12/2026). Velocidad media estimada 90 km/h.
+            var _lenM = 0
+            for (var _li = 0; _li < _lastI; _li++)
+                _lenM += gpsSource._haversineM(_pts[_li][1], _pts[_li][0],
+                                               _pts[_li + 1][1], _pts[_li + 1][0])
+            var _timeS = Math.max(1, _lenM / 25)
+            var _route = {
+                shape: _pts,
+                maneuvers: [{ begin_shape_index: 0, end_shape_index: _lastI,
+                              time: _timeS, length: _lenM / 1000, type: 0 }],
+                length: _lenM / 1000, time: _timeS
+            }
+            if (root._navActive) clearRoute()
+            searchPanel._dests = [{ lat: _pts[0][1], lon: _pts[0][0], name: "origen" },
+                                  { lat: _pts[_lastI][1], lon: _pts[_lastI][0], name: "destino" }]
+            searchPanel._saveWaypoints()
+            root._startNavigation(_route)
+            if (cb) cb(true, _pts.length + " puntos, navegación activa")
+        }
+        _xhr.send()
+    }
+
     function _startNavigation(routeData) {
         navBar.showReloadDest = false
         _activeTramo = null; _tramoFrac = 0
@@ -3502,7 +3619,9 @@ ApplicationWindow {
             //  > 150s: maniobra lejana → aviso anticipado (NavBar cubre el rango 20-150s)
             if (_man0time <= 20 || _man0time > 150) {
                 _firstDistMRaw = Math.round((_man[0].length || 0) * 1000)
-                if (_firstDistMRaw > 0) {
+                // Con UNA sola maniobra (rutas GPX sintéticas de depuración) no
+                // hay "maniobra siguiente" que anunciar: no tocar _man[1].
+                if (_firstDistMRaw > 0 && _man.length > 1) {
                     var _m1 = _man[1]
                     _shortKey = navTts.short_maneuver_key(
                         _m1.type || 0,
@@ -4346,7 +4465,15 @@ ApplicationWindow {
     property bool _hasArrow:     false
 
     // Map bearing smooth
-    property real _mapBearingDeg:  0     // bearing actual suavizado del mapa
+    property real _mapBearingDeg:  0     // bearing actual del mapa (movido por el timer interpolado)
+    property real _mapBearingTgtDeg: 0   // objetivo de bearing fijado en cada fix real
+    property real _mapBearingFromDeg: 0  // bearing de partida de la transición del tick
+    property real _mapBearingToDeg:   0  // objetivo de llegada de la transición del tick
+    property real _mapBearingT0Ms:    0  // inicio de la transición (0 = asentado)
+    property real _mapBearingDurMs: 1000 // duración de la transición = periodo entre fixes
+    property real _mapBearingFixRefDeg: 0 // bearing del mapa en el fix (referencia del debug)
+    property real _mapBearingLastFixMs: 0 // momento del fix real anterior
+    property real _mapBearingLastTgtMs: 0 // momento del último objetivo fijado (límite de giro por fix)
     // Ancla de la ventana de baja velocidad (giro conservador <5 km/h, ver
     // onGpsTick): rumbo de referencia y momento desde el que se mide un giro
     // sostenido. 0 en _lowSpeedAnchorMs = sin ancla (acaba de bajar de 5 km/h).
@@ -4665,28 +4792,66 @@ ApplicationWindow {
                     }
                 }
 
-                // Bearing del mapa — target = bisector ideal de ruta sim visible
-                if (appSettings.bearingMode === "heading" && root._hasArrow && !mapView._bearingAnimating) {
+                // Bearing del mapa — target = bisector ideal de ruta sim visible.
+                // SOLO en ticks reales: el objetivo se calcula y FIJA en cada fix
+                // real y queda igual hasta el siguiente fix; en el período
+                // interpolado solo gira el mapa hacia ese objetivo fijado
+                // (bearingTimer). Sin el guard, los ticks interpolados (10 Hz)
+                // recalculaban el objetivo y reiniciaban la transición sin parar —
+                // la línea de debug saltaba a un ángulo enorme en el fix y se
+                // arrastraba girando durante la interp (bug 10/12/2026).
+                if (isReal && appSettings.bearingMode === "heading" && root._hasArrow
+                        && !mapView._bearingAnimating) {
                     // _rawHdgDeg: rumbo de REFERENCIA (del segmento de ruta si el ajuste está
                     // activo). _vehHdgDeg: rumbo crudo del GPS, para los casos en que hay que
                     // enseñar hacia dónde va el coche de verdad (recálculo, giro brusco).
                     var _rawHdgDeg = gpsSource.mapHeadRad * 180 / Math.PI
                     var _vehHdgDeg = gpsSource.mapHeadRawRad * 180 / Math.PI
+                    // Distancia look-ahead (para el debug del arco): se calcula
+                    // SIEMPRE, activado o no el giro predictivo, para poder
+                    // contrastar el objetivo de giro con y sin bisectriz (pedido
+                    // del usuario 10/12/2026).
+                    if (gpsSource.simRoutePoints && gpsSource.simRoutePoints.length > 1)
+                        root._debugAheadDistM = gpsSource._simWantedVisibleAheadDistM(appSettings.routeAheadSecs)
+                    else if (root._navActive)
+                        root._debugAheadDistM = root._routeAheadDistM(appSettings.routeAheadSecs)
+                    // Respaldo del bearing cuando la bisectriz no da un giro válido:
+                    // la última dirección de marcha (se mantiene al parar), en vez del
+                    // course crudo del GPS que salta con fixes ruidosos.
+                    var _fbHdgDeg = gpsSource.driveDirRad * 180 / Math.PI
                     // Salto largo de posición GPS (fix nuevo muy lejos de la
                     // posición mostrada/interpolada): las líneas del bisector se
                     // calcularían desde puntos viejos hasta que la interp se
                     // recalcule → deriva fea. Mientras dure, el mapa apunta a la
                     // dirección de rodadura y NO se aplica la bisectriz (pedido
                     // del usuario 10/12/2026). Se apaga solo al acercarse de nuevo.
+                    // Salto real = los dos fixes CONSECUTIVOS distan más de lo
+                    // que la velocidad×tiempo permite. La versión anterior
+                    // comparaba la posición MOSTRADA (interp, que en reproducción
+                    // va adelantada por el lead) con el último fix: la distancia
+                    // superaba 50 m casi siempre y _bigJump quedaba pegado → el
+                    // objetivo caía al course crudo del GPS y el mapa giraba mal
+                    // (medido en el ack: tgt≠dd con pb=0, 10/12/2026).
                     var _bigJump = false
-                    if (root._navActive && gpsSource._lastRealTickPos) {
-                        _bigJump = gpsSource._haversineM(
-                                        gpsSource.lat, gpsSource.lon,
+                    if (root._navActive && gpsSource._lastRealTickPos
+                            && gpsSource._prevRealTickPos) {
+                        var _bjDist = gpsSource._haversineM(
                                         gpsSource._lastRealTickPos.lat,
-                                        gpsSource._lastRealTickPos.lon) > 50
+                                        gpsSource._lastRealTickPos.lon,
+                                        gpsSource._prevRealTickPos.lat,
+                                        gpsSource._prevRealTickPos.lon)
+                        var _bjDtS = (gpsSource._lastRealTickPos.ms -
+                                      gpsSource._prevRealTickPos.ms) / 1000.0
+                        _bigJump = _bjDist > 50 && _bjDist >
+                                   Math.max(10.0, gpsSource._speedMs * Math.max(_bjDtS, 0.1) * 2.5)
                     }
                     var _mapTgt = (navBar._rerouting || _bigJump) ? _vehHdgDeg : _rawHdgDeg
-                    if (!navBar._rerouting && !_bigJump) {
+                    // Giro predictivo desactivado (opción en Ajustes): el mapa
+                    // sigue el rumbo de marcha sin bisectriz ni anticipación.
+                    if (!appSettings.predictiveBearing && !navBar._rerouting && !_bigJump) {
+                        _mapTgt = _fbHdgDeg
+                    }
+                    if (appSettings.predictiveBearing && !navBar._rerouting && !_bigJump) {
                         // Distancia look-ahead del bisector (común para sim y ruta real)
                         var _ahdM = 0
                         root._debugAheadDistM = 0
@@ -4694,7 +4859,7 @@ ApplicationWindow {
                             _ahdM = gpsSource._simWantedVisibleAheadDistM(appSettings.routeAheadSecs)
                             _mapTgt = gpsSource._simRouteIdealBisectorRad(
                                 _ahdM, root._mapBearingDeg * Math.PI / 180,
-                                _vehHdgDeg * Math.PI / 180,
+                                _fbHdgDeg * Math.PI / 180,
                                 gpsSource._simPointAtDist(gpsSource.simIdx, _ahdM)) * 180 / Math.PI
                         } else if (root._navActive && navBar.routeData) {
                             _ahdM  = root._routeAheadDistM(appSettings.routeAheadSecs)
@@ -4720,11 +4885,13 @@ ApplicationWindow {
                                 for (var _pb = 0; _pb < _shpB.length; _pb++)
                                     _ptsB.push({ lat: _shpB[_pb][1], lon: _shpB[_pb][0] })
                                 var _fromB = Math.max(0, gpsSource._curShapeIdx)
-                                _mapTgt = gpsSource._idealBisectorRad(
+                                var _bisRad = gpsSource._idealBisectorRad(
                                     _ptsB, _fromB, _oLat, _oLon, _ahdM,
                                     root._mapBearingDeg * Math.PI / 180,
-                                    _vehHdgDeg * Math.PI / 180,
-                                    root._routeAheadPoint(_ahdM)) * 180 / Math.PI
+                                    _fbHdgDeg * Math.PI / 180,
+                                    root._routeAheadPoint(_ahdM))
+                                gpsSource.lastBisectorRad = _bisRad
+                                _mapTgt = _bisRad * 180 / Math.PI
                             } else {
                                 var _midPt = root._routeAheadPoint(_ahdM / 2)
                                 if (_midPt !== null) {
@@ -4785,8 +4952,8 @@ ApplicationWindow {
                             // Anticipación: dentro de 2 s del giro brusco → bearing de salida
                             _mapTgt = _antiMapTgt
                         } else if (_sharpNext) {
-                            // Giro brusco próximo: rumbo real del vehículo
-                            _mapTgt = _vehHdgDeg
+                            // Giro brusco próximo: última dirección de marcha
+                            _mapTgt = _fbHdgDeg
                         } else {
                             // Curva progresiva: bisector con cap de opciones (maxPredictiveTurnDeg)
                             var _bisOff = (((_mapTgt - _rawHdgDeg) % 360) + 540) % 360 - 180
@@ -4794,21 +4961,50 @@ ApplicationWindow {
                             _mapTgt = _rawHdgDeg + Math.max(-_maxOff, Math.min(_maxOff, _bisOff))
                         }
                     }
-                    // Suavizar el target (τ=0.8s) antes de que el bearing lo persiga
-                    var _tDf = (((_mapTgt - root._smoothMapTgt) % 360) + 540) % 360 - 180
-                    var _tA  = (_bdt > 0) ? (1.0 - Math.exp(-_bdt / 0.8)) : 1.0
-                    root._smoothMapTgt += _tDf * _tA
-                    var _smoothedTgt = root._smoothMapTgt
-                    if (_bdt <= 0) {
-                        root._mapBearingDeg = _smoothedTgt
-                    } else {
-                        var _mDf = (((_smoothedTgt - root._mapBearingDeg) % 360) + 540) % 360 - 180
-                        var _mA  = (_bdt > 0) ? (1.0 - Math.exp(-_bdt / 0.15)) : 1.0
-                        root._mapBearingDeg += _mDf * _mA
+                    // El fix real solo FIJA el objetivo; lo persigue un timer a
+                    // 10 Hz (bearingTimer, abajo) con τ=0.35 s — 95% del giro en
+                    // ~1 s. Así el tick real no salta el bearing y la
+                    // aceleración/desaceleración viven en el período interpolado
+                    // (pedido del usuario 10/12/2026).
+                    // Objetivo FIJADO hasta el siguiente tick: se registra el
+                    // valor de partida (el bearing actual) y el de llegada, y el
+                    // bearingTimer los interpola con ease-in/out en 1 s.
+                    // LÍMITE DE VELOCIDAD DEL OBJETIVO (pedido del usuario
+                    // 16/12/2026, tras medir 300 frames de la curva de 120°:
+                    // la amarilla saltaba 20-30° entre fixes en f0089/f0094).
+                    // El objetivo no puede girar más de 12° por fix respecto
+                    // del objetivo anterior: en curvas cerradas el resto lo
+                    // cubren los fixes siguientes, y el bearingTimer interpola
+                    // cada salto con ease-in/out. No se aplica a los respaldos
+                    // (marcha/_bigJump/rerouting): esos DEBEN poder girar ya.
+                    if (!navBar._rerouting && !_bigJump && root._mapBearingLastTgtMs > 0) {
+                        var _dl = (((_mapTgt - root._mapBearingTgtDeg) % 360) + 540) % 360 - 180
+                        if (_dl >  12) _mapTgt = root._mapBearingTgtDeg + 12
+                        if (_dl < -12) _mapTgt = root._mapBearingTgtDeg - 12
                     }
-                    mapView._bearingAuto = true
-                    mapView.bearing = root._mapBearingDeg
-                    mapView._bearingAuto = false
+                    root._mapBearingTgtDeg = _mapTgt
+                    root._mapBearingLastTgtMs = Date.now()
+                    // Referencia del dibujado del objetivo: el bearing del mapa
+                    // EN EL MOMENTO DEL FIX. Dibujar (tgt - bearing actual) hace
+                    // que la línea «busque» el ángulo durante la interpolación;
+                    // con esta referencia la línea queda FIJA hasta el siguiente
+                    // fix (pedido del usuario 10/12/2026).
+                    root._mapBearingFixRefDeg = root._mapBearingDeg
+                    root._mapBearingFromDeg = root._mapBearingDeg
+                    root._mapBearingToDeg   = _mapTgt
+                    var _nowF = Date.now()
+                    // La transición dura EXACTAMENTE el periodo entre fixes
+                    // (el periodo interpolado): el bearing alcanza el objetivo
+                    // justo cuando entra el fix siguiente. Con duración fija
+                    // (1 s) y fixes a otro ritmo el bearing nunca llegaba y el
+                    // objetivo «se buscaba en pasos» a lo largo de varios fixes
+                    // (pedido del usuario 10/12/2026).
+                    if (root._mapBearingLastFixMs > 0) {
+                        var _fi = _nowF - root._mapBearingLastFixMs
+                        if (_fi > 100 && _fi < 3000) root._mapBearingDurMs = _fi
+                    }
+                    root._mapBearingLastFixMs = _nowF
+                    root._mapBearingT0Ms    = _nowF
                 }
 
                 root._lastBearingMs = ms
@@ -4853,8 +5049,11 @@ ApplicationWindow {
             // Con adelanto de predicción activo (gpsLeadS>0) el display lo lleva ENTERO
             // el interp, también sin ruta: si el tick real escribiera aquí el fix crudo,
             // el icono retrocedería v×gpsLeadS una vez por segundo.
+            // En simulación/replay no hay latencia real que compensar: el display lo
+            // posee el fix crudo (el coche se pinta SOBRE el fix, aunque retroceda un
+            // poco en cada fix) y el adelanto gpsLeadS se anula. El interp con lead es
+            // solo para conducción real (commit 29c3e60).
             var _dispOwnedByInterp = gpsSource.smoothGps && gpsSource.interpRunning
-                                     && (_isSnapFollowing || gpsSource.gpsLeadS > 0)
             if (!isReal || !_dispOwnedByInterp) {
                 mapView._smoothApplyPos(lat, lon)
             }
@@ -6065,6 +6264,51 @@ ApplicationWindow {
                 var _av = root._geoToScreen(gpsSource.lat, gpsSource.lon)
                 // Radio del arco en px: la distancia look-ahead a escala del mapa
                 var _arPx = root._debugAheadDistM / mapView.metersPerPixel
+                // Los DOS fixes crudos usados por driveDirRad (penúltimo y
+                // último, crudos sin snap) con su segmento: la línea amarilla
+                // del objetivo debe PASAR POR ELLOS (pedido del usuario
+                // 10/12/2026 para contrastar el calculo contra el dibujado).
+                function _drawFixDot(pos, color, label) {
+                    if (!pos || pos.rawLat === undefined) return null
+                    var sp = root._geoToScreen(pos.rawLat, pos.rawLon)
+                    ctx.beginPath(); ctx.arc(sp.x, sp.y, units.gu(0.8), 0, Math.PI * 2)
+                    ctx.fillStyle = color; ctx.fill()
+                    ctx.strokeStyle = "white"; ctx.lineWidth = units.gu(0.2); ctx.stroke()
+                    ctx.fillStyle = color
+                    ctx.font = units.gu(1.1) + "px sans-serif"
+                    ctx.fillText(label, sp.x + units.gu(1.1), sp.y + units.gu(0.5))
+                    return sp
+                }
+                // Los DOS puntos que ALIMENTAN el angulo del objetivo: el fix
+                // usado como referencia (_ddLastFixPos) y el ultimo fix crudo
+                // recibido (realLat/realLon). Los anteriores (dibujando
+                // _prevRealTickPos/_lastRealTickPos) salian DESFAZADOS: no son
+                // los que mide driveDirRad (pedido del usuario 10/12/2026).
+                var _f1 = null, _f2 = null
+                if (gpsSource._ddDbgA) {
+                    var _sp1 = root._geoToScreen(gpsSource._ddDbgA.lat,
+                                                 gpsSource._ddDbgA.lon)
+                    ctx.beginPath(); ctx.arc(_sp1.x, _sp1.y, units.gu(0.8), 0, Math.PI * 2)
+                    ctx.fillStyle = "#00E5FF"; ctx.fill()
+                    ctx.strokeStyle = "white"; ctx.lineWidth = units.gu(0.2); ctx.stroke()
+                    ctx.fillStyle = "#00E5FF"; ctx.font = units.gu(1.1) + "px sans-serif"
+                    ctx.fillText("f-1", _sp1.x + units.gu(1.1), _sp1.y + units.gu(0.5))
+                    _f1 = _sp1
+                }
+                if (gpsSource._ddDbgB) {
+                    var _sp2 = root._geoToScreen(gpsSource._ddDbgB.lat, gpsSource._ddDbgB.lon)
+                    ctx.beginPath(); ctx.arc(_sp2.x, _sp2.y, units.gu(0.8), 0, Math.PI * 2)
+                    ctx.fillStyle = "#76FF03"; ctx.fill()
+                    ctx.strokeStyle = "white"; ctx.lineWidth = units.gu(0.2); ctx.stroke()
+                    ctx.fillStyle = "#76FF03"; ctx.font = units.gu(1.1) + "px sans-serif"
+                    ctx.fillText("f0", _sp2.x + units.gu(1.1), _sp2.y + units.gu(0.5))
+                    _f2 = _sp2
+                }
+                if (_f1 && _f2) {
+                    // Segmento fix-1 → fix-0: la dirección exacta del objetivo
+                    ctx.beginPath(); ctx.moveTo(_f1.x, _f1.y); ctx.lineTo(_f2.x, _f2.y)
+                    ctx.strokeStyle = "#FFFFFF"; ctx.lineWidth = units.gu(0.3); ctx.stroke()
+                }
                 var _cp = null
                 if (gpsSource.simRoutePoints && gpsSource.simRoutePoints.length > 1)
                     _cp = gpsSource._simPointAtDist(gpsSource.simIdx, root._debugAheadDistM)
@@ -6081,20 +6325,94 @@ ApplicationWindow {
                 }
                 _bisLineDebug(gpsSource.bisectorMinPt, "#FF4444")
                 _bisLineDebug(gpsSource.bisectorMaxPt, "#4488FF")
-                if (gpsSource.bisectorMinPt && gpsSource.bisectorMaxPt) {
-                    var _bSm = root._geoToScreen(gpsSource.bisectorMinPt.lat, gpsSource.bisectorMinPt.lon)
-                    var _bSx = root._geoToScreen(gpsSource.bisectorMaxPt.lat, gpsSource.bisectorMaxPt.lon)
-                    // media de los ángulos de pantalla de ambos extremos
-                    var _aSm = Math.atan2(_bSm.y - _av.y, _bSm.x - _av.x)
-                    var _aSx = Math.atan2(_bSx.y - _av.y, _bSx.x - _av.x)
-                    var _aD  = _aSx - _aSm
-                    while (_aD >  Math.PI) _aD -= 2 * Math.PI
-                    while (_aD < -Math.PI) _aD += 2 * Math.PI
-                    var _aC  = _aSm + _aD / 2
-                    ctx.beginPath(); ctx.moveTo(_av.x, _av.y)
-                    ctx.lineTo(_av.x + Math.cos(_aC) * _arPx, _av.y + Math.sin(_aC) * _arPx)
-                    ctx.strokeStyle = "#44FF88"; ctx.lineWidth = units.gu(0.35); ctx.stroke()
+                // VERDE = el bisector REAL calculado (media circular ponderada de
+                // _idealBisectorRad), en el MISMO marco que la amarilla (ángulo =
+                // bisector - bearing del mapa, anclada al marcador del coche).
+                // La versión anterior lo reconstruía promediando los ángulos de
+                // pantalla de los dos extremos angulares: no era el valor que se
+                // aplica y parpadeaba (88 saltos >5° en 300 frames medidos el
+                // 16/12/2026). Si verde y amarilla divergen es porque el cap,
+                // la anticipación o el respaldo sustituyeron la bisectriz —
+                // información útil, no ruido.
+                if (!isNaN(gpsSource.lastBisectorRad)) {
+                    var _gvx = width / 2
+                    var _gvy = height - units.gu(19)
+                    var _gRel = (gpsSource.lastBisectorRad * 180 / Math.PI
+                                 - root._mapBearingDeg) * Math.PI / 180
+                    ctx.beginPath(); ctx.moveTo(_gvx, _gvy)
+                    ctx.lineTo(_gvx + Math.sin(_gRel) * 4 * Math.max(width, height),
+                               _gvy - Math.cos(_gRel) * 4 * Math.max(width, height))
+                    ctx.strokeStyle = "#44FF88"; ctx.lineWidth = units.gu(0.35)
+                    ctx.stroke()
                 }
+                // OBJETIVO DE GIRO como ÁNGULO, referido a la dirección de la
+                // marcha (pedido del usuario 10/12/2026): en el frame del mapa,
+                // la marcha apunta hacia ARRIBA (el mapa gira con el coche), así
+                // que el offset objetivo = bearing_target - bearing_mapa se dibuja
+                // como un ángulo desde la vertical del coche. La versión anterior
+                // apuntaba a un PUNTO geográfico y el offset se refería al bearing
+                // absoluto, y no se entendía qué ángulo era.
+                // Ancla: posición EN PANTALLA del marcador del vehículo — en
+                // heading-up es fija (centro-X, height - gu(19), ver
+                // _navFollowCenter); anclar con _geoToScreen hacia la posición
+                // geográfica hacía que en cada tick REAL la línea partiera del
+                // tick anterior (la proyección va un frame por detrás).
+                // Ancla = marcador del vehículo: en heading-up es fija (centro-X,
+                // height - gu(19)). Anclarla a la proyección de un fix geográfico
+                // hacia que la línea derivara entre frames (la proyección usa el
+                // bearing ACTUAL del mapa). El objetivo es un ÁNGULO desde el coche.
+                var _avx = width / 2
+                var _avy = height - units.gu(19)
+                // La línea dibuja el OBJETIVO como ÁNGULO (no como punto de
+                // destino): en cada tick real salta YA al valor final y no varía
+                // durante la interpolación — lo que se interpola es el giro del
+                // MAPA hacia ese ángulo.
+                // Convención de pantalla VERIFICADA con caso concreto: con el
+                // mapa rotado B=90 (este arriba), el norte geográfico (T=0)
+                // debe verse a la IZQUIERDA. (T-B)=-90 → (sin,-cos)=(-1,0)
+                // = izquierda ✓. La versión invertida (B-T) daba derecha ✗.
+                // El objetivo se pinta con la MISMA transformación que la flecha
+                // del coche (rotation: heading - bearing, más abajo): el mapa
+                // está rotado `bearing`, así que una dirección geográfica T se
+                // ve en pantalla rotada (T - bearing). Las versiones anteriores
+                // restaban _mapBearingDeg (el bearing ACTUAL, que cambia durante
+                // la interpolación) o _mapBearingFixRefDeg: la línea salía hacia
+                // arriba del mapa o «iba buscando» el ángulo — el usuario lo
+                // detectó con el mapa girado ~30°. Con (tgt - bearing) la línea
+                // apunta al objetivo real y fija hasta el siguiente fix.
+                // CONTRASTE pedido por el usuario (10/12/2026): redibujar la
+                // línea en CADA tick interpolado con la posición del mapa de
+                // ese instante (mapView.bearing), reutilizando el cálculo
+                // absoluto del objetivo (norte arriba) y ajustándolo a la
+                // dirección en la que mira el mapa ahora. Si la línea se mueve
+                // con el mapa → el pintado es correcto y lo que varia es la
+                // posicion del mapa; si se queda fija → el fallo está en el
+                // calculo del objetivo.
+                var _tBrgRel = (root._mapBearingTgtDeg - root._mapBearingDeg) * Math.PI / 180
+                var _tsDir = { x: Math.sin(_tBrgRel), y: -Math.cos(_tBrgRel) }
+                // Largo = hasta SALIR del canvas en esa dirección (el punto queda
+                // al FINAL de la línea en cada frame, pedido del usuario
+                // 10/12/2026), no a la distancia look-ahead a escala.
+                var _tLen = 4 * Math.max(width, height)
+                ctx.beginPath(); ctx.moveTo(_avx, _avy)
+                ctx.lineTo(_avx + _tsDir.x * _tLen, _avy + _tsDir.y * _tLen)
+                ctx.strokeStyle = "#FFD600"; ctx.lineWidth = units.gu(0.45); ctx.stroke()
+                // Punto al final visible de la línea: intersección con el borde
+                var _hitT = _tLen
+                if (_tsDir.x > 0.0001)  _hitT = Math.min(_hitT, (width  - _avx) / _tsDir.x)
+                if (_tsDir.x < -0.0001) _hitT = Math.min(_hitT, (0      - _avx) / _tsDir.x)
+                if (_tsDir.y > 0.0001)  _hitT = Math.min(_hitT, (height - _avy) / _tsDir.y)
+                if (_tsDir.y < -0.0001) _hitT = Math.min(_hitT, (0      - _avy) / _tsDir.y)
+                ctx.beginPath()
+                ctx.arc(_avx + _tsDir.x * _hitT, _avy + _tsDir.y * _hitT,
+                        units.gu(0.9), 0, Math.PI * 2)
+                ctx.fillStyle = "#FFD600"; ctx.fill()
+                ctx.strokeStyle = "black"; ctx.lineWidth = units.gu(0.2); ctx.stroke()
+                ctx.fillStyle = "#FFD600"
+                ctx.font = units.gu(1.2) + "px sans-serif"
+                ctx.fillText("obj " + Math.round(root._mapBearingTgtDeg) + "°",
+                             _avx + _tsDir.x * _hitT + units.gu(1.3),
+                             _avy + _tsDir.y * _hitT + units.gu(0.5))
                 // Punto de corte con la vía
                 if (_cp) {
                     var _cps = root._geoToScreen(_cp.lat, _cp.lon)
@@ -12026,6 +12344,17 @@ ApplicationWindow {
                  + " secs=" + appSettings.autoZoomSecs
                  + " az=" + appSettings.autoZoom + " hasPos=" + mapView._hasPos
                  + " azTgt=" + mapView._zoomAutoTarget.toFixed(3)
+                 + " tgt=" + Math.round(root._mapBearingTgtDeg)
+                 + " bb=" + Math.round(root._mapBearingDeg)
+                 + " dd=" + Math.round(gpsSource.driveDirRad * 180 / Math.PI)
+                 + " fa=" + (gpsSource._ddDbgA ? Math.round(
+                     Math.atan2((gpsSource._ddDbgB.lon - gpsSource._ddDbgA.lon)
+                                * Math.cos(gpsSource._ddDbgA.lat * Math.PI / 180),
+                                gpsSource._ddDbgB.lat - gpsSource._ddDbgA.lat)
+                     * 180 / Math.PI) : 999)
+                 + " fb=" + (gpsSource._ddDbgA ? "y" : "n")
+                 + " pb=" + (appSettings.predictiveBearing ? 1 : 0)
+                 + " isR=" + (gpsSource.lastIsReal ? 1 : 0)
                  + " azLog=" + mapView._autoZoomLog
                  + " mpp=" + mapView.metersPerPixel.toFixed(5)
                  + " pxR=" + mapView.pixelRatio
@@ -12538,6 +12867,16 @@ ApplicationWindow {
             // sin tocar la ruta. "desvio0" vuelve a la ruta.
             var _dv = parseFloat(cmd.substring(6))
             if (!isNaN(_dv)) { gpsSource.simDesvioM = _dv; root._ackNota = "desvio " + _dv + " m" }
+        }
+        else if (cmd.indexOf("cargarruta") === 0) {
+            // cargarruta <gpx>: carga el GPX como RUTA de navegación real y
+            // arranca navegación (ajuste a vía y bisector activos).
+            var _crPath = cmd.substring(10).trim()
+            if (_crPath.length === 0) {
+                root._ackNota = "cargarruta: falta la ruta del gpx"
+            } else {
+                root._cargarRutaGpx(_crPath, function(ok, msg) { root._ackNota = "cargarruta: " + msg })
+            }
         }
         else if (cmd.indexOf("pos") === 0) {
             var posRest2 = cmd.substring(3)

@@ -408,7 +408,7 @@ Rectangle {
                     panel.cfg.duckVolume          = 0.70
                     panel.cfg.routeAdjustZoom     = true
                     panel.cfg.routeAheadSecs      = 10
-                    panel.cfg.maxPredictiveTurnDeg = 30
+                    panel.cfg.maxPredictiveTurnDeg = 90
                     panel.cfg.snapToRouteEnabled  = true
                     panel.cfg.snapDistM           = 11
                     panel.cfg.offRouteDistM       = 11
@@ -1789,9 +1789,26 @@ Rectangle {
                             color: "#29B6F6"; font.pixelSize: ts(1.7)
                         }
                     }
+                    Item {
+                        width: parent.width; height: units.gu(3)
+                        Label {
+                            anchors { left: parent.left; verticalCenter: parent.verticalCenter }
+                            text: i18n.tr("Giro de mapa predictivo"); color: pal.fgPrimary; font.pixelSize: ts(1.8)
+                        }
+                        Switch {
+                            anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                            checked: panel.cfg ? panel.cfg.predictiveBearing : true
+                            onCheckedChanged: if (panel.cfg) panel.cfg.predictiveBearing = checked
+                        }
+                    }
                     Label {
                         text: i18n.tr("Segundos de ruta por delante para anticipar el giro del mapa")
                         color: pal.fgSecondary; font.pixelSize: ts(1.6)
+                        wrapMode: Text.WordWrap; width: parent.width
+                    }
+                    Label {
+                        text: i18n.tr("Si se desactiva, el mapa sigue el rumbo de marcha sin anticipar el giro")
+                        color: pal.fgSecondary; font.pixelSize: ts(1.5)
                         wrapMode: Text.WordWrap; width: parent.width
                     }
                     Slider {
@@ -1820,7 +1837,7 @@ Rectangle {
                         }
                         Label {
                             anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-                            text: panel.cfg ? (panel.cfg.maxPredictiveTurnDeg + "°  ↺ 30°") : "30°"
+                            text: panel.cfg ? (panel.cfg.maxPredictiveTurnDeg + "°  ↺ 90°") : "90°"
                             color: "#29B6F6"; font.pixelSize: ts(1.7)
                         }
                     }
@@ -1832,7 +1849,7 @@ Rectangle {
                     Slider {
                         width: parent.width
                         from: 0; to: 90; stepSize: 1; live: true
-                        value: panel.cfg ? panel.cfg.maxPredictiveTurnDeg : 30
+                        value: panel.cfg ? panel.cfg.maxPredictiveTurnDeg : 90
                         onValueChanged: if (panel.cfg) panel.cfg.maxPredictiveTurnDeg = Math.round(value)
                     }
                 }

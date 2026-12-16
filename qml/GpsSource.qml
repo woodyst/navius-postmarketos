@@ -205,6 +205,21 @@ Item {
 
     property real mapHeadRad: 0  // heading del mapa: solo ticks reales, nunca look-ahead interp
     property real mapHeadRawRad: 0        // rumbo crudo del GPS del último tick real (sin proyección)
+    // Última dirección de MARCHA: rumbo del vector de movimiento entre fixes reales
+    // (más estable que el course crudo del GPS), que SE MANTIENE cuando el vehículo
+    // casi para. Sirve de respaldo del bearing del mapa cuando la bisectriz no da un
+    // giro válido (pedido del usuario 10/12/2026). En radianes.
+    property real driveDirRad: 0
+    property var  _ddLastFixPos: null   // último fix real usado para driveDirRad (crudo)
+    // Debug: los dos fixes que definieron el último driveDirRad (A=referencia,
+    // B=actual), capturados en el momento del calculo.
+    property var  _ddDbgA: null
+    property var  _ddDbgB: null
+    // Último bisector REAL calculado (media circular ponderada de _idealBisectorRad,
+    // en radianes) — el que el debug verde dibuja tal cual, sin reconstruirlo a
+    // posteriori desde los extremos angulares (que parpadeaba: 88 saltos >5° en
+    // 300 frames medidos el 16/12/2026).
+    property real lastBisectorRad: NaN
     property bool _hdgOnRoute: false      // el último mapHeadRad salió del segmento de ruta
 
     // Último tick real
@@ -828,6 +843,7 @@ Item {
                 _curShapeIdx  = _fixShapeIdx
                 _curShapeFrac = _fixShapeFrac
                 _lastRealTickPos        = {lat: _baseLat, lon: _baseLon,
+                                           rawLat: eLat, rawLon: eLon,
                                            idx: _fixShapeIdx, frac: _fixShapeFrac, ms: eMs}
                 _lastRealTickHeadingRad = eHdg
                 _lastRealTickSpeedMs    = _speedMs
@@ -839,7 +855,8 @@ Item {
                 _prevRealTickPos        = _lastRealTickPos
                 _prevRealTickHeadingRad = _lastRealTickHeadingRad
                 _prevRealTickSpeedMs    = _lastRealTickSpeedMs
-                _lastRealTickPos        = {lat: eLat, lon: eLon, idx: 0, frac: 0, ms: eMs}
+                _lastRealTickPos        = {lat: eLat, lon: eLon,
+                                           rawLat: eLat, rawLon: eLon, idx: 0, frac: 0, ms: eMs}
                 _lastRealTickHeadingRad = eHdg
                 _lastRealTickSpeedMs    = _speedMs
             }
@@ -854,6 +871,37 @@ Item {
             // o salir de ruta el vehículo no retroceda al fix crudo.
             _drBaseLat = _snapActive ? snapLat : eLat
             _drBaseLon = _snapActive ? snapLon : eLon
+
+            // Dirección de marcha: ángulo ENTRE EL PENÚLTIMO FIX REAL Y EL
+            // ÚLTIMO (definición exacta del usuario, 10/12/2026). Con los fixes
+            // CRUDOS (realLat/realLon), no con las posiciones ajustadas a la
+            // ruta: el snap cuantiza a vértices de la vía y el ángulo entre dos
+            // fixes ajustados no era el del movimiento real (en curvas el
+            // objetivo derivaba en vez de saltar directo — bug detectado por el
+            // usuario 10/12/2026). Parado se conserva el último valor.
+            // FIX de la medición (10/12/2026): el fix real solo llega ~1 vez
+            // por segundo y la reproducción entrega los ticks del GPX a ritmo
+            // alto; cada entrega repetía posición y los «fixes» consecutivos
+            // podían ser el mismo punto → bearing de 0°/rancio que hacía que
+            // el objetivo variara en pasos. Regla: solo se recalcula cuando el
+            // fix avanza de verdad (>=2 m de distancia al último fix usado)
+            // con el ángulo exacto entre ÉSE fix y el anterior.
+            if (_ddLastFixPos && _speedMs > 0.8) {
+                var _ddD = _haversineM(_ddLastFixPos.lat, _ddLastFixPos.lon, eLat, eLon)
+                if (_ddD >= 2.0) {
+                    driveDirRad = _bearing(_ddLastFixPos.lat, _ddLastFixPos.lon,
+                                           eLat, eLon)
+                    // Los DOS puntos EXACTOS que definen el angulo del objetivo,
+                    // guardados en el momento del calculo para el debug (los que
+                    // se leen despues estan ya desfasados: _ddLastFixPos se ha
+                    // movido a la posicion actual).
+                    _ddDbgA = { lat: _ddLastFixPos.lat, lon: _ddLastFixPos.lon }
+                    _ddDbgB = { lat: eLat, lon: eLon }
+                    _ddLastFixPos = { lat: eLat, lon: eLon }
+                }
+            } else if (_speedMs > 0.8) {
+                _ddLastFixPos = { lat: eLat, lon: eLon }
+            }
         }
         // De cara al usuario (vehículo, centro y pivote del mapa, velocidad, ETA y el
         // resto de consumidores de pantalla) el tick emitido es el AJUSTADO cuando el
@@ -1442,6 +1490,22 @@ Item {
                 brg = Math.atan2(dLon, dLat)
                 w   = dPts        // peso = distancia: los lejanos mandan
             }
+            // Solo el tramo de ruta POR DELANTE del vehículo: en curvas cerradas
+            // (horquillas) hay vértices adelante en la ruta pero DETRÁS en línea
+            // recta, y sus bearings ensucian la media (pedido del usuario
+            // 10/12/2026). Más de ±90° de la dirección de marcha: fuera.
+            // Entre 60° y 90° el peso se ATENÚA linealmente a cero en vez de un
+            // corte seco: un vértice que cruza el umbral entraba/salía de golpe
+            // y la media saltaba → giros bruscos del mapa (medidos en telemetría,
+            // saltos de 30-66° en ~1 s; 10/12/2026). Los <8 m no se filtran.
+            if (dPts >= skipM) {
+                var _relTrav = brg - fb
+                while (_relTrav >  Math.PI) _relTrav -= 2 * Math.PI
+                while (_relTrav < -Math.PI) _relTrav += 2 * Math.PI
+                var _absTrav = Math.abs(_relTrav)
+                if (_absTrav > Math.PI / 2) continue
+                if (_absTrav > Math.PI / 3) w *= 1.0 - (_absTrav - Math.PI / 3) / (Math.PI / 6)
+            }
             var rel = _relOf(brg)
             cand.push({rel: rel, lat: pts[i + 1].lat, lon: pts[i + 1].lon})
             sumSin += w * Math.sin(rel); sumCos += w * Math.cos(rel); sumW += w
@@ -1455,14 +1519,50 @@ Item {
             // para los extremos de debug (sustituye al extremo que pise).
             var aDLat = (aheadPt.lat - oLat) * K
             var aDLon = (aheadPt.lon - oLon) * K * cosLat
-            var aRel  = _relOf(Math.atan2(aDLon, aDLat))
-            var aW    = distM
-            sumSin += aW * Math.sin(aRel); sumCos += aW * Math.cos(aRel); sumW += aW
-            if (aRel < minRel) { minRel = aRel; minPt = aheadPt }
-            if (aRel > maxRel) { maxRel = aRel; maxPt = aheadPt }
+            var aBrg  = Math.atan2(aDLon, aDLat)
+            var aRel  = _relOf(aBrg)
+            // Mismo filtro frontal que los vértices: en una horquilla de ~180°
+            // este punto queda DETRÁS del vehículo en línea recta, y entraba en
+            // la media con el peso máximo arrastrándola hacia atrás — el mapa
+            // giraba en dirección contraria (bug del 10/12/2026).
+            var _relTravA = aBrg - fb
+            while (_relTravA >  Math.PI) _relTravA -= 2 * Math.PI
+            while (_relTravA < -Math.PI) _relTravA += 2 * Math.PI
+            if (Math.abs(_relTravA) <= Math.PI / 2) {
+                // Atenuación suave cerca del umbral ±90° (mismo criterio que los
+                // vértices): sin el corte seco del target, que saltaba al pasar
+                // el punto read-ahead el borde del cono.
+                var _absTravA = Math.abs(_relTravA)
+                var _winA = 1.0
+                if (_absTravA > Math.PI / 3) _winA = 1.0 - (_absTravA - Math.PI / 3) / (Math.PI / 6)
+                var aW = distM * _winA
+                sumSin += aW * Math.sin(aRel); sumCos += aW * Math.cos(aRel); sumW += aW
+                if (aRel < minRel) { minRel = aRel; minPt = aheadPt }
+                if (aRel > maxRel) { maxRel = aRel; maxPt = aheadPt }
+            }
         }
 
         if (sumW <= 0) { bisectorMinPt = null; bisectorMaxPt = null; bisectorCtrPt = null; return fb }
+
+        // Si falta un extremo (el filtro frontal se llevó todos los vértices de
+        // un lado, o no hay read-ahead válido), se sintetiza una línea VIRTUAL en
+        // dirección de marcha y la bisectriz se calcula con la otra real; si
+        // faltan las dos, la bisectriz ES la dirección de marcha. El mapa
+        // siempre tiende hacia la bisectriz (pedido del usuario 10/12/2026).
+        function _virtualPt(relTrav) {
+            var d = Math.max(distM, 30)
+            return { lat: oLat + (d * Math.cos(relTrav + mapBearingRad)) / K,
+                     lon: oLon + (d * Math.sin(relTrav + mapBearingRad)) / (K * cosLat) }
+        }
+        var travRel0 = fb - mapBearingRad
+        while (travRel0 >  Math.PI) travRel0 -= 2 * Math.PI
+        while (travRel0 < -Math.PI) travRel0 += 2 * Math.PI
+        if (!minPt && !maxPt) { bisectorMinPt = null; bisectorMaxPt = null; bisectorCtrPt = null; return fb }
+        if (!minPt) { minPt = _virtualPt(travRel0); minRel = travRel0 }
+        if (!maxPt) { maxPt = _virtualPt(travRel0); maxRel = travRel0 }
+        // La media circular debe incluir el extremo virtual sustituido
+        sumSin += 1 * Math.sin(minRel); sumCos += 1 * Math.cos(minRel); sumW += 1
+        sumSin += 1 * Math.sin(maxRel); sumCos += 1 * Math.cos(maxRel); sumW += 1
 
         var ctrRel   = Math.atan2(sumSin, sumCos)  // media circular ponderada
         var bisector = fwdHdg + ctrRel
