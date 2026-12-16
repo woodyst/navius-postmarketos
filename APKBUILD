@@ -66,7 +66,50 @@ builddir="$srcdir/navius-postmarketos-$pkgver"
 # El tarball incluye extras/mimic (fuente de Mimic1 recortada: solo las libs y
 # la voz HTS que se usan, sin las voces en inglés que el build desactiva).
 
+prepare() {
+	# Workaround del chroot de pmbootstrap en ia (16/12/2026): crossdirect
+	# lanza el gcc del native chroot, que busca cc1/cc1plus y
+	# liblto_plugin.so en usr/lib/gcc/<triple>/<ver>/ (y plugin/) pero Alpine
+	# los instala en usr/libexec/... — faltan los enlaces y toda compilación
+	# falla con «cannot execute 'cc1'» / «liblto_plugin.so not found».
+	# Se enlazan donde crossdirect los busca. Se hace en prepare() porque el
+	# fallo ocurre ANTES de build() (lo verifica abuild/crossdirect al validar).
+	if [ -d /native/usr/lib/crossdirect ]; then
+		local _td _tv _root
+		for _root in /native/usr /usr; do
+			[ -d "$_root/lib/gcc" ] || continue
+			for _td in "$_root"/lib/gcc/*/; do
+				for _tv in "$_td"*/; do
+					local _rel="${_td#"$_root"/lib/gcc/}"
+					local _src="$_root/libexec/${_rel}${_tv#"$_td"}"
+					mkdir -p "${_tv}plugin" 2>/dev/null || true
+					for _f in cc1 cc1plus lto1 liblto_plugin.so; do
+						if [ -f "${_src}$_f" ] && [ ! -e "${_tv}$_f" ]; then
+							ln -sf "${_src}$_f" "${_tv}$_f" 2>/dev/null || true
+							[ "$_f" = liblto_plugin.so ] && \
+								ln -sf "${_src}$_f" "${_tv}plugin/$_f" 2>/dev/null || true
+						fi
+					done
+				done
+			done
+		done
+	fi
+}
+
 build() {
+	# Workaround del chroot de pmbootstrap en ia (16/12/2026): el wrapper
+	# crossdirect está roto (falta liblto_plugin.so / cc1plus) y el configure
+	# de mimic falla con «C compiler cannot create executables». Se usa el
+	# gcc nativo del buildroot aarch64, que sí funciona.
+	# Se exporta CC/CXX y además un PATH con preferencia por los compiladores
+	# nativos: los scripts de autoconf de mimic llaman a `cc` a secas y el
+	# wrapper crossdirect del PATH de abuild está roto (falta cc1).
+	export CC=/usr/bin/gcc CXX=/usr/bin/g++
+	mkdir -p "$srcdir/native-cc"
+	ln -sf /usr/bin/gcc  "$srcdir/native-cc/cc"
+	ln -sf /usr/bin/g++  "$srcdir/native-cc/c++"
+	export PATH="$srcdir/native-cc:$PATH"
+
 	# ── Mimic HTS (motor TTS en español) ────────────────────────────────
 	# Recompila mimic1 (MycroftAI/mimic1) nativamente para musl/aarch64.
 	# El configure.ac agrupa cmu_grapheme_lang/lex (que SÍ necesitamos) bajo

@@ -28,6 +28,26 @@ source="
 builddir="$srcdir/piper-$_pipertag"
 
 prepare() {
+	# Workaround del chroot de pmbootstrap en ia (16/12/2026): el gcc busca
+	# liblto_plugin.so en usr/lib/gcc/<triple>/<ver>/plugin/ pero Alpine lo
+	# instala en usr/libexec/... — falta el enlace y todo enlace falla con
+	# «'-fuse-linker-plugin', but liblto_plugin.so not found». Se recrea en
+	# el buildroot y en /native porque el zap del build borra los chroots.
+	local _root
+	for _root in /usr /native/usr; do
+		[ -d "$_root/lib/gcc" ] || continue
+		local _td _tv _src
+		for _td in "$_root"/lib/gcc/*/; do
+			for _tv in "$_td"*/; do
+				_src="$_root/libexec/${_td#"$_root"/lib/gcc/}${_tv#"$_td"}liblto_plugin.so"
+				if [ -f "$_src" ] && [ ! -e "${_tv}plugin/liblto_plugin.so" ]; then
+					mkdir -p "${_tv}plugin"
+					ln -sf "$_src" "${_tv}plugin/liblto_plugin.so" || true
+				fi
+			done
+		done
+	done
+
 	# NOT calling default_prepare: it would try to auto-apply
 	# fix-musl-cstdint.patch to $builddir (piper's own tree), but the patch
 	# targets piper-phonemize's tree (a separate download extracted alongside
@@ -40,6 +60,11 @@ prepare() {
 build() {
 	local phonemize_src="$srcdir/piper-phonemize-$_phonemizetag"
 	local phonemize_install="$srcdir/piper-phonemize-install"
+
+	# Workaround del chroot de pmbootstrap en ia (16/12/2026): el wrapper
+	# crossdirect está roto (cc1plus/libisl) y el gcc nativo del chroot
+	# aarch64 funciona. Se fuerza el compilador nativo del buildroot.
+	export CC=/usr/bin/gcc CXX=/usr/bin/g++
 
 	# piper-phonemize's own CMakeLists.txt install() step copies the ENTIRE
 	# ${ONNXRUNTIME_DIR}/{include,lib} and ${ESPEAK_NG_DIR}/ tree into its own
