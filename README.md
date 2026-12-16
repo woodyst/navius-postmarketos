@@ -29,6 +29,11 @@ aarch64 con postmarketOS y Phosh debería servir.
   de mapa (conexión/corte, OSM Scout) — sin esperar al siguiente ciclo.
 - Recálculo de ruta sin conexión: aviso permanente de «recálculo pendiente»
   y recuperación automática cuando vuelve internet.
+- Giro del mapa continuo y exacto: el ángulo se fija con precisión en cada
+  posición real y el mapa gira hacia él de forma suave, sin giros a bandos ni
+  saltos bruscos en curvas cerradas. Opción «Giro de mapa predictivo» en
+  Ajustes: activada, el mapa anticipa el giro siguiendo la ruta (bisectriz);
+  desactivada, sigue el rumbo de marcha sin anticipar.
 - Voz en 4 motores: Piper (neural), Mimic HTS, PicoTTS y espeak-ng.
 - Interfaz en 12 idiomas.
 

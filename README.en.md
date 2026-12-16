@@ -32,6 +32,11 @@ running postmarketOS with Phosh should work.
   (connect/disconnect, OSM Scout) instead of waiting for the next cycle.
 - Offline reroute: a permanent "reroute pending" notice, with automatic
   recovery when internet comes back.
+- Continuous, exact map rotation: the target angle is latched precisely on
+  every real fix and the map eases toward it — no swinging side to side, no
+  sudden jumps in tight curves. "Predictive map rotation" option in Settings:
+  on, the map anticipates the turn following the route (bisector); off, it
+  follows the driving direction without anticipating.
 - Four speech engines: Piper (neural), Mimic HTS, PicoTTS and espeak-ng.
 - Interface in 12 languages.
 
