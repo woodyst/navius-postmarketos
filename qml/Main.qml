@@ -1378,15 +1378,14 @@ ApplicationWindow {
         manualLat:       appSettings.manualLat
         manualLon:       appSettings.manualLon
         interpolationHz: appSettings.drHz
-        // En simulación/replay/posición manual el adelanto por latencia se anula:
-        // el fix llega en el instante en que describe la posición, no hay
-        // HAL/LLS/D-Bus que compensar (en conducción real se conserva, commit
-        // 29c3e60). El interp sigue manejando el display — sobre la ruta si hay,
-        // y en dirección de marcha si no la hay.
-        gpsLeadS:        (appSettings.simMode || root._trackReplayActive
-                          || root._reproduceFicheroActivo
-                          || appSettings.manualPosActive)
-                         ? 0 : appSettings.gpsLeadS
+        // REGLA (pedido del usuario 16/12/2026): NINGÚN tick se anticipa, en
+        // ningún modo y bajo ningún concepto. El tick real pinta el fix exacto;
+        // los interpolados van entre los dos últimos fixes reales según la
+        // velocidad (v×dt desde el último fix), nunca por delante de él. La
+        // compensación de latencia gpsLeadS (commit 29c3e60) queda anulación:
+        // se conservaba por si «el icono iba un segundo por detrás», pero en la
+        // práctica adelantaba la posición y desalineaba el depurado del giro.
+        gpsLeadS:        0
         useHardwareSpeed: appSettings.useHardwareSpeed
         smoothGps:          appSettings.drEnabled
         snapToRouteEnabled: appSettings.snapToRouteEnabled
@@ -5054,6 +5053,7 @@ ApplicationWindow {
             // poco en cada fix) y el adelanto gpsLeadS se anula. El interp con lead es
             // solo para conducción real (commit 29c3e60).
             var _dispOwnedByInterp = gpsSource.smoothGps && gpsSource.interpRunning
+                                     && (_isSnapFollowing || gpsSource.gpsLeadS > 0)
             if (!isReal || !_dispOwnedByInterp) {
                 mapView._smoothApplyPos(lat, lon)
             }
